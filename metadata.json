@@ -1,0 +1,5 @@
+{
+  "name": "Aplikacja Krawiecka — Szycie+",
+  "description": "Nowoczesny kalkulator usług szycia firan i zasłon z bazą Firebase, wizualizacją SVG, eksportem PDF, panelem sklepów i konfiguratorem wzorów.",
+  "requestFramePermissions": []
+}

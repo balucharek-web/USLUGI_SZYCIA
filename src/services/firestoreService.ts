@@ -1,0 +1,1048 @@
+import {
+  arrayRemove,
+  arrayUnion,
+  collection,
+  deleteDoc,
+  deleteField,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  db,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
+import {
+  BLUEPRINT_LIMITS,
+  clampNumber,
+  clampString,
+  type CalculationFormula,
+  type FormulaStyle,
+  type FormulaType,
+  type ProductCategory,
+  type SavedProjectRecord,
+  type StoreMemberRecord,
+  type StoreProduct,
+  type StoreRecord,
+  type UserProfile,
+  type UserRole,
+} from '../types/domain';
+import {
+  SEED_GLOBAL_FORMULAS,
+  SEED_STORE_PRODUCTS,
+  SEED_STORES,
+} from '../data/seedData';
+import { normalizeAndMigrateFormula } from '../lib/safeMathParser';
+import type { ParsedCsvProduct } from '../lib/csvParser';
+
+export function makeSafeDocId(prefix: string): string {
+  const cleanPrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'doc';
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+      : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  return `${cleanPrefix}_${rand}`.slice(0, BLUEPRINT_LIMITS.ID_MAX);
+}
+
+// ============================================================================
+// USER PROFILE, ADMIN STATUS & PRIVATE INFO
+// ============================================================================
+
+export async function ensureUserAccountRecords(params: {
+  uid: string;
+  email: string;
+  displayName: string;
+}): Promise<{ profile: UserProfile; isAdmin: boolean }> {
+  const { uid, email, displayName } = params;
+  const safeName = clampString(displayName || email.split('@')[0] || 'Użytkownik', BLUEPRINT_LIMITS.DISPLAY_NAME_MAX) || 'Użytkownik';
+  const isBootstrapped = email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+
+  let isAdmin = isBootstrapped;
+
+  // 1. Check /admins/{uid}
+  const adminRef = doc(db, 'admins', uid);
+  try {
+    const adminSnap = await getDoc(adminRef);
+    if (adminSnap.exists()) {
+      isAdmin = true;
+    } else if (isBootstrapped) {
+      await setDoc(adminRef, {
+        uid,
+        displayName: safeName,
+        createdAt: serverTimestamp(),
+      });
+      isAdmin = true;
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `admins/${uid}`);
+  }
+
+  // 2. Ensure /users/{uid}
+  const userRef = doc(db, 'users', uid);
+  let profile: UserProfile;
+  try {
+    const userSnap = await getDoc(userRef);
+    if (!userSnap.exists()) {
+      const initialRole: UserRole = isAdmin ? 'admin' : 'viewer';
+      const payload: Record<string, unknown> = {
+        uid,
+        displayName: safeName,
+        role: initialRole,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(userRef, payload);
+      profile = {
+        uid,
+        displayName: safeName,
+        role: initialRole,
+        email,
+      };
+    } else {
+      const data = userSnap.data() as UserProfile;
+      profile = {
+        uid: data.uid,
+        displayName: data.displayName,
+        role: isAdmin ? 'admin' : data.role,
+        assignedStoreId: data.assignedStoreId,
+        email,
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt,
+      };
+      if (isBootstrapped && data.role !== 'admin') {
+        await updateDoc(userRef, {
+          role: 'admin',
+          updatedAt: serverTimestamp(),
+        });
+        profile.role = 'admin';
+      }
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
+  }
+
+  // 3. Ensure /users/{uid}/private/info
+  const privateRef = doc(db, 'users', uid, 'private', 'info');
+  try {
+    const privSnap = await getDoc(privateRef);
+    if (!privSnap.exists()) {
+      await setDoc(privateRef, {
+        uid,
+        email: clampString(email, 254),
+        updatedAt: serverTimestamp(),
+      });
+    } else if (privSnap.data()?.email !== email) {
+      await updateDoc(privateRef, {
+        email: clampString(email, 254),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/private/info`);
+  }
+
+  return { profile, isAdmin };
+}
+
+export async function listAllUsersAdmin(): Promise<UserProfile[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'users'), limit(150)));
+    const profiles: UserProfile[] = [];
+    for (const d of snap.docs) {
+      const data = d.data() as UserProfile;
+      let email: string | undefined;
+      try {
+        const privSnap = await getDoc(doc(db, 'users', d.id, 'private', 'info'));
+        if (privSnap.exists()) {
+          email = String(privSnap.data().email ?? '');
+        }
+      } catch {
+        // Ignore missing private info doc
+      }
+      profiles.push({
+        ...data,
+        uid: d.id,
+        email,
+      });
+    }
+    return profiles.sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'users');
+  }
+}
+
+export async function updateUserRoleAndStoreAdmin(params: {
+  targetUser: UserProfile;
+  newRole: UserRole;
+  newAssignedStoreId: string | null;
+  adminUid: string;
+}): Promise<void> {
+  const { targetUser, newRole, newAssignedStoreId, adminUid } = params;
+  const targetUid = targetUser.uid;
+  const prevStoreId = targetUser.assignedStoreId || null;
+
+  try {
+    // 1. Update /users/{uid}
+    const userPayload: Record<string, unknown> = {
+      role: newRole,
+      updatedAt: serverTimestamp(),
+    };
+    if (newAssignedStoreId) {
+      userPayload.assignedStoreId = newAssignedStoreId;
+    } else {
+      userPayload.assignedStoreId = deleteField();
+    }
+    await updateDoc(doc(db, 'users', targetUid), userPayload);
+
+    // 2. Sync /admins/{uid}
+    const adminRef = doc(db, 'admins', targetUid);
+    const adminSnap = await getDoc(adminRef);
+    if (newRole === 'admin') {
+      if (!adminSnap.exists()) {
+        await setDoc(adminRef, {
+          uid: targetUid,
+          displayName: clampString(targetUser.displayName, BLUEPRINT_LIMITS.DISPLAY_NAME_MAX),
+          createdAt: serverTimestamp(),
+        });
+      }
+    } else if (adminSnap.exists() && targetUid !== adminUid) {
+      await deleteDoc(adminRef);
+    }
+
+    // 3. Remove from previous store if store changed
+    if (prevStoreId && prevStoreId !== newAssignedStoreId) {
+      try {
+        await updateDoc(doc(db, 'stores', prevStoreId), {
+          memberUids: arrayRemove(targetUid),
+          updatedAt: serverTimestamp(),
+        });
+        const oldMemberRef = doc(db, 'stores', prevStoreId, 'members', targetUid);
+        const oldMemberSnap = await getDoc(oldMemberRef);
+        if (oldMemberSnap.exists()) {
+          await deleteDoc(oldMemberRef);
+        }
+      } catch {
+        // Store might have been deleted
+      }
+    }
+
+    // 4. Add/update in new store if assigned
+    if (newAssignedStoreId) {
+      await updateDoc(doc(db, 'stores', newAssignedStoreId), {
+        memberUids: arrayUnion(targetUid),
+        updatedAt: serverTimestamp(),
+      });
+      const memberRef = doc(db, 'stores', newAssignedStoreId, 'members', targetUid);
+      const memberRole: 'store' | 'viewer' = newRole === 'viewer' ? 'viewer' : 'store';
+      const memberSnap = await getDoc(memberRef);
+      if (memberSnap.exists()) {
+        await updateDoc(memberRef, {
+          role: memberRole,
+          assignedBy: adminUid,
+        });
+      } else {
+        await setDoc(memberRef, {
+          uid: targetUid,
+          role: memberRole,
+          assignedBy: adminUid,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);
+  }
+}
+
+// ============================================================================
+// STORES
+// ============================================================================
+
+export async function listStores(uid: string, isAdmin: boolean): Promise<StoreRecord[]> {
+  try {
+    const q = isAdmin
+      ? query(collection(db, 'stores'), limit(100))
+      : query(collection(db, 'stores'), where('memberUids', 'array-contains', uid), limit(50));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<StoreRecord, 'id'>) }))
+      .sort((a, b) => a.numer.localeCompare(b.numer, 'pl', { numeric: true }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'stores');
+  }
+}
+
+export async function createStoreAdmin(params: {
+  numer: string;
+  nazwa: string;
+  adminUid: string;
+}): Promise<StoreRecord> {
+  const numer = clampString(params.numer, BLUEPRINT_LIMITS.STORE_NUMER_MAX).replace(/[^A-Za-z0-9_-]/g, '');
+  const nazwa = clampString(params.nazwa, BLUEPRINT_LIMITS.STORE_NAZWA_MAX);
+  if (!numer || !nazwa) {
+    throw new Error('Podaj poprawny numer oraz nazwę sklepu.');
+  }
+  const storeId = `store_${numer}`.slice(0, BLUEPRINT_LIMITS.ID_MAX);
+  const storeRef = doc(db, 'stores', storeId);
+  try {
+    await setDoc(storeRef, {
+      numer,
+      nazwa,
+      active: true,
+      ownerId: params.adminUid,
+      memberUids: [params.adminUid],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      id: storeId,
+      numer,
+      nazwa,
+      active: true,
+      ownerId: params.adminUid,
+      memberUids: [params.adminUid],
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `stores/${storeId}`);
+  }
+}
+
+export async function updateStoreAdmin(
+  storeId: string,
+  updates: { numer?: string; nazwa?: string; active?: boolean }
+): Promise<void> {
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (updates.numer !== undefined) {
+    payload.numer = clampString(updates.numer, BLUEPRINT_LIMITS.STORE_NUMER_MAX).replace(/[^A-Za-z0-9_-]/g, '');
+  }
+  if (updates.nazwa !== undefined) {
+    payload.nazwa = clampString(updates.nazwa, BLUEPRINT_LIMITS.STORE_NAZWA_MAX);
+  }
+  if (updates.active !== undefined) {
+    payload.active = Boolean(updates.active);
+  }
+  try {
+    await updateDoc(doc(db, 'stores', storeId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `stores/${storeId}`);
+  }
+}
+
+export async function deleteStoreAdmin(storeId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'stores', storeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `stores/${storeId}`);
+  }
+}
+
+export async function getStoreMemberRecord(
+  storeId: string,
+  uid: string
+): Promise<StoreMemberRecord | null> {
+  try {
+    const snap = await getDoc(doc(db, 'stores', storeId, 'members', uid));
+    return snap.exists() ? (snap.data() as StoreMemberRecord) : null;
+  } catch {
+    return null;
+  }
+}
+
+// ============================================================================
+// STORE PRODUCTS
+// ============================================================================
+
+export async function listStoreProducts(storeId: string): Promise<StoreProduct[]> {
+  try {
+    const q = query(
+      collection(db, 'stores', storeId, 'products'),
+      where('storeId', '==', storeId),
+      limit(1000)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<StoreProduct, 'id'>),
+    }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `stores/${storeId}/products`);
+  }
+}
+
+export async function createStoreProduct(params: {
+  storeId: string;
+  category: ProductCategory;
+  uid: string;
+  data: {
+    referencja: string;
+    ean?: string;
+    opis?: string;
+    nazwa?: string;
+    cena: number;
+    rozmiar?: string;
+    ilosc?: number;
+    kolor?: string;
+    marszczenie?: number;
+  };
+  customId?: string;
+}): Promise<StoreProduct> {
+  const { storeId, category, uid, data, customId } = params;
+  const productId = customId && BLUEPRINT_LIMITS.ID_REGEX.test(customId)
+    ? customId.slice(0, BLUEPRINT_LIMITS.ID_MAX)
+    : makeSafeDocId(category.slice(0, 4));
+
+  const payload: Record<string, unknown> = {
+    storeId,
+    category,
+    referencja: clampString(data.referencja, BLUEPRINT_LIMITS.REF_MAX),
+    cena: clampNumber(data.cena, 0, BLUEPRINT_LIMITS.MAX_PRICE),
+    updatedBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (data.ean !== undefined && data.ean !== '') payload.ean = clampString(data.ean, BLUEPRINT_LIMITS.EAN_MAX);
+  if (data.opis !== undefined && data.opis !== '') payload.opis = clampString(data.opis, BLUEPRINT_LIMITS.OPIS_MAX);
+  if (data.nazwa !== undefined && data.nazwa !== '') payload.nazwa = clampString(data.nazwa, BLUEPRINT_LIMITS.NAZWA_MAX);
+  if (data.rozmiar !== undefined && data.rozmiar !== '') payload.rozmiar = clampString(data.rozmiar, BLUEPRINT_LIMITS.ROZMIAR_MAX);
+  if (data.ilosc !== undefined && Number.isFinite(data.ilosc)) payload.ilosc = clampNumber(data.ilosc, 0, 10000);
+  if (data.kolor !== undefined && data.kolor !== '') payload.kolor = clampString(data.kolor, BLUEPRINT_LIMITS.KOLOR_MAX);
+  if (data.marszczenie !== undefined && Number.isFinite(data.marszczenie)) {
+    payload.marszczenie = clampNumber(data.marszczenie, 0, 20);
+  }
+
+  try {
+    await setDoc(doc(db, 'stores', storeId, 'products', productId), payload);
+    return {
+      id: productId,
+      storeId,
+      category,
+      referencja: payload.referencja as string,
+      ean: payload.ean as string | undefined,
+      opis: payload.opis as string | undefined,
+      nazwa: payload.nazwa as string | undefined,
+      cena: payload.cena as number,
+      rozmiar: payload.rozmiar as string | undefined,
+      ilosc: payload.ilosc as number | undefined,
+      kolor: payload.kolor as string | undefined,
+      marszczenie: payload.marszczenie as number | undefined,
+      updatedBy: uid,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `stores/${storeId}/products/${productId}`);
+  }
+}
+
+export async function updateStoreProduct(params: {
+  storeId: string;
+  productId: string;
+  category: ProductCategory;
+  uid: string;
+  isAdmin: boolean;
+  updates: Partial<{
+    referencja: string;
+    ean: string;
+    opis: string;
+    nazwa: string;
+    cena: number;
+    rozmiar: string;
+    ilosc: number;
+    kolor: string;
+    marszczenie: number;
+  }>;
+}): Promise<void> {
+  const { storeId, productId, category, uid, isAdmin, updates } = params;
+  const payload: Record<string, unknown> = {
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (updates.referencja !== undefined) {
+    payload.referencja = clampString(updates.referencja, BLUEPRINT_LIMITS.REF_MAX);
+  }
+  if (updates.cena !== undefined) {
+    payload.cena = clampNumber(updates.cena, 0, BLUEPRINT_LIMITS.MAX_PRICE);
+  }
+
+  // Enforce opcjeceny admin-only lock matching firestore.rules
+  if (category !== 'opcjeceny' || isAdmin) {
+    if (updates.ean !== undefined) payload.ean = clampString(updates.ean, BLUEPRINT_LIMITS.EAN_MAX);
+    if (updates.opis !== undefined) payload.opis = clampString(updates.opis, BLUEPRINT_LIMITS.OPIS_MAX);
+    if (updates.nazwa !== undefined) payload.nazwa = clampString(updates.nazwa, BLUEPRINT_LIMITS.NAZWA_MAX);
+    if (updates.rozmiar !== undefined) payload.rozmiar = clampString(updates.rozmiar, BLUEPRINT_LIMITS.ROZMIAR_MAX);
+    if (updates.ilosc !== undefined) payload.ilosc = clampNumber(updates.ilosc, 0, 10000);
+    if (updates.kolor !== undefined) payload.kolor = clampString(updates.kolor, BLUEPRINT_LIMITS.KOLOR_MAX);
+    if (updates.marszczenie !== undefined) payload.marszczenie = clampNumber(updates.marszczenie, 0, 20);
+  }
+
+  try {
+    await updateDoc(doc(db, 'stores', storeId, 'products', productId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `stores/${storeId}/products/${productId}`);
+  }
+}
+
+export async function deleteStoreProduct(storeId: string, productId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'stores', storeId, 'products', productId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `stores/${storeId}/products/${productId}`);
+  }
+}
+
+export async function batchImportCsvProducts(params: {
+  storeId: string;
+  category: ProductCategory;
+  uid: string;
+  existingProducts: StoreProduct[];
+  parsedItems: ParsedCsvProduct[];
+}): Promise<{ inserted: number; updated: number }> {
+  const { storeId, category, uid, existingProducts, parsedItems } = params;
+  const existingByRef = new Map<string, StoreProduct>();
+  for (const p of existingProducts) {
+    if (p.category === category && p.referencja) {
+      existingByRef.set(p.referencja.trim().toLowerCase(), p);
+    }
+  }
+
+  let inserted = 0;
+  let updated = 0;
+  const CHUNK_SIZE = 400;
+
+  try {
+    for (let i = 0; i < parsedItems.length; i += CHUNK_SIZE) {
+      const chunk = parsedItems.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+
+      for (const item of chunk) {
+        const refKey = item.referencja.trim().toLowerCase();
+        const existing = existingByRef.get(refKey);
+
+        if (existing) {
+          const updatePayload: Record<string, unknown> = {
+            referencja: item.referencja,
+            ean: item.ean,
+            opis: item.opis,
+            cena: item.cena,
+            updatedBy: uid,
+            updatedAt: serverTimestamp(),
+          };
+          if (item.rozmiar !== undefined) updatePayload.rozmiar = item.rozmiar;
+          if (item.ilosc !== undefined) updatePayload.ilosc = item.ilosc;
+          if (item.kolor !== undefined) updatePayload.kolor = item.kolor;
+          if (item.marszczenie !== undefined) updatePayload.marszczenie = item.marszczenie;
+
+          batch.update(doc(db, 'stores', storeId, 'products', existing.id), updatePayload);
+          updated++;
+        } else {
+          const newId = makeSafeDocId(category.slice(0, 4));
+          const createPayload: Record<string, unknown> = {
+            storeId,
+            category,
+            referencja: item.referencja,
+            ean: item.ean,
+            opis: item.opis,
+            cena: item.cena,
+            updatedBy: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          if (item.rozmiar !== undefined) createPayload.rozmiar = item.rozmiar;
+          if (item.ilosc !== undefined) createPayload.ilosc = item.ilosc;
+          if (item.kolor !== undefined) createPayload.kolor = item.kolor;
+          if (item.marszczenie !== undefined) createPayload.marszczenie = item.marszczenie;
+
+          batch.set(doc(db, 'stores', storeId, 'products', newId), createPayload);
+          inserted++;
+        }
+      }
+
+      await batch.commit();
+    }
+    return { inserted, updated };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `stores/${storeId}/products`);
+  }
+}
+
+// ============================================================================
+// FORMULAS (GLOBAL & STORE OVERRIDES)
+// ============================================================================
+
+export async function listGlobalFormulas(isAdmin: boolean): Promise<CalculationFormula[]> {
+  try {
+    const q = isAdmin
+      ? query(collection(db, 'globalFormulas'), limit(200))
+      : query(collection(db, 'globalFormulas'), where('active', '==', true), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      scope: 'global' as const,
+      ...(d.data() as Omit<CalculationFormula, 'id' | 'scope'>),
+    }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'globalFormulas');
+  }
+}
+
+export async function listStoreFormulas(storeId: string): Promise<CalculationFormula[]> {
+  try {
+    const q = query(
+      collection(db, 'stores', storeId, 'formulas'),
+      where('storeId', '==', storeId),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      scope: 'store' as const,
+      ...(d.data() as Omit<CalculationFormula, 'id' | 'scope'>),
+    }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `stores/${storeId}/formulas`);
+  }
+}
+
+export async function saveGlobalFormulaAdmin(params: {
+  id?: string;
+  typ: FormulaType;
+  styl: FormulaStyle;
+  nazwa: string;
+  wzor: string;
+  active?: boolean;
+  uid: string;
+}): Promise<CalculationFormula> {
+  const nazwa = clampString(params.nazwa, BLUEPRINT_LIMITS.FORMULA_NAME_MAX);
+  const wzor = clampString(normalizeAndMigrateFormula(params.wzor), BLUEPRINT_LIMITS.FORMULA_EXPR_MAX);
+  const active = params.active ?? true;
+
+  if (!nazwa || !wzor) {
+    throw new Error('Nazwa i treść wzoru są wymagane.');
+  }
+
+  try {
+    if (params.id) {
+      await updateDoc(doc(db, 'globalFormulas', params.id), {
+        typ: params.typ,
+        styl: params.styl,
+        nazwa,
+        wzor,
+        active,
+        updatedBy: params.uid,
+        updatedAt: serverTimestamp(),
+      });
+      return {
+        id: params.id,
+        scope: 'global',
+        typ: params.typ,
+        styl: params.styl,
+        nazwa,
+        wzor,
+        active,
+        updatedBy: params.uid,
+      };
+    }
+
+    const newId = makeSafeDocId('gf');
+    await setDoc(doc(db, 'globalFormulas', newId), {
+      typ: params.typ,
+      styl: params.styl,
+      nazwa,
+      wzor,
+      active,
+      updatedBy: params.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      id: newId,
+      scope: 'global',
+      typ: params.typ,
+      styl: params.styl,
+      nazwa,
+      wzor,
+      active,
+      updatedBy: params.uid,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `globalFormulas/${params.id || 'new'}`);
+  }
+}
+
+export async function deleteGlobalFormulaAdmin(formulaId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'globalFormulas', formulaId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `globalFormulas/${formulaId}`);
+  }
+}
+
+export async function saveStoreFormula(params: {
+  storeId: string;
+  id?: string;
+  typ: FormulaType;
+  styl: FormulaStyle;
+  nazwa: string;
+  wzor: string;
+  uid: string;
+}): Promise<CalculationFormula> {
+  const { storeId } = params;
+  const nazwa = clampString(params.nazwa, BLUEPRINT_LIMITS.FORMULA_NAME_MAX);
+  const wzor = clampString(normalizeAndMigrateFormula(params.wzor), BLUEPRINT_LIMITS.FORMULA_EXPR_MAX);
+
+  if (!nazwa || !wzor) {
+    throw new Error('Nazwa i treść wzoru są wymagane.');
+  }
+
+  try {
+    if (params.id) {
+      await updateDoc(doc(db, 'stores', storeId, 'formulas', params.id), {
+        typ: params.typ,
+        styl: params.styl,
+        nazwa,
+        wzor,
+        updatedBy: params.uid,
+        updatedAt: serverTimestamp(),
+      });
+      return {
+        id: params.id,
+        scope: 'store',
+        storeId,
+        typ: params.typ,
+        styl: params.styl,
+        nazwa,
+        wzor,
+        updatedBy: params.uid,
+      };
+    }
+
+    const newId = makeSafeDocId('sf');
+    await setDoc(doc(db, 'stores', storeId, 'formulas', newId), {
+      storeId,
+      typ: params.typ,
+      styl: params.styl,
+      nazwa,
+      wzor,
+      updatedBy: params.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      id: newId,
+      scope: 'store',
+      storeId,
+      typ: params.typ,
+      styl: params.styl,
+      nazwa,
+      wzor,
+      updatedBy: params.uid,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `stores/${storeId}/formulas/${params.id || 'new'}`);
+  }
+}
+
+export async function deleteStoreFormula(storeId: string, formulaId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'stores', storeId, 'formulas', formulaId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `stores/${storeId}/formulas/${formulaId}`);
+  }
+}
+
+export async function cloneGlobalFormulasToStore(params: {
+  storeId: string;
+  globalFormulas: CalculationFormula[];
+  existingStoreFormulas: CalculationFormula[];
+  uid: string;
+}): Promise<number> {
+  const { storeId, globalFormulas, existingStoreFormulas, uid } = params;
+  const existingKeys = new Set(
+    existingStoreFormulas.map((f) => `${f.typ}|${f.styl}|${f.nazwa.toLowerCase()}`)
+  );
+
+  const toCreate = globalFormulas.filter(
+    (g) => g.active !== false && !existingKeys.has(`${g.typ}|${g.styl}|${g.nazwa.toLowerCase()}`)
+  );
+  if (toCreate.length === 0) return 0;
+
+  try {
+    const batch = writeBatch(db);
+    for (const g of toCreate) {
+      const id = makeSafeDocId('sf');
+      batch.set(doc(db, 'stores', storeId, 'formulas', id), {
+        storeId,
+        typ: g.typ,
+        styl: g.styl,
+        nazwa: g.nazwa,
+        wzor: g.wzor,
+        updatedBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return toCreate.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `stores/${storeId}/formulas`);
+  }
+}
+
+// ============================================================================
+// SAVED PROJECTS
+// ============================================================================
+
+export async function listStoreProjects(storeId: string): Promise<SavedProjectRecord[]> {
+  try {
+    const q = query(
+      collection(db, 'stores', storeId, 'projects'),
+      where('storeId', '==', storeId),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<SavedProjectRecord, 'id'>),
+      }))
+      .sort((a, b) => {
+        const ta = extractTimestampMillis(a.createdAt);
+        const tb = extractTimestampMillis(b.createdAt);
+        return tb - ta;
+      });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `stores/${storeId}/projects`);
+  }
+}
+
+export function extractTimestampMillis(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === 'object' && ts !== null && 'toMillis' in ts && typeof (ts as { toMillis: () => number }).toMillis === 'function') {
+    return (ts as { toMillis: () => number }).toMillis();
+  }
+  if (typeof ts === 'object' && ts !== null && 'seconds' in ts && typeof (ts as { seconds: number }).seconds === 'number') {
+    return (ts as { seconds: number }).seconds * 1000;
+  }
+  return 0;
+}
+
+export async function saveProjectToStore(params: {
+  storeId: string;
+  storeName: string;
+  orderNumber: string;
+  type: SavedProjectRecord['type'];
+  style: SavedProjectRecord['style'];
+  formData: Record<string, unknown>;
+  lineItems: SavedProjectRecord['lineItems'];
+  totalAmount: number;
+  uid: string;
+}): Promise<SavedProjectRecord> {
+  const { storeId, storeName, orderNumber, type, style, formData, lineItems, totalAmount, uid } = params;
+  if (!BLUEPRINT_LIMITS.ORDER_NUMBER_REGEX.test(orderNumber)) {
+    throw new Error('Numer zlecenia musi składać się dokładnie z 6 cyfr.');
+  }
+  if (lineItems.length === 0) {
+    throw new Error('Brak pozycji wyceny do zapisania.');
+  }
+
+  const projectId = makeSafeDocId(`proj_${orderNumber}`);
+  const safeItems = lineItems.slice(0, BLUEPRINT_LIMITS.LINE_ITEMS_MAX).map((item) => ({
+    referencja: clampString(item.referencja, BLUEPRINT_LIMITS.REF_MAX),
+    opis: clampString(item.opis, BLUEPRINT_LIMITS.OPIS_MAX),
+    cena: clampNumber(item.cena, 0, BLUEPRINT_LIMITS.MAX_PRICE),
+    ilosc: clampString(item.ilosc, 64),
+    suma: clampNumber(item.suma, 0, 1000000),
+  }));
+
+  // Strip undefined values from formData and cap keys to 40
+  const cleanFormData: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(formData).slice(0, 40)) {
+    if (v !== undefined) {
+      cleanFormData[k] = v;
+    }
+  }
+
+  const payload = {
+    storeId,
+    orderNumber,
+    type,
+    style,
+    storeName: clampString(storeName, BLUEPRINT_LIMITS.STORE_NAZWA_MAX),
+    status: 'active' as const,
+    formData: cleanFormData,
+    lineItems: safeItems,
+    totalAmount: clampNumber(totalAmount, 0, 1000000),
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'stores', storeId, 'projects', projectId), payload);
+    return {
+      id: projectId,
+      ...payload,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `stores/${storeId}/projects/${projectId}`);
+  }
+}
+
+export async function archiveStoreProject(storeId: string, projectId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'stores', storeId, 'projects', projectId), {
+      status: 'archived',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `stores/${storeId}/projects/${projectId}`);
+  }
+}
+
+export async function deleteStoreProject(storeId: string, projectId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'stores', storeId, 'projects', projectId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `stores/${storeId}/projects/${projectId}`);
+  }
+}
+
+// ============================================================================
+// EXPLICIT ADMIN SEEDING (STARTER STORES, GLOBAL FORMULAS, SAMPLE CATALOG)
+// ============================================================================
+
+export async function seedInitialDatabaseAdmin(adminUid: string): Promise<{
+  storesCreated: number;
+  formulasCreated: number;
+  productsCreated: number;
+}> {
+  let storesCreated = 0;
+  let formulasCreated = 0;
+  let productsCreated = 0;
+
+  try {
+    // 1. Seed global formulas
+    const formulaBatch = writeBatch(db);
+    for (const f of SEED_GLOBAL_FORMULAS) {
+      const ref = doc(db, 'globalFormulas', f.id);
+      const existing = await getDoc(ref);
+      if (!existing.exists()) {
+        formulaBatch.set(ref, {
+          typ: f.typ,
+          styl: f.styl,
+          nazwa: f.nazwa,
+          wzor: f.wzor,
+          active: true,
+          updatedBy: adminUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        formulasCreated++;
+      }
+    }
+    if (formulasCreated > 0) {
+      await formulaBatch.commit();
+    }
+
+    // 2. Seed stores
+    const storeBatch = writeBatch(db);
+    for (const s of SEED_STORES) {
+      const ref = doc(db, 'stores', s.id);
+      const existing = await getDoc(ref);
+      if (!existing.exists()) {
+        storeBatch.set(ref, {
+          numer: s.numer,
+          nazwa: s.nazwa,
+          active: true,
+          ownerId: adminUid,
+          memberUids: [adminUid],
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        storesCreated++;
+      }
+    }
+    if (storesCreated > 0) {
+      await storeBatch.commit();
+    }
+
+    // 3. Seed starter products into store_038 (Mikołów) and store_004 (Sosnowiec) if empty
+    for (const targetStoreId of ['store_038', 'store_004']) {
+      const existingProds = await listStoreProducts(targetStoreId);
+      if (existingProds.length === 0) {
+        const prodBatch = writeBatch(db);
+        for (const p of SEED_STORE_PRODUCTS) {
+          const payload: Record<string, unknown> = {
+            storeId: targetStoreId,
+            category: p.category,
+            referencja: p.referencja,
+            cena: p.cena,
+            updatedBy: adminUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          if (p.ean) payload.ean = p.ean;
+          if (p.opis) payload.opis = p.opis;
+          if (p.nazwa) payload.nazwa = p.nazwa;
+          if (p.rozmiar) payload.rozmiar = p.rozmiar;
+          if (p.ilosc !== undefined) payload.ilosc = p.ilosc;
+          if (p.kolor) payload.kolor = p.kolor;
+          if (p.marszczenie !== undefined) payload.marszczenie = p.marszczenie;
+
+          prodBatch.set(doc(db, 'stores', targetStoreId, 'products', p.id), payload);
+          productsCreated++;
+        }
+        await prodBatch.commit();
+      }
+    }
+
+    return { storesCreated, formulasCreated, productsCreated };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'seedInitialDatabaseAdmin');
+  }
+}
+
+export async function seedStoreCatalogAdmin(storeId: string, uid: string): Promise<number> {
+  try {
+    const existing = await listStoreProducts(storeId);
+    const existingIds = new Set(existing.map((p) => p.id));
+    const toSeed = SEED_STORE_PRODUCTS.filter((p) => !existingIds.has(p.id));
+    if (toSeed.length === 0) return 0;
+
+    const batch = writeBatch(db);
+    for (const p of toSeed) {
+      const payload: Record<string, unknown> = {
+        storeId,
+        category: p.category,
+        referencja: p.referencja,
+        cena: p.cena,
+        updatedBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (p.ean) payload.ean = p.ean;
+      if (p.opis) payload.opis = p.opis;
+      if (p.nazwa) payload.nazwa = p.nazwa;
+      if (p.rozmiar) payload.rozmiar = p.rozmiar;
+      if (p.ilosc !== undefined) payload.ilosc = p.ilosc;
+      if (p.kolor) payload.kolor = p.kolor;
+      if (p.marszczenie !== undefined) payload.marszczenie = p.marszczenie;
+      batch.set(doc(db, 'stores', storeId, 'products', p.id), payload);
+    }
+    await batch.commit();
+    return toSeed.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `stores/${storeId}/products`);
+  }
+}

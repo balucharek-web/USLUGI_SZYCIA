@@ -1,0 +1,282 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Archive,
+  Clock,
+  FileDown,
+  FolderOpen,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { SavedProjectRecord, StoreRecord } from '../types/domain';
+import {
+  archiveStoreProject,
+  deleteStoreProject,
+  extractTimestampMillis,
+  listStoreProjects,
+} from '../services/firestoreService';
+import { formatPln } from '../lib/quoteEngine';
+import { exportQuoteToPdf } from '../lib/pdfExport';
+
+const SIX_MONTHS_MS = 180 * 24 * 60 * 60 * 1000;
+
+interface SavedProjectsModalProps {
+  store: StoreRecord;
+  uid: string;
+  isAdmin: boolean;
+  onClose: () => void;
+  onLoadProject: (project: SavedProjectRecord) => void;
+}
+
+export function SavedProjectsModal({
+  store,
+  uid,
+  isAdmin,
+  onClose,
+  onLoadProject,
+}: SavedProjectsModalProps) {
+  const [projects, setProjects] = useState<SavedProjectRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const loadList = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const list = await listStoreProjects(store.id);
+      setProjects(list);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Nie udało się pobrać listy projektów.');
+    } finally {
+      setLoading(false);
+    }
+  }, [store.id]);
+
+  useEffect(() => {
+    void loadList();
+  }, [loadList]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return projects;
+    return projects.filter(
+      (p) =>
+        p.orderNumber.includes(q) ||
+        p.type.toLowerCase().includes(q) ||
+        p.style.toLowerCase().includes(q)
+    );
+  }, [projects, search]);
+
+  const handleArchive = async (p: SavedProjectRecord) => {
+    try {
+      await archiveStoreProject(store.id, p.id);
+      setProjects((prev) =>
+        prev.map((x) => (x.id === p.id ? { ...x, status: 'archived' } : x))
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Błąd archiwizacji projektu.');
+    }
+  };
+
+  const handleDelete = async (p: SavedProjectRecord) => {
+    try {
+      await deleteStoreProject(store.id, p.id);
+      setProjects((prev) => prev.filter((x) => x.id !== p.id));
+      setConfirmDeleteId(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Błąd usuwania projektu.');
+    }
+  };
+
+  const handleExportPdf = async (p: SavedProjectRecord) => {
+    await exportQuoteToPdf({
+      storeName: store.nazwa,
+      storeNumer: store.numer,
+      orderNumber: p.orderNumber,
+      type: p.type,
+      style: p.style,
+      dimensionsSummary: `Szerokość: ${String(p.formData?.szerokosc ?? '—')} cm · Wysokość: ${String(p.formData?.wysokosc ?? '—')} cm`,
+      items: p.lineItems.map((li, idx) => ({
+        id: `pdf_${idx}`,
+        rowType: 'tkanina',
+        referencja: li.referencja,
+        opis: li.opis,
+        cenaJednostkowa: li.cena,
+        ilosc: parseFloat(li.ilosc) || 1,
+        jednostka: li.ilosc.includes('szt') ? 'szt' : 'mb',
+        editableQty: false,
+        suma: li.suma,
+      })),
+      totalAmount: p.totalAmount,
+    });
+  };
+
+  return (
+    <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-3xl max-h-[85vh] flex flex-col">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Zapisane projekty — Sklep {store.numer} {store.nazwa}
+            </h2>
+            <p className="text-xs text-slate-500">
+              Zlecenia starsze niż 6 miesięcy oznaczane są do archiwizacji
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-700 p-1"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="px-6 py-3 border-b border-slate-100 flex items-center gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Szukaj po 6-cyfrowym numerze zlecenia lub stylu..."
+              className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <span className="text-xs font-mono-num text-slate-500 whitespace-nowrap">
+            {filtered.length} zleceń
+          </span>
+        </div>
+
+        {errorMsg && (
+          <div className="mx-6 mt-3 px-3 py-2 text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg">
+            {errorMsg}
+          </div>
+        )}
+
+        <div className="overflow-y-auto flex-1 divide-y divide-slate-100">
+          {loading ? (
+            <div className="p-8 text-center text-sm text-slate-500">
+              Wczytywanie projektów...
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <FolderOpen className="w-8 h-8 text-slate-300 mx-auto" />
+              <div className="text-sm font-medium text-slate-700">Brak zapisanych zleceń</div>
+              <p className="text-xs text-slate-500">
+                Oblicz wycenę w kalkulatorze i kliknij „Zapisz zlecenie”, aby pojawiło się na tej liście.
+              </p>
+            </div>
+          ) : (
+            filtered.map((p) => {
+              const createdMs = extractTimestampMillis(p.createdAt);
+              const isOlderThan6Months = createdMs > 0 && Date.now() - createdMs > SIX_MONTHS_MS;
+              const dateLabel = createdMs
+                ? new Date(createdMs).toLocaleDateString('pl-PL')
+                : 'Dziś';
+              const canDelete =
+                isAdmin || (p.createdBy === uid && p.status !== 'archived');
+
+              return (
+                <div
+                  key={p.id}
+                  className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-num text-sm font-bold text-slate-900">
+                        #{p.orderNumber}
+                      </span>
+                      <span className="text-xs font-medium text-slate-700">
+                        {p.type} · {p.style}
+                      </span>
+                      {p.status === 'archived' && (
+                        <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                          Zarchiwizowane
+                        </span>
+                      )}
+                      {isOlderThan6Months && p.status !== 'archived' && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded">
+                          <Clock className="w-3 h-3" />
+                          &gt; 6 mies.
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      Data: {dateLabel} · Pozycji: {p.lineItems.length} · Wartość:{' '}
+                      <strong className="font-mono-num text-emerald-700">
+                        {formatPln(p.totalAmount)}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLoadProject(p);
+                        onClose();
+                      }}
+                      className="px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
+                    >
+                      Otwórz
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleExportPdf(p)}
+                      className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg"
+                      title="Pobierz PDF"
+                    >
+                      <FileDown className="w-4 h-4" />
+                    </button>
+                    {p.status !== 'archived' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleArchive(p)}
+                        className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg"
+                        title="Archiwizuj"
+                      >
+                        <Archive className="w-4 h-4" />
+                      </button>
+                    )}
+                    {canDelete && (
+                      confirmDeleteId === p.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleDelete(p)}
+                            className="px-2 py-1 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded"
+                          >
+                            Potwierdź
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2 py-1 text-xs text-slate-600 bg-slate-100 rounded"
+                          >
+                            Nie
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(p.id)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                          title="Usuń zlecenie"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

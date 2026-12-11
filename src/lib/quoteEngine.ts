@@ -1,0 +1,340 @@
+import { SafeMathParser } from './safeMathParser';
+import {
+  normalizeStyleToFormula,
+  normalizeTypeToFormula,
+  type CalculationFormula,
+  type CalculatorFormState,
+  type CurtainStyle,
+  type CurtainType,
+  type QuoteLineItem,
+  type StoreProduct,
+} from '../types/domain';
+
+export interface QuoteCalculationOutput {
+  items: QuoteLineItem[];
+  totalAmount: number;
+  formulaResults: Record<string, number>;
+  warnings: string[];
+}
+
+function findServiceOption(
+  products: StoreProduct[],
+  targetName: string
+): StoreProduct | undefined {
+  const norm = targetName.trim().toLowerCase();
+  return products.find(
+    (p) =>
+      p.category === 'opcjeceny' &&
+      (p.nazwa?.trim().toLowerCase() === norm ||
+        p.opis?.trim().toLowerCase() === norm)
+  );
+}
+
+export function getEffectiveFormulas(
+  type: CurtainType,
+  style: CurtainStyle,
+  globalFormulas: CalculationFormula[],
+  storeFormulas: CalculationFormula[]
+): Map<string, CalculationFormula> {
+  const fType = normalizeTypeToFormula(type);
+  const fStyle = normalizeStyleToFormula(style);
+
+  const map = new Map<string, CalculationFormula>();
+
+  for (const g of globalFormulas) {
+    if (g.active !== false && g.typ === fType && g.styl === fStyle) {
+      map.set(g.nazwa, g);
+    }
+  }
+  // Store overrides take precedence over global formulas
+  for (const s of storeFormulas) {
+    if (s.typ === fType && s.styl === fStyle) {
+      map.set(s.nazwa, s);
+    }
+  }
+  return map;
+}
+
+export function calculateSewingQuote(params: {
+  type: CurtainType;
+  style: CurtainStyle;
+  form: CalculatorFormState;
+  products: StoreProduct[];
+  globalFormulas: CalculationFormula[];
+  storeFormulas: CalculationFormula[];
+}): QuoteCalculationOutput {
+  const { type, style, form, products, globalFormulas, storeFormulas } = params;
+  const warnings: string[] = [];
+
+  const qtyOrder = Math.max(1, Math.round(form.iloscZamowienia || 1));
+  const szerokosc = Number(form.szerokosc) || 0;
+  const wysokosc = Number(form.wysokosc) || 0;
+  const obszycie = type === 'Firany' ? 0 : Number(form.obszycie) || 0;
+  const obszycieGora = Number(form.obszycieGora) || 0;
+  const szerokoscSzelki = Number(form.szerokoscSzelki) || 0;
+  const wysokoscSzelki = Number(form.wysokoscSzelki) || 0;
+  const wysokoscTunelu = Number(form.wysokoscTunelu) || 0;
+  const typZawieszenia = form.zawieszenie === 'gora' ? 1 : 0;
+
+  const packSize = Math.max(1, Number(form.selectedKolka?.ilosc) || 8);
+  const cenaKolka = Number(form.selectedKolka?.cena) || 0;
+  const rozmiarTasma =
+    style === 'Taśma'
+      ? parseFloat(String(form.selectedTasmaMarszczaca?.rozmiar ?? '5').replace(',', '.')) || 5
+      : parseFloat(String(form.selectedTasmaKolka?.rozmiar ?? '10').replace(',', '.')) || 10;
+  const marszczenieTasma = Number(form.selectedTasmaMarszczaca?.marszczenie) || 2;
+
+  const vars: Record<string, number> = {
+    szerokosc,
+    wysokosc,
+    obszycie,
+    obszycieGora,
+    szerokosc_szelki: szerokoscSzelki,
+    wysokosc_szelki: wysokoscSzelki,
+    wysokosc_tunelu: wysokoscTunelu,
+    typ: typZawieszenia,
+    cm_na_metr: 100,
+    kolka_na_metr: 6,
+    ilosc_w_paczce: packSize,
+    ilosc: packSize,
+    cenaKolka,
+    rozmiar_tasma: rozmiarTasma,
+    marszczenie_tasma: marszczenieTasma,
+    IloscKolek: 0,
+  };
+
+  const effectiveMap = getEffectiveFormulas(type, style, globalFormulas, storeFormulas);
+  const formulaResults: Record<string, number> = {};
+
+  // Evaluate ilosc_kolek first if present so dependent formulas (koszt_kolek) have IloscKolek
+  const orderedEntries = Array.from(effectiveMap.entries()).sort(([a], [b]) => {
+    if (a === 'ilosc_kolek') return -1;
+    if (b === 'ilosc_kolek') return 1;
+    return a.localeCompare(b);
+  });
+
+  for (const [name, formula] of orderedEntries) {
+    try {
+      const parser = new SafeMathParser(vars);
+      const val = parser.evaluate(formula.wzor);
+      formulaResults[name] = Math.max(0, val);
+      if (name === 'ilosc_kolek') {
+        vars.IloscKolek = formulaResults[name];
+      }
+    } catch (err) {
+      warnings.push(
+        `Wzór „${name}” zgłosił błąd: ${err instanceof Error ? err.message : String(err)}`
+      );
+      formulaResults[name] = 0;
+    }
+  }
+
+  const items: QuoteLineItem[] = [];
+
+  // 1. Tkanina
+  const fabricMetersPerPiece = formulaResults.ilosc_tkaniny ?? 0;
+  const fabricTotalQty = Number((fabricMetersPerPiece * qtyOrder).toFixed(2));
+  const fabricPrice = Number(form.selectedFabric?.cena) || 0;
+  items.push({
+    id: 'row_tkanina',
+    rowType: 'tkanina',
+    referencja: form.selectedFabric?.referencja || '—',
+    opis: form.selectedFabric?.opis || (type === 'Firany' ? 'Firana (wybierz z katalogu)' : 'Tkanina zasłonowa'),
+    cenaJednostkowa: fabricPrice,
+    ilosc: fabricTotalQty,
+    jednostka: 'mb',
+    editableQty: true,
+    suma: roundCurrency(fabricPrice * fabricTotalQty),
+  });
+
+  // 2. Szycie proste
+  const szycieOpt = findServiceOption(products, 'SZYCIE PROSTE');
+  const szycieQty = Number(((formulaResults.szycie_proste ?? 0) * qtyOrder).toFixed(2));
+  const szyciePrice = Number(szycieOpt?.cena) || 8.0;
+  items.push({
+    id: 'row_szycie',
+    rowType: 'szycie',
+    referencja: szycieOpt?.referencja || '49316015',
+    opis: 'SZYCIE PROSTE',
+    cenaJednostkowa: szyciePrice,
+    ilosc: szycieQty,
+    jednostka: 'mb',
+    editableQty: true,
+    suma: roundCurrency(szyciePrice * szycieQty),
+  });
+
+  // 3. Wszycie taśmy (only for Kółka & Taśma — faithful to original script.js)
+  if (style === 'Kółka' || style === 'Taśma') {
+    const wszycieOpt = findServiceOption(products, 'WSZYCIE TASMY');
+    const wszycieQty = Number(((formulaResults.wszycie_tasmy ?? 0) * qtyOrder).toFixed(2));
+    const wszyciePrice = Number(wszycieOpt?.cena) || 6.5;
+    items.push({
+      id: 'row_wszycie_tasmy',
+      rowType: 'wszycie_tasmy',
+      referencja: wszycieOpt?.referencja || '49316099',
+      opis: 'WSZYCIE TAŚMY',
+      cenaJednostkowa: wszyciePrice,
+      ilosc: wszycieQty,
+      jednostka: 'mb',
+      editableQty: true,
+      suma: roundCurrency(wszyciePrice * wszycieQty),
+    });
+  }
+
+  // 4. Taśma marszcząca (Taśma style)
+  if (style === 'Taśma' && form.selectedTasmaMarszczaca) {
+    const tasmaQty = Number(((formulaResults.tasma_marszczaca ?? 0) * qtyOrder).toFixed(2));
+    const tasmaPrice = Number(form.selectedTasmaMarszczaca.cena) || 0;
+    items.push({
+      id: 'row_tasma_marszczaca',
+      rowType: 'tasma',
+      referencja: form.selectedTasmaMarszczaca.referencja,
+      opis: form.selectedTasmaMarszczaca.opis || 'Taśma marszcząca',
+      cenaJednostkowa: tasmaPrice,
+      ilosc: tasmaQty,
+      jednostka: 'mb',
+      editableQty: true,
+      suma: roundCurrency(tasmaPrice * tasmaQty),
+    });
+  }
+
+  // 5. Taśma do kółek + Kółka + Wbijanie kółek (Kółka style)
+  if (style === 'Kółka') {
+    if (form.selectedTasmaKolka) {
+      const tasmaQty = Number(((formulaResults.tasma_marszczaca ?? 0) * qtyOrder).toFixed(2));
+      const tasmaPrice = Number(form.selectedTasmaKolka.cena) || 0;
+      items.push({
+        id: 'row_tasma_kolka',
+        rowType: 'tasma',
+        referencja: form.selectedTasmaKolka.referencja,
+        opis: form.selectedTasmaKolka.opis || 'Taśma usztywniająca do kółek',
+        cenaJednostkowa: tasmaPrice,
+        ilosc: tasmaQty,
+        jednostka: 'mb',
+        editableQty: true,
+        suma: roundCurrency(tasmaPrice * tasmaQty),
+      });
+    }
+
+    const ringsPerPiece = Math.ceil(formulaResults.ilosc_kolek ?? 0);
+    const totalRings = ringsPerPiece * qtyOrder;
+    const packsPerPiece = Math.ceil(formulaResults.ilosc_paczek_kolek ?? ringsPerPiece / packSize);
+    const totalPacks = packsPerPiece * qtyOrder;
+
+    if (form.selectedKolka) {
+      items.push({
+        id: 'row_kolka',
+        rowType: 'kolka',
+        referencja: form.selectedKolka.referencja,
+        opis: form.selectedKolka.opis || `Kółka do zasłon (${form.selectedKolka.kolor || ''})`,
+        cenaJednostkowa: cenaKolka,
+        ilosc: totalRings,
+        jednostka: 'szt',
+        opakowania: totalPacks,
+        packSize,
+        editableQty: false,
+        suma: roundCurrency(cenaKolka * totalPacks),
+      });
+    }
+
+    const wbijanieOpt = findServiceOption(products, 'WBIJANIE KÓŁEK');
+    const wbijaniePrice = Number(wbijanieOpt?.cena) || 10.0;
+    items.push({
+      id: 'row_wbijanie_kolek',
+      rowType: 'wbijanie_kolek',
+      referencja: wbijanieOpt?.referencja || '49321216',
+      opis: 'WBIJANIE KÓŁEK',
+      cenaJednostkowa: wbijaniePrice,
+      ilosc: totalRings,
+      jednostka: 'szt',
+      editableQty: false,
+      suma: roundCurrency(wbijaniePrice * totalRings),
+    });
+  }
+
+  // 6. Szycie szelek (Szelki style)
+  if (style === 'Szelki') {
+    const szelkiOpt = findServiceOption(products, 'SZYCIE SZELEK');
+    const szelkiPerPiece = Math.ceil(formulaResults.ilosc_szelek ?? 0);
+    const totalSzelki = szelkiPerPiece * qtyOrder;
+    const szelkiPrice = Number(szelkiOpt?.cena) || 10.0;
+    items.push({
+      id: 'row_szelki',
+      rowType: 'szelki',
+      referencja: szelkiOpt?.referencja || '49321216',
+      opis: 'SZYCIE SZELEK',
+      cenaJednostkowa: szelkiPrice,
+      ilosc: totalSzelki,
+      jednostka: 'szt',
+      editableQty: true,
+      suma: roundCurrency(szelkiPrice * totalSzelki),
+    });
+  }
+
+  // 7. Optional threads (Nici)
+  form.selectedNici.forEach((thread, idx) => {
+    const qty = Math.max(1, Math.round(thread.qty || 1));
+    items.push({
+      id: `row_nici_${idx}_${thread.referencja}`,
+      rowType: 'nici',
+      referencja: thread.referencja,
+      opis: thread.opis || `Nici (${thread.kolor || ''})`,
+      cenaJednostkowa: Number(thread.cena) || 0,
+      ilosc: qty,
+      jednostka: 'szt',
+      editableQty: true,
+      suma: roundCurrency((Number(thread.cena) || 0) * qty),
+    });
+  });
+
+  const totalAmount = roundCurrency(items.reduce((acc, item) => acc + item.suma, 0));
+  return { items, totalAmount, formulaResults, warnings };
+}
+
+export function recalculateLineItem(
+  item: QuoteLineItem,
+  nextPrice: number,
+  nextQty: number
+): QuoteLineItem {
+  const safePrice = Number.isFinite(nextPrice) && nextPrice >= 0 ? nextPrice : 0;
+  const safeQty = Number.isFinite(nextQty) && nextQty >= 0 ? nextQty : 0;
+  const multiplier =
+    item.rowType === 'kolka' && item.opakowania !== undefined
+      ? item.opakowania
+      : safeQty;
+  return {
+    ...item,
+    cenaJednostkowa: safePrice,
+    ilosc: item.editableQty ? safeQty : item.ilosc,
+    suma: roundCurrency(safePrice * multiplier),
+  };
+}
+
+export function formatLineItemQuantity(item: QuoteLineItem): string {
+  if (item.rowType === 'kolka' && item.opakowania !== undefined) {
+    return `${item.ilosc} szt (${item.opakowania} opak.)`;
+  }
+  if (item.jednostka === 'mb') {
+    return `${item.ilosc.toFixed(2)} mb`;
+  }
+  return `${item.ilosc} ${item.jednostka}`;
+}
+
+export function roundCurrency(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export function formatPln(value: number): string {
+  return `${value.toFixed(2).replace('.', ',')} zł`;
+}
+
+export function odmianaSztuka(n: number): string {
+  const abs = Math.abs(Math.round(n));
+  if (abs === 1) return 'sztuka';
+  const mod100 = abs % 100;
+  const mod10 = abs % 10;
+  if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) {
+    return 'sztuki';
+  }
+  return 'sztuk';
+}

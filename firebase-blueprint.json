@@ -1,0 +1,426 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Administrator privilege registry document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account metadata (PII isolated to owner or admin).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["viewer", "store", "admin"]
+        },
+        "assignedStoreId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document for user email.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Store": {
+      "title": "Store",
+      "description": "Retail store configuration (numer, nazwa, active status, and bounded member list).",
+      "type": "object",
+      "properties": {
+        "numer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "nazwa": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list (max 25) of authorized staff UIDs for this store."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["numer", "nazwa", "active", "ownerId", "memberUids", "createdAt", "updatedAt"]
+    },
+    "StoreMember": {
+      "title": "StoreMember",
+      "description": "Explicit role assignment of a user within a store.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["store", "viewer"]
+        },
+        "assignedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "role", "assignedBy", "createdAt"]
+    },
+    "StoreProduct": {
+      "title": "StoreProduct",
+      "description": "Store catalog entry across all sewing product and service pricing categories.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "zaslony",
+            "firany",
+            "kolkadozaslon",
+            "tasmykolka",
+            "tasmymarszczace",
+            "nici",
+            "opcjeceny"
+          ]
+        },
+        "referencja": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "ean": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "opis": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "nazwa": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "cena": {
+          "type": "number"
+        },
+        "rozmiar": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "ilosc": {
+          "type": "number"
+        },
+        "kolor": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "marszczenie": {
+          "type": "number"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["storeId", "category", "referencja", "cena", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "GlobalFormula": {
+      "title": "GlobalFormula",
+      "description": "Global baseline mathematical formula for curtain/sheer calculations.",
+      "type": "object",
+      "properties": {
+        "typ": {
+          "type": "string",
+          "enum": ["zasłony", "firany"]
+        },
+        "styl": {
+          "type": "string",
+          "enum": ["kółka", "taśma", "szelki", "zabki", "tunel"]
+        },
+        "nazwa": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "wzor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["typ", "styl", "nazwa", "wzor", "active", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "StoreFormula": {
+      "title": "StoreFormula",
+      "description": "Store-specific mathematical formula override.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "typ": {
+          "type": "string",
+          "enum": ["zasłony", "firany"]
+        },
+        "styl": {
+          "type": "string",
+          "enum": ["kółka", "taśma", "szelki", "zabki", "tunel"]
+        },
+        "nazwa": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "wzor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["storeId", "typ", "styl", "nazwa", "wzor", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "SavedProject": {
+      "title": "SavedProject",
+      "description": "Structured sewing quote/order record stored without raw HTML to eliminate XSS.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Firany", "Zasłony"]
+        },
+        "style": {
+          "type": "string",
+          "enum": ["Kółka", "Żabki", "Szelki", "Taśma", "Tunel"]
+        },
+        "storeName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"]
+        },
+        "formData": {
+          "type": "object"
+        },
+        "lineItems": {
+          "type": "array",
+          "description": "Bounded array (max 30) of cost breakdown line items."
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "storeId",
+        "orderNumber",
+        "type",
+        "style",
+        "storeName",
+        "status",
+        "formData",
+        "lineItems",
+        "totalAmount",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Registry of administrator UIDs."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII user profiles and assigned store references."
+    },
+    "/users/{uid}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII (email) readable only by the user or an admin."
+    },
+    "/stores/{storeId}": {
+      "schema": { "$ref": "#/entities/Store" },
+      "description": "Retail store records and bounded member access lists."
+    },
+    "/stores/{storeId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/StoreMember" },
+      "description": "Store staff roles ('store' editor vs 'viewer')."
+    },
+    "/stores/{storeId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/StoreProduct" },
+      "description": "Store-scoped products and service pricing options."
+    },
+    "/stores/{storeId}/formulas/{formulaId}": {
+      "schema": { "$ref": "#/entities/StoreFormula" },
+      "description": "Store-specific calculation formula overrides."
+    },
+    "/globalFormulas/{formulaId}": {
+      "schema": { "$ref": "#/entities/GlobalFormula" },
+      "description": "Global baseline calculation formulas managed by admins."
+    },
+    "/stores/{storeId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/SavedProject" },
+      "description": "Saved sewing orders and quotes for each store."
+    }
+  }
+}

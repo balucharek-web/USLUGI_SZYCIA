@@ -1,0 +1,220 @@
+ .produkt-row {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 8px;
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+      background: #f8f8f8;
+      transition: background-color 0.3s ease;
+    }
+
+    .produkt-row:nth-child(even) {
+      background-color: #f9f9f9;
+    }
+
+    .produkt-row:nth-child(odd) {
+      background-color: #fff;
+    }
+
+    .highlighted {
+      background-color: #d1e7dd !important;
+      box-shadow: 0 0 5px #4caf50;
+    }
+
+    .produkt-row input {
+      flex: 1;
+      padding: 5px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+    }
+
+    @media (max-width: 600px) {
+      nav {
+        flex-direction: column;
+      }
+      nav button {
+        flex-grow: 0;
+        width: 100%;
+        margin: 0.2rem 0;
+      }
+    }
+
+
+@media (max-width: 768px) {
+  main {
+    padding: 0.5rem;
+  }
+
+  .produkt-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .produkt-row input {
+    
+    flex: 1 1 auto;
+    margin-bottom: 10px;
+  }
+}
+
+#addProductModal,
+  #overlay {
+    display: none;
+  }
+
+  #overlay {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 999;
+  }
+
+  #addProductModal {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: white;
+    padding: 20px;
+    border-radius: 10px;
+    box-shadow: 0 0 20px rgba(0, 0, 0, 0.2);
+    z-index: 1000;
+    width: 90%;
+    max-width: 400px;
+    max-height: 90vh;
+    overflow-y: auto;
+    box-sizing: border-box;
+  }
+
+  #addProductModal h3 {
+    margin-top: 0;
+    font-size: 1.2rem;
+    text-align: center;
+  }
+
+  #addProductModal input {
+    display: block;
+    margin-bottom: 10px;
+    width: 100%;
+    padding: 10px;
+    font-size: 1rem;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    box-sizing: border-box;
+  }
+
+#addProductBtn,
+#openImportCsvModalBtn {
+  background: #28a745;
+  color: white;
+  font-weight: 600;
+  border: none;
+  padding: 0.7rem 1.2rem;
+  margin-left: 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background 0.3s ease;
+  font-size: 1rem;
+}
+
+#addProductBtn:hover,
+#addProductBtn:focus,
+#openImportCsvModalBtn:hover,
+#openImportCsvModalBtn:focus {
+  background: #218838;
+  outline: none;
+}
+
+@media (max-width: 768px) {
+  #addProductBtn,
+  #openImportCsvModalBtn {
+    display: block;
+    width: 100%;
+    margin: 10px 0 0 0;
+  }
+}
+
+#importCsvModal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: white;
+  padding: 20px;
+  border-radius: 10px;
+  box-shadow: 0 0 20px rgba(0, 0, 0, 0.2);
+  z-index: 1000;
+  width: 90%;
+  max-width: 400px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+#importCsvModal h3 {
+  margin-top: 0;
+  font-size: 1.2rem;
+  text-align: center;
+}
+
+#importCsvModal input {
+  display: block;
+  margin-bottom: 10px;
+  width: 100%;
+  padding: 10px;
+  font-size: 1rem;
+  border: 1px solid #ccc;
+  border-radius: 5px;
+  box-sizing: border-box;
+}
+
+#importCsvModal button:first-of-type {
+  background-color: #4CAF50;
+  color: white;
+}
+
+#importCsvModal button:last-of-type {
+  background-color: #f44336;
+  color: white;
+}
+
+  #addProductModal button:first-of-type {
+    background-color: #4CAF50;
+    color: white;
+  }
+
+  #addProductModal button:last-of-type {
+    background-color: #f44336;
+    color: white;
+  }
+
+  @media (min-width: 600px) {
+    #addProductModal {
+      width: 80%;
+    }
+  }
+
+  @media (min-width: 768px) {
+    #addProductModal {
+      width: 60%;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    #addProductModal {
+      width: 400px;
+    }
+  }
+
+
+#searchInput {
+  padding: 10px;
+  font-size: 1rem;
+  width: 100%;
+  max-width: 400px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  box-sizing: border-box;
+}

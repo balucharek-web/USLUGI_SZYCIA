@@ -1,0 +1,24 @@
+{
+  "name": "Aplikacja Krawiecka",
+  "short_name": "Szycie+",
+  "description": "Nowoczesny kalkulator szycia – oblicz tkaniny, planuj projekty i wizualizuj swoje zasłony.",
+  "start_url": "./index.php",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#008000",
+  "orientation": "portrait",
+  "lang": "pl",
+  "dir": "ltr",
+  "categories": ["productivity", "utilities", "lifestyle"],
+  "icons": [
+    { "src": "images/ico-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "images/ico-256.png", "sizes": "256x256", "type": "image/png" },
+    { "src": "images/ico-384.png", "sizes": "384x384", "type": "image/png" },
+    { "src": "images/ico-512.png", "sizes": "512x512", "type": "image/png" }
+  ],
+  "screenshots": [
+    { "src": "images/screenshot1.png", "sizes": "1280x720", "type": "image/png" },
+    { "src": "images/screenshot2.png", "sizes": "1280x720", "type": "image/png" }
+  ]
+}

@@ -22,7 +22,7 @@ service cloud.firestore {
     }
 
     function isOwner(uid) {
-      return isVerified() && request.auth.uid == uid;
+      return isSignedIn() && request.auth.uid == uid;
     }
 
     function isBootstrappedAdmin() {
@@ -55,15 +55,20 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // 3. RELATIONAL MASTER GATE HELPERS (Store Membership & Editor Tier)
+    // 3. RELATIONAL MASTER GATE HELPERS (Store Membership & Public Active Gate)
     // =========================================================================
     function getStore(storeId) {
       return get(/databases/$(database)/documents/stores/$(storeId));
     }
 
+    function isActiveStore(storeId) {
+      return exists(/databases/$(database)/documents/stores/$(storeId)) &&
+        getStore(storeId).data.active == true;
+    }
+
     function isStoreMember(storeId) {
       return isAdmin() || (
-        isVerified() &&
+        isSignedIn() &&
         exists(/databases/$(database)/documents/stores/$(storeId)) && (
           getStore(storeId).data.ownerId == request.auth.uid ||
           request.auth.uid in getStore(storeId).data.memberUids ||
@@ -74,7 +79,7 @@ service cloud.firestore {
 
     function isStoreEditor(storeId) {
       return isAdmin() || (
-        isVerified() &&
+        isSignedIn() &&
         exists(/databases/$(database)/documents/stores/$(storeId)) && (
           getStore(storeId).data.ownerId == request.auth.uid ||
           (
@@ -216,117 +221,115 @@ service cloud.firestore {
 
     // Startup connectivity check sentinel (read-only)
     match /test/connection {
-      allow get: if isSignedIn();
+      allow get: if true;
     }
 
-    // Admin registry
+    // Admin registry (verified Google admins only)
     match /admins/{uid} {
       allow get: if isVerified() && isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isVerified() && isAdmin();
-      allow create: if isVerified() && isValidId(uid) && isValidAdminRecord(incoming(), uid) &&
-        isAdmin() && incoming().createdAt == request.time;
-      allow update: if isVerified() && isValidId(uid) && isValidAdminRecord(incoming(), uid) &&
-        isAdmin() && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt &&
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminRecord(incoming(), uid) &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(uid) && isValidAdminRecord(incoming(), uid) &&
+        incoming().uid == existing().uid && incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['displayName']);
-      allow delete: if isVerified() && isValidId(uid) && isAdmin() && uid != request.auth.uid;
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
     }
 
     // User operational profiles (non-PII)
     match /users/{uid} {
-      allow get: if isVerified() && isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isVerified() && isAdmin();
-      allow create: if isVerified() && isValidId(uid) && isValidUserProfile(incoming(), uid) &&
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(uid) && isValidUserProfile(incoming(), uid) &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time && (
           isAdmin() ||
-          (isOwner(uid) && incoming().role == 'viewer' && !('assignedStoreId' in incoming()))
+          (isVerified() && isOwner(uid) && incoming().role == 'viewer' && !('assignedStoreId' in incoming()))
         );
-      allow update: if isVerified() && isValidId(uid) && isValidUserProfile(incoming(), uid) &&
+      allow update: if isSignedIn() && isValidId(uid) && isValidUserProfile(incoming(), uid) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'assignedStoreId', 'updatedAt'])) ||
-          (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+          (isVerified() && isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
         );
-      allow delete: if isVerified() && isValidId(uid) && isAdmin() && uid != request.auth.uid;
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
 
       // Isolated PII subcollection
       match /private/info {
-        allow get: if isVerified() && isValidId(uid) && (isOwner(uid) || isAdmin());
-        allow create: if isVerified() && isValidId(uid) && isValidUserPrivateInfo(incoming(), uid) &&
-          (isOwner(uid) || isAdmin()) && incoming().updatedAt == request.time;
-        allow update: if isVerified() && isValidId(uid) && isValidUserPrivateInfo(incoming(), uid) &&
-          (isOwner(uid) || isAdmin()) &&
+        allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow create: if isSignedIn() && isValidId(uid) && isValidUserPrivateInfo(incoming(), uid) &&
+          (isAdmin() || (isVerified() && isOwner(uid))) && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(uid) && isValidUserPrivateInfo(incoming(), uid) &&
+          (isAdmin() || (isVerified() && isOwner(uid))) &&
           incoming().uid == existing().uid &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
-        allow delete: if isVerified() && isValidId(uid) && isAdmin() && uid != request.auth.uid;
+        allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
       }
     }
 
-    // Global calculation formulas
+    // Global calculation formulas (publicly readable when active for kiosk calculator; admin-managed writes)
     match /globalFormulas/{formulaId} {
-      allow get: if isVerified() && isValidId(formulaId) && (isAdmin() || existing().active == true);
-      allow list: if isVerified() && (isAdmin() || existing().active == true);
-      allow create: if isVerified() && isValidId(formulaId) && isValidGlobalFormula(incoming()) &&
-        isAdmin() && incoming().updatedBy == request.auth.uid &&
+      allow get: if isValidId(formulaId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isAdmin() && isValidId(formulaId) && isValidGlobalFormula(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(formulaId) && isValidGlobalFormula(incoming()) &&
-        isAdmin() && incoming().createdAt == existing().createdAt &&
+      allow update: if isAdmin() && isValidId(formulaId) && isValidGlobalFormula(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && incoming().updatedBy == request.auth.uid &&
         incoming().diff(existing()).affectedKeys().hasOnly(['typ', 'styl', 'nazwa', 'wzor', 'active', 'updatedAt', 'updatedBy']);
-      allow delete: if isVerified() && isValidId(formulaId) && isAdmin();
+      allow delete: if isAdmin() && isValidId(formulaId);
     }
 
     // Stores & store-scoped subcollections
     match /stores/{storeId} {
-      allow get: if isVerified() && isValidId(storeId) && (
+      allow get: if isValidId(storeId) && (
+        existing().active == true ||
         isAdmin() ||
-        existing().ownerId == request.auth.uid ||
-        request.auth.uid in existing().memberUids
+        (isSignedIn() && (existing().ownerId == request.auth.uid || request.auth.uid in existing().memberUids))
       );
-      allow list: if isVerified() && (
+      allow list: if existing().active == true ||
         isAdmin() ||
-        existing().ownerId == request.auth.uid ||
-        request.auth.uid in existing().memberUids
-      );
-      allow create: if isVerified() && isValidId(storeId) && isValidStore(incoming()) &&
-        isAdmin() && incoming().ownerId == request.auth.uid &&
+        (isSignedIn() && (existing().ownerId == request.auth.uid || request.auth.uid in existing().memberUids));
+      allow create: if isAdmin() && isValidId(storeId) && isValidStore(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(storeId) && isValidStore(incoming()) &&
-        isAdmin() && incoming().ownerId == existing().ownerId &&
+      allow update: if isAdmin() && isValidId(storeId) && isValidStore(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['numer', 'nazwa', 'active', 'memberUids', 'updatedAt']);
-      allow delete: if isVerified() && isValidId(storeId) && isAdmin();
+      allow delete: if isAdmin() && isValidId(storeId);
 
-      // Store members subcollection
+      // Store members subcollection (private to admin and the member themselves)
       match /members/{memberUid} {
-        allow get: if isVerified() && isValidId(storeId) && isValidId(memberUid) &&
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(memberUid) &&
           exists(/databases/$(database)/documents/stores/$(storeId)) && (isAdmin() || isOwner(memberUid));
-        allow list: if isVerified() &&
+        allow list: if isSignedIn() &&
           exists(/databases/$(database)/documents/stores/$(storeId)) && (isAdmin() || existing().uid == request.auth.uid);
-        allow create: if isVerified() && isValidId(storeId) && isValidId(memberUid) &&
-          isValidStoreMember(incoming(), memberUid) && isAdmin() &&
+        allow create: if isAdmin() && isValidId(storeId) && isValidId(memberUid) &&
+          isValidStoreMember(incoming(), memberUid) &&
           exists(/databases/$(database)/documents/stores/$(storeId)) &&
           incoming().assignedBy == request.auth.uid && incoming().createdAt == request.time;
-        allow update: if isVerified() && isValidId(storeId) && isValidId(memberUid) &&
-          isValidStoreMember(incoming(), memberUid) && isAdmin() &&
+        allow update: if isAdmin() && isValidId(storeId) && isValidId(memberUid) &&
+          isValidStoreMember(incoming(), memberUid) &&
           exists(/databases/$(database)/documents/stores/$(storeId)) &&
           incoming().uid == existing().uid && incoming().createdAt == existing().createdAt &&
           incoming().assignedBy == request.auth.uid &&
           incoming().diff(existing()).affectedKeys().hasOnly(['role', 'assignedBy']);
-        allow delete: if isVerified() && isValidId(storeId) && isValidId(memberUid) &&
-          isAdmin() && exists(/databases/$(database)/documents/stores/$(storeId));
+        allow delete: if isAdmin() && isValidId(storeId) && isValidId(memberUid) &&
+          exists(/databases/$(database)/documents/stores/$(storeId));
       }
 
-      // Store products & service pricing catalog
+      // Store products & service pricing catalog (readable for active stores in calculator; writes locked to store editor or admin)
       match /products/{productId} {
-        allow get: if isVerified() && isValidId(storeId) && isValidId(productId) && isStoreMember(storeId);
-        allow list: if isVerified() && isStoreMember(storeId) && existing().storeId == storeId;
-        allow create: if isVerified() && isValidId(storeId) && isValidId(productId) &&
+        allow get: if isValidId(storeId) && isValidId(productId) && (isStoreMember(storeId) || isActiveStore(storeId));
+        allow list: if existing().storeId == storeId && (isStoreMember(storeId) || isActiveStore(storeId));
+        allow create: if isSignedIn() && isValidId(storeId) && isValidId(productId) &&
           isValidStoreProduct(incoming(), storeId) && isStoreEditor(storeId) &&
           incoming().updatedBy == request.auth.uid &&
           incoming().createdAt == request.time && incoming().updatedAt == request.time;
-        allow update: if isVerified() && isValidId(storeId) && isValidId(productId) &&
+        allow update: if isSignedIn() && isValidId(storeId) && isValidId(productId) &&
           isValidStoreProduct(incoming(), storeId) &&
           incoming().storeId == existing().storeId &&
           incoming().category == existing().category &&
@@ -343,37 +346,37 @@ service cloud.firestore {
               'referencja', 'cena', 'updatedAt', 'updatedBy'
             ]))
           );
-        allow delete: if isVerified() && isValidId(storeId) && isValidId(productId) && isStoreEditor(storeId);
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(productId) && isStoreEditor(storeId);
       }
 
-      // Store-specific calculation formula overrides
+      // Store-specific calculation formula overrides (readable for active stores in calculator; writes locked to store editor or admin)
       match /formulas/{formulaId} {
-        allow get: if isVerified() && isValidId(storeId) && isValidId(formulaId) && isStoreMember(storeId);
-        allow list: if isVerified() && isStoreMember(storeId) && existing().storeId == storeId;
-        allow create: if isVerified() && isValidId(storeId) && isValidId(formulaId) &&
+        allow get: if isValidId(storeId) && isValidId(formulaId) && (isStoreMember(storeId) || isActiveStore(storeId));
+        allow list: if existing().storeId == storeId && (isStoreMember(storeId) || isActiveStore(storeId));
+        allow create: if isSignedIn() && isValidId(storeId) && isValidId(formulaId) &&
           isValidStoreFormula(incoming(), storeId) && isStoreEditor(storeId) &&
           incoming().updatedBy == request.auth.uid &&
           incoming().createdAt == request.time && incoming().updatedAt == request.time;
-        allow update: if isVerified() && isValidId(storeId) && isValidId(formulaId) &&
+        allow update: if isSignedIn() && isValidId(storeId) && isValidId(formulaId) &&
           isValidStoreFormula(incoming(), storeId) && isStoreEditor(storeId) &&
           incoming().storeId == existing().storeId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().updatedBy == request.auth.uid &&
           incoming().diff(existing()).affectedKeys().hasOnly(['typ', 'styl', 'nazwa', 'wzor', 'updatedAt', 'updatedBy']);
-        allow delete: if isVerified() && isValidId(storeId) && isValidId(formulaId) && isStoreEditor(storeId);
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(formulaId) && isStoreEditor(storeId);
       }
 
-      // Saved sewing projects / orders (structured JSON, zero raw HTML)
+      // Saved sewing projects / orders (strictly private to authenticated store staff & admin)
       match /projects/{projectId} {
-        allow get: if isVerified() && isValidId(storeId) && isValidId(projectId) && isStoreMember(storeId);
-        allow list: if isVerified() && isStoreMember(storeId) && existing().storeId == storeId;
-        allow create: if isVerified() && isValidId(storeId) && isValidId(projectId) &&
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(projectId) && isStoreMember(storeId);
+        allow list: if isSignedIn() && isStoreMember(storeId) && existing().storeId == storeId;
+        allow create: if isSignedIn() && isValidId(storeId) && isValidId(projectId) &&
           isValidSavedProject(incoming(), storeId) && isStoreMember(storeId) &&
           incoming().status == 'active' &&
           incoming().createdBy == request.auth.uid &&
           incoming().createdAt == request.time && incoming().updatedAt == request.time;
-        allow update: if isVerified() && isValidId(storeId) && isValidId(projectId) &&
+        allow update: if isSignedIn() && isValidId(storeId) && isValidId(projectId) &&
           isValidSavedProject(incoming(), storeId) &&
           incoming().storeId == existing().storeId &&
           incoming().createdBy == existing().createdBy &&
@@ -382,7 +385,7 @@ service cloud.firestore {
             (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['orderNumber', 'status', 'formData', 'lineItems', 'totalAmount', 'updatedAt'])) ||
             (isStoreMember(storeId) && existing().status != 'archived' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           );
-        allow delete: if isVerified() && isValidId(storeId) && isValidId(projectId) && (
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(projectId) && (
           isAdmin() || (isStoreMember(storeId) && existing().createdBy == request.auth.uid && existing().status != 'archived')
         );
       }

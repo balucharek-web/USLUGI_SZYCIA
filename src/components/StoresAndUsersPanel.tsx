@@ -4,7 +4,10 @@ import {
   Check,
   Copy,
   Database,
+  Eye,
+  EyeOff,
   FileUp,
+  KeyRound,
   Plus,
   Shield,
   Trash2,
@@ -17,12 +20,18 @@ import {
   createStoreAdmin,
   deleteStoreAdmin,
   importParsedSqlDataAdmin,
+  linkStoreLoginAccountAdmin,
   listAllUsersAdmin,
   seedInitialDatabaseAdmin,
   updateStoreAdmin,
   updateUserRoleAndStoreAdmin,
   type SqlImportProgress,
 } from '../services/firestoreService';
+import {
+  buildStoreLoginEmail,
+  FIREBASE_PROJECT_ID,
+  provisionStoreFirebaseAccount,
+} from '../lib/firebase';
 import { parseSewingSqlDump, type SqlMigrationData } from '../lib/sqlDumpParser';
 
 interface StoresAndUsersPanelProps {
@@ -49,6 +58,12 @@ export function StoresAndUsersPanel({
 
   // User edit tracking
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
+
+  // Store login provisioning modal state
+  const [loginSetupStore, setLoginSetupStore] = useState<StoreRecord | null>(null);
+  const [storePassword, setStorePassword] = useState('');
+  const [showStorePassword, setShowStorePassword] = useState(false);
+  const [provisioningLogin, setProvisioningLogin] = useState(false);
 
   // SQL Dump Migration state
   const sqlFileRef = useRef<HTMLInputElement | null>(null);
@@ -244,6 +259,42 @@ export function StoresAndUsersPanel({
         kind: 'error',
         text: err instanceof Error ? err.message : 'Nie udało się usunąć sklepu.',
       });
+    }
+  };
+
+  const handleProvisionStoreLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginSetupStore || !storePassword) return;
+    setProvisioningLogin(true);
+    setFeedback(null);
+    try {
+      const { uid, email } = await provisionStoreFirebaseAccount(
+        loginSetupStore.numer,
+        storePassword
+      );
+      await linkStoreLoginAccountAdmin({
+        store: loginSetupStore,
+        storeAuthUid: uid,
+        storeEmail: email,
+        adminUid,
+      });
+      await Promise.all([fetchUsers(), onRefreshAll()]);
+      setFeedback({
+        kind: 'success',
+        text: `Utworzono konto logowania dla sklepu ${loginSetupStore.numer} ${loginSetupStore.nazwa}. Sklep może się teraz logować numerem ${loginSetupStore.numer} i ustawionym hasłem.`,
+      });
+      setLoginSetupStore(null);
+      setStorePassword('');
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się utworzyć konta logowania sklepu.',
+      });
+    } finally {
+      setProvisioningLogin(false);
     }
   };
 
@@ -601,13 +652,27 @@ export function StoresAndUsersPanel({
           </form>
         </div>
 
+        <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Sklepy logują się własnym <strong>numerem sklepu + hasłem</strong>. Hasła ze starego pliku SQL były jednokierunkowo zahaszowane (bcrypt), więc ustaw je tutaj w Firebase Auth (jednorazowo dla każdego sklepu).
+          </span>
+          <a
+            href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/users`}
+            target="_blank"
+            rel="noreferrer"
+            className="text-emerald-800 hover:underline font-semibold whitespace-nowrap"
+          >
+            Zarządzaj kontami w Firebase →
+          </a>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
                 <th className="py-2.5 px-4">Numer</th>
                 <th className="py-2.5 px-4">Nazwa sklepu</th>
-                <th className="py-2.5 px-4">Członkowie</th>
+                <th className="py-2.5 px-4">Konto logowania</th>
                 <th className="py-2.5 px-4">Status</th>
                 <th className="py-2.5 px-4 text-right">Akcje</th>
               </tr>
@@ -620,64 +685,163 @@ export function StoresAndUsersPanel({
                   </td>
                 </tr>
               ) : (
-                stores.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50/60">
-                    <td className="py-2.5 px-4 font-mono-num font-bold text-slate-900">
-                      {s.numer}
-                    </td>
-                    <td className="py-2.5 px-4 font-medium text-slate-800">{s.nazwa}</td>
-                    <td className="py-2.5 px-4 font-mono-num text-xs text-slate-600">
-                      {s.memberUids?.length ?? 0} os.
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleStoreActive(s)}
-                        className={`text-xs font-semibold px-2 py-0.5 rounded ${
-                          s.active
-                            ? 'bg-emerald-50 text-emerald-800'
-                            : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        {s.active ? 'Aktywny' : 'Nieaktywny'}
-                      </button>
-                    </td>
-                    <td className="py-2.5 px-4 text-right">
-                      {confirmDeleteStoreId === s.id ? (
-                        <div className="inline-flex items-center gap-1">
+                stores.map((s) => {
+                  const storeAccount = users.find(
+                    (u) => u.role === 'store' && u.assignedStoreId === s.id
+                  );
+                  return (
+                    <tr key={s.id} className="hover:bg-slate-50/60">
+                      <td className="py-2.5 px-4 font-mono-num font-bold text-slate-900">
+                        {s.numer}
+                      </td>
+                      <td className="py-2.5 px-4 font-medium text-slate-800">{s.nazwa}</td>
+                      <td className="py-2.5 px-4">
+                        {storeAccount ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md">
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Hasło aktywne (nr {s.numer})</span>
+                          </span>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => void handleDeleteStore(s.id)}
-                            className="px-2 py-1 text-xs font-semibold text-white bg-rose-600 rounded"
+                            onClick={() => {
+                              setLoginSetupStore(s);
+                              setStorePassword('');
+                              setShowStorePassword(false);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-900 border border-slate-200 rounded-md transition-colors"
                           >
-                            Usuń
+                            <KeyRound className="w-3.5 h-3.5" />
+                            <span>Ustaw hasło sklepu</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteStoreId(null)}
-                            className="px-2 py-1 text-xs text-slate-600 bg-slate-100 rounded"
-                          >
-                            Anuluj
-                          </button>
-                        </div>
-                      ) : (
+                        )}
+                      </td>
+                      <td className="py-2.5 px-4">
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteStoreId(s.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50"
-                          title="Usuń sklep"
+                          onClick={() => void handleToggleStoreActive(s)}
+                          className={`text-xs font-semibold px-2 py-0.5 rounded ${
+                            s.active
+                              ? 'bg-emerald-50 text-emerald-800'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
                         >
-                          <Trash2 className="w-4 h-4" />
+                          {s.active ? 'Aktywny' : 'Nieaktywny'}
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        {confirmDeleteStoreId === s.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteStore(s.id)}
+                              className="px-2 py-1 text-xs font-semibold text-white bg-rose-600 rounded"
+                            >
+                              Usuń
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteStoreId(null)}
+                              className="px-2 py-1 text-xs text-slate-600 bg-slate-100 rounded"
+                            >
+                              Anuluj
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteStoreId(s.id)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50"
+                            title="Usuń sklep"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </section>
+
+      {/* Store Password Provisioning Modal */}
+      {loginSetupStore && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => void handleProvisionStoreLogin(e)}
+            className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Ustaw hasło dla sklepu {loginSetupStore.numer} {loginSetupStore.nazwa}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Identyfikator w Firebase Auth:{' '}
+                  <span className="font-mono-num">{buildStoreLoginEmail(loginSetupStore.numer)}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLoginSetupStore(null)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Hasło sklepu (minimum 6 znaków)
+              </label>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type={showStorePassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={storePassword}
+                  onChange={(e) => setStorePassword(e.target.value)}
+                  placeholder="Wpisz hasło dla tego sklepu"
+                  className="w-full pl-9 pr-10 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowStorePassword((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                >
+                  {showStorePassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+                Konto sklepu otrzyma uprawnienia edycji wyłącznie do katalogu, cennika, wzorów i zleceń sklepu <strong>{loginSetupStore.numer} {loginSetupStore.nazwa}</strong>. Twoje konto administratora pozostanie zalogowane.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setLoginSetupStore(null)}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg"
+              >
+                Anuluj
+              </button>
+              <button
+                type="submit"
+                disabled={provisioningLogin || storePassword.length < 6}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg"
+              >
+                <Check className="w-4 h-4" />
+                <span>{provisioningLogin ? 'Tworzenie konta...' : 'Utwórz konto sklepu'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Users & RBAC Management */}
       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">

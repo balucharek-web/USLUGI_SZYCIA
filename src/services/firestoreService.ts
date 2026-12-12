@@ -19,6 +19,7 @@ import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   db,
   handleFirestoreError,
+  isStoreLoginEmail,
   OperationType,
 } from '../lib/firebase';
 import {
@@ -64,14 +65,43 @@ export async function ensureUserAccountRecords(params: {
   uid: string;
   email: string;
   displayName: string;
-}): Promise<{ profile: UserProfile; isAdmin: boolean }> {
+}): Promise<{ profile: UserProfile | null; isAdmin: boolean }> {
   const { uid, email, displayName } = params;
-  const safeName = clampString(displayName || email.split('@')[0] || 'Użytkownik', BLUEPRINT_LIMITS.DISPLAY_NAME_MAX) || 'Użytkownik';
-  const isBootstrapped = email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+  const safeName =
+    clampString(displayName || email.split('@')[0] || 'Użytkownik', BLUEPRINT_LIMITS.DISPLAY_NAME_MAX) ||
+    'Użytkownik';
 
+  // Store accounts (sklep.<numer>@uslugi-szycia.local) are provisioned exclusively by Admin
+  // and are NEVER admins. Read their pre-assigned /users/{uid} record directly.
+  if (isStoreLoginEmail(email)) {
+    const userRef = doc(db, 'users', uid);
+    try {
+      const userSnap = await getDoc(userRef);
+      if (!userSnap.exists()) {
+        return { profile: null, isAdmin: false };
+      }
+      const data = userSnap.data() as UserProfile;
+      return {
+        profile: {
+          uid: data.uid,
+          displayName: data.displayName,
+          role: data.role === 'store' ? 'store' : 'viewer',
+          assignedStoreId: data.assignedStoreId,
+          email,
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        },
+        isAdmin: false,
+      };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+    }
+  }
+
+  const isBootstrapped = email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
   let isAdmin = isBootstrapped;
 
-  // 1. Check /admins/{uid}
+  // 1. Check /admins/{uid} (only verified Google accounts can pass admin checks)
   const adminRef = doc(db, 'admins', uid);
   try {
     const adminSnap = await getDoc(adminRef);
@@ -89,17 +119,21 @@ export async function ensureUserAccountRecords(params: {
     handleFirestoreError(err, OperationType.GET, `admins/${uid}`);
   }
 
+  // Only verified administrators may sign in with Google
+  if (!isAdmin) {
+    return { profile: null, isAdmin: false };
+  }
+
   // 2. Ensure /users/{uid}
   const userRef = doc(db, 'users', uid);
   let profile: UserProfile;
   try {
     const userSnap = await getDoc(userRef);
     if (!userSnap.exists()) {
-      const initialRole: UserRole = isAdmin ? 'admin' : 'viewer';
       const payload: Record<string, unknown> = {
         uid,
         displayName: safeName,
-        role: initialRole,
+        role: 'admin',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -107,7 +141,7 @@ export async function ensureUserAccountRecords(params: {
       profile = {
         uid,
         displayName: safeName,
-        role: initialRole,
+        role: 'admin',
         email,
       };
     } else {
@@ -115,18 +149,17 @@ export async function ensureUserAccountRecords(params: {
       profile = {
         uid: data.uid,
         displayName: data.displayName,
-        role: isAdmin ? 'admin' : data.role,
+        role: 'admin',
         assignedStoreId: data.assignedStoreId,
         email,
         createdAt: data.createdAt,
         updatedAt: data.updatedAt,
       };
-      if (isBootstrapped && data.role !== 'admin') {
+      if (data.role !== 'admin') {
         await updateDoc(userRef, {
           role: 'admin',
           updatedAt: serverTimestamp(),
         });
-        profile.role = 'admin';
       }
     }
   } catch (err) {
@@ -153,7 +186,55 @@ export async function ensureUserAccountRecords(params: {
     handleFirestoreError(err, OperationType.WRITE, `users/${uid}/private/info`);
   }
 
-  return { profile, isAdmin };
+  return { profile, isAdmin: true };
+}
+
+export async function linkStoreLoginAccountAdmin(params: {
+  store: StoreRecord;
+  storeAuthUid: string;
+  storeEmail: string;
+  adminUid: string;
+}): Promise<void> {
+  const { store, storeAuthUid, storeEmail, adminUid } = params;
+  const displayName = clampString(
+    `Sklep ${store.numer} ${store.nazwa}`,
+    BLUEPRINT_LIMITS.DISPLAY_NAME_MAX
+  );
+
+  try {
+    // 1. Create /users/{storeAuthUid} strictly scoped to this single store
+    await setDoc(doc(db, 'users', storeAuthUid), {
+      uid: storeAuthUid,
+      displayName,
+      role: 'store',
+      assignedStoreId: store.id,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    // 2. Store synthetic login identifier in isolated private/info
+    await setDoc(doc(db, 'users', storeAuthUid, 'private', 'info'), {
+      uid: storeAuthUid,
+      email: clampString(storeEmail, 254),
+      updatedAt: serverTimestamp(),
+    });
+
+    // 3. Grant editor membership ONLY on this store
+    await setDoc(doc(db, 'stores', store.id, 'members', storeAuthUid), {
+      uid: storeAuthUid,
+      role: 'store',
+      assignedBy: adminUid,
+      createdAt: serverTimestamp(),
+    });
+
+    // 4. Add UID to store memberUids array
+    await updateDoc(doc(db, 'stores', store.id), {
+      memberUids: arrayUnion(storeAuthUid),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `stores/${store.id}/members/${storeAuthUid}`);
+  }
 }
 
 export async function listAllUsersAdmin(): Promise<UserProfile[]> {
@@ -269,6 +350,18 @@ export async function updateUserRoleAndStoreAdmin(params: {
 // ============================================================================
 // STORES
 // ============================================================================
+
+export async function listPublicActiveStores(): Promise<StoreRecord[]> {
+  try {
+    const q = query(collection(db, 'stores'), where('active', '==', true), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<StoreRecord, 'id'>) }))
+      .sort((a, b) => a.numer.localeCompare(b.numer, 'pl', { numeric: true }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'stores');
+  }
+}
 
 export async function listStores(uid: string, isAdmin: boolean): Promise<StoreRecord[]> {
   try {

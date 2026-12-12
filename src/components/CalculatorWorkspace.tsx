@@ -66,7 +66,9 @@ interface CalculatorWorkspaceProps {
   products: StoreProduct[];
   globalFormulas: CalculationFormula[];
   storeFormulas: CalculationFormula[];
-  uid: string;
+  uid: string | null;
+  canSaveProjects: boolean;
+  onRequestLogin: () => void;
   onOpenProjects: () => void;
   loadedProject: SavedProjectRecord | null;
   onClearLoadedProject: () => void;
@@ -78,6 +80,8 @@ export function CalculatorWorkspace({
   globalFormulas,
   storeFormulas,
   uid,
+  canSaveProjects,
+  onRequestLogin,
   onOpenProjects,
   loadedProject,
   onClearLoadedProject,
@@ -138,6 +142,24 @@ export function CalculatorWorkspace({
     () => products.filter((p) => p.category === 'nici'),
     [products]
   );
+
+  // Reset selected store items cleanly when switching stores
+  useEffect(() => {
+    setForm((prev) => ({
+      ...prev,
+      selectedFabric: null,
+      selectedKolka: null,
+      selectedTasmaKolka: null,
+      selectedTasmaMarszczaca: null,
+      selectedNici: [],
+    }));
+    setFabricQuery('');
+    setTasmaQuery('');
+    setQuoteItems([]);
+    setEditedCells({});
+    setHasCalculated(false);
+    setActiveOrderNumber(undefined);
+  }, [store.id]);
 
   // Auto-select default accessories when catalog loads
   useEffect(() => {
@@ -373,6 +395,11 @@ export function CalculatorWorkspace({
 
   const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!uid || !canSaveProjects) {
+      setSaveModalOpen(false);
+      onRequestLogin();
+      return;
+    }
     const cleanNum = orderNumber.trim();
     if (!BLUEPRINT_LIMITS.ORDER_NUMBER_REGEX.test(cleanNum)) {
       setSaveFeedback({ kind: 'error', text: 'Numer zlecenia musi składać się dokładnie z 6 cyfr (np. 123456).' });
@@ -446,14 +473,16 @@ export function CalculatorWorkspace({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenProjects}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <FolderOpen className="w-4 h-4 text-slate-500" />
-            <span>Zapisane projekty</span>
-          </button>
+          {canSaveProjects && (
+            <button
+              type="button"
+              onClick={onOpenProjects}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <FolderOpen className="w-4 h-4 text-slate-500" />
+              <span>Zapisane projekty</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleReset}
@@ -1000,11 +1029,16 @@ export function CalculatorWorkspace({
                 <div className="no-print flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setSaveModalOpen(true)}
+                    onClick={() => (canSaveProjects ? setSaveModalOpen(true) : onRequestLogin())}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
+                    title={
+                      canSaveProjects
+                        ? 'Zapisz zlecenie w bazie sklepu'
+                        : 'Zaloguj się na konto sklepu, aby zapisać zlecenie w bazie'
+                    }
                   >
                     <Save className="w-3.5 h-3.5" />
-                    <span>Zapisz zlecenie</span>
+                    <span>{canSaveProjects ? 'Zapisz zlecenie' : 'Zaloguj, aby zapisać'}</span>
                   </button>
                   <button
                     type="button"

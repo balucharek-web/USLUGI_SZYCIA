@@ -1,5 +1,10 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getApps, initializeApp } from 'firebase/app';
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  GoogleAuthProvider,
+  signOut,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 
 // Dedicated Firebase project provided by owner: uslugi-szycia
@@ -21,6 +26,66 @@ export const googleProvider = new GoogleAuthProvider();
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'baluch.arek@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+export const STORE_LOGIN_EMAIL_DOMAIN = 'uslugi-szycia.local';
+
+export function normalizeStoreNumerForLogin(raw: string): string {
+  return raw.trim().replace(/[^A-Za-z0-9_-]/g, '').toLowerCase();
+}
+
+export function buildStoreLoginEmail(storeNumer: string): string {
+  const clean = normalizeStoreNumerForLogin(storeNumer);
+  if (!clean) {
+    throw new Error('Podaj poprawny numer sklepu.');
+  }
+  return `sklep.${clean}@${STORE_LOGIN_EMAIL_DOMAIN}`;
+}
+
+export function isStoreLoginEmail(email?: string | null): boolean {
+  return Boolean(email && email.toLowerCase().endsWith(`@${STORE_LOGIN_EMAIL_DOMAIN}`));
+}
+
+/**
+ * Provisions a real Firebase Auth Email/Password account for a store using an isolated
+ * secondary Firebase app instance so the logged-in Google Admin session stays intact.
+ */
+export async function provisionStoreFirebaseAccount(
+  storeNumer: string,
+  password: string
+): Promise<{ uid: string; email: string }> {
+  const email = buildStoreLoginEmail(storeNumer);
+  if (password.length < 6) {
+    throw new Error('Hasło sklepu musi mieć co najmniej 6 znaków (wymóg Firebase Auth).');
+  }
+
+  const secondaryName = 'store-account-provisioner';
+  const secondaryApp =
+    getApps().find((a) => a.name === secondaryName) ??
+    initializeApp(firebaseConfig, secondaryName);
+  const secondaryAuth = getAuth(secondaryApp);
+
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+    const uid = cred.user.uid;
+    await signOut(secondaryAuth);
+    return { uid, email };
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/email-already-in-use') {
+      throw new Error(
+        `Konto logowania dla sklepu ${storeNumer} (${email}) już istnieje w Firebase Auth. Jeśli chcesz zmienić jego hasło, usuń konto ${email} w konsoli Firebase (Authentication → Users) i utwórz je tutaj ponownie.`
+      );
+    }
+    if (code === 'auth/operation-not-allowed') {
+      throw new Error(
+        'Logowanie Email/Password nie jest jeszcze włączone w projekcie Firebase uslugi-szycia (Authentication → Sign-in method → Email/Password → Enable).'
+      );
+    }
+    if (code === 'auth/weak-password') {
+      throw new Error('Hasło jest zbyt słabe — użyj co najmniej 6 znaków.');
+    }
+    throw err;
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',

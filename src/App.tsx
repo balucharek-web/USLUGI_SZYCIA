@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
-  BookOpen,
   Building2,
   Calculator,
   Database,
+  HelpCircle,
   LogIn,
   LogOut,
   Menu,
@@ -41,7 +41,7 @@ import type {
   StoreRecord,
 } from './types/domain';
 
-type AppTab = 'calculator' | 'products' | 'formulas' | 'admin' | 'help';
+type AppTab = 'calculator' | 'products' | 'formulas' | 'admin';
 
 const SELECTED_STORE_STORAGE_KEY = 'szycie_selected_store_id';
 
@@ -95,6 +95,7 @@ function AppShell() {
   // Modals
   const [storePickerOpen, setStorePickerOpen] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [projectsModalOpen, setProjectsModalOpen] = useState(false);
   const [loadedProject, setLoadedProject] = useState<SavedProjectRecord | null>(null);
 
@@ -260,6 +261,7 @@ function AppShell() {
   }
 
   const canManageActiveStore = Boolean(firebaseUser && (isAdmin || canEditActiveStore));
+  const showSidebar = Boolean(firebaseUser);
 
   const navItems: Array<{
     id: AppTab;
@@ -281,7 +283,6 @@ function AppShell() {
       visible: Boolean(activeStore && canManageActiveStore),
     },
     { id: 'admin', label: 'Sklepy i dostępy', icon: Building2, visible: isAdmin },
-    { id: 'help', label: 'Pomoc', icon: BookOpen, visible: true },
   ];
 
   const isCalculatorDesktopFit = activeTab === 'calculator' && Boolean(activeStore);
@@ -295,17 +296,19 @@ function AppShell() {
       <OfflineIndicator />
 
       {/* Top Bar */}
-      <header className="no-print sticky top-0 z-30 h-12 bg-white border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            className="lg:hidden p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
-            aria-label="Menu"
-          >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-          <div className="flex items-center gap-2.5 shrink-0">
+      <header className="no-print sticky top-0 z-30 h-12 bg-white border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          {showSidebar && (
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className="lg:hidden p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
+              aria-label="Menu"
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          )}
+          <div className="flex items-center gap-2 shrink-0">
             <img src="./ico-192.png" alt="Szycie+" className="w-7 h-7 rounded-lg" />
             <span className="font-display font-bold text-slate-900 tracking-tight whitespace-nowrap">
               Szycie+
@@ -336,26 +339,36 @@ function AppShell() {
               </span>
             </div>
           ) : activeStore ? (
-            <div className="hidden sm:flex items-center gap-2 pl-3 ml-1 border-l border-slate-200">
-              <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
-              <span className="text-xs font-semibold text-slate-800 truncate max-w-[180px]">
+            <div className="flex items-center gap-1.5 sm:gap-2 pl-2.5 sm:pl-3 ml-0.5 sm:ml-1 border-l border-slate-200 min-w-0">
+              <Building2 className="hidden sm:block w-4 h-4 text-slate-400 shrink-0" />
+              <span className="text-xs font-semibold text-slate-800 truncate max-w-[110px] sm:max-w-[200px]">
                 {activeStore.numer} {activeStore.nazwa}
               </span>
               <button
                 type="button"
                 onClick={() => setStorePickerOpen(true)}
-                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 border border-slate-200 rounded-md transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 border border-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0"
               >
                 <ArrowLeftRight className="w-3 h-3" />
-                <span>Zmień sklep</span>
+                <span className="hidden sm:inline">Zmień sklep</span>
+                <span className="sm:hidden">Zmień</span>
               </button>
             </div>
           ) : null}
         </div>
 
         {/* Right utility controls */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <PWAInstallButton />
+          <button
+            type="button"
+            onClick={() => setHelpModalOpen(true)}
+            className="inline-flex items-center justify-center w-8 h-8 text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 border border-slate-200 rounded-lg transition-colors"
+            title="Pomoc i instrukcja obsługi"
+            aria-label="Pomoc"
+          >
+            <HelpCircle className="w-4 h-4" />
+          </button>
           {firebaseUser ? (
             <>
               <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-600">
@@ -394,107 +407,71 @@ function AppShell() {
           isCalculatorDesktopFit ? 'lg:overflow-hidden print:overflow-visible' : ''
         }`}
       >
-        {/* Sidebar Navigation (Desktop + Mobile Drawer) */}
-        <aside
-          className={`no-print ${
-            mobileMenuOpen ? 'fixed inset-y-12 left-0 z-40 block w-60 shadow-xl' : 'hidden'
-          } lg:static lg:block lg:w-52 bg-white border-r border-slate-200 shrink-0 lg:overflow-y-auto`}
-        >
-          <div className="p-3 space-y-1">
-            {/* Mobile store selector / indicator */}
-            {isAdmin && stores.length > 0 ? (
-              <div className="sm:hidden pb-2 mb-2 border-b border-slate-100">
-                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                  Aktywny sklep
-                </label>
-                <select
-                  value={activeStore?.id || ''}
-                  onChange={(e) => handleAdminSwitchStore(e.target.value)}
-                  className="w-full text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
-                >
-                  {stores.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.numer} {s.nazwa}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : !isStoreAccount && activeStore ? (
-              <div className="sm:hidden pb-2.5 mb-2 border-b border-slate-100 space-y-1.5">
-                <div className="text-[11px] font-semibold text-slate-500">Wybrany sklep</div>
-                <div className="text-xs font-bold text-slate-900">
-                  {activeStore.numer} {activeStore.nazwa}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setStorePickerOpen(true);
-                  }}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
-                >
-                  <ArrowLeftRight className="w-3.5 h-3.5" />
-                  <span>Zmień sklep</span>
-                </button>
-              </div>
-            ) : null}
-
-            {navItems
-              .filter((item) => item.visible)
-              .map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-emerald-50 text-emerald-900 font-semibold'
-                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
+        {/* Sidebar Navigation (only shown for authenticated Store Staff / Admin) */}
+        {showSidebar && (
+          <aside
+            className={`no-print ${
+              mobileMenuOpen ? 'fixed inset-y-12 left-0 z-40 block w-60 shadow-xl' : 'hidden'
+            } lg:static lg:block lg:w-52 bg-white border-r border-slate-200 shrink-0 lg:overflow-y-auto`}
+          >
+            <div className="p-3 space-y-1">
+              {/* Mobile store selector for Admin */}
+              {isAdmin && stores.length > 0 && (
+                <div className="sm:hidden pb-2 mb-2 border-b border-slate-100">
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Aktywny sklep
+                  </label>
+                  <select
+                    value={activeStore?.id || ''}
+                    onChange={(e) => handleAdminSwitchStore(e.target.value)}
+                    className="w-full text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5"
                   >
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        active ? 'text-emerald-700' : 'text-slate-400'
-                      }`}
-                    />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
+                    {stores.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.numer} {s.nazwa}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-            {!firebaseUser && (
-              <div className="pt-3 mt-3 border-t border-slate-100 px-2">
-                <p className="text-[11px] text-slate-500 leading-relaxed mb-2">
-                  Jesteś w trybie kalkulatora. Zaloguj się, aby edytować produkty, cennik lub wzory swojego sklepu.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    clearAuthError();
-                    setLoginModalOpen(true);
-                  }}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>Logowanie sklepu / Admin</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </aside>
+              {navItems
+                .filter((item) => item.visible)
+                .map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-emerald-50 text-emerald-900 font-semibold'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          active ? 'text-emerald-700' : 'text-slate-400'
+                        }`}
+                      />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+            </div>
+          </aside>
+        )}
 
         {/* Main Content Canvas */}
         <main
           className={`flex-1 min-w-0 w-full ${
             isCalculatorDesktopFit
-              ? 'p-3 lg:p-3.5 lg:h-full lg:overflow-hidden print:h-auto print:overflow-visible print:p-0'
+              ? 'p-3 lg:p-4 lg:h-full lg:overflow-hidden print:h-auto print:overflow-visible print:p-0'
               : 'p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto'
           }`}
         >
@@ -517,9 +494,7 @@ function AppShell() {
             </div>
           )}
 
-          {activeTab === 'help' ? (
-            <HelpView />
-          ) : activeTab === 'admin' && isAdmin && firebaseUser ? (
+          {activeTab === 'admin' && isAdmin && firebaseUser ? (
             <StoresAndUsersPanel
               stores={stores}
               adminUid={firebaseUser.uid}
@@ -667,6 +642,37 @@ function AppShell() {
             setActiveTab('calculator');
           }}
         />
+      )}
+
+      {/* Help Modal (opened via top-right ? icon without losing calculator state) */}
+      {helpModalOpen && (
+        <div
+          className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setHelpModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70 shrink-0">
+              <div className="flex items-center gap-2">
+                <HelpCircle className="w-4 h-4 text-emerald-700" />
+                <span className="text-sm font-semibold text-slate-900">Pomoc i instrukcja obsługi</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHelpModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-lg transition-colors"
+                aria-label="Zamknij pomoc"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 sm:p-6 overflow-y-auto flex-1">
+              <HelpView />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

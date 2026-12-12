@@ -284,12 +284,18 @@ function AppShell() {
     { id: 'help', label: 'Pomoc', icon: BookOpen, visible: true },
   ];
 
+  const isCalculatorDesktopFit = activeTab === 'calculator' && Boolean(activeStore);
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div
+      className={`min-h-screen bg-slate-50 flex flex-col ${
+        isCalculatorDesktopFit ? 'lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible' : ''
+      }`}
+    >
       <OfflineIndicator />
 
       {/* Top Bar */}
-      <header className="no-print sticky top-0 z-30 h-14 bg-white border-b border-slate-200 px-4 flex items-center justify-between gap-3">
+      <header className="no-print sticky top-0 z-30 h-12 bg-white border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -383,12 +389,16 @@ function AppShell() {
         </div>
       </header>
 
-      <div className="flex-1 flex min-h-0">
+      <div
+        className={`flex-1 flex min-h-0 ${
+          isCalculatorDesktopFit ? 'lg:overflow-hidden print:overflow-visible' : ''
+        }`}
+      >
         {/* Sidebar Navigation (Desktop + Mobile Drawer) */}
         <aside
           className={`no-print ${
-            mobileMenuOpen ? 'fixed inset-y-14 left-0 z-40 block w-64 shadow-xl' : 'hidden'
-          } lg:static lg:block lg:w-60 bg-white border-r border-slate-200 shrink-0`}
+            mobileMenuOpen ? 'fixed inset-y-12 left-0 z-40 block w-60 shadow-xl' : 'hidden'
+          } lg:static lg:block lg:w-52 bg-white border-r border-slate-200 shrink-0 lg:overflow-y-auto`}
         >
           <div className="p-3 space-y-1">
             {/* Mobile store selector / indicator */}
@@ -481,7 +491,13 @@ function AppShell() {
         </aside>
 
         {/* Main Content Canvas */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
+        <main
+          className={`flex-1 min-w-0 w-full ${
+            isCalculatorDesktopFit
+              ? 'p-3 lg:p-3.5 lg:h-full lg:overflow-hidden print:h-auto print:overflow-visible print:p-0'
+              : 'p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto'
+          }`}
+        >
           {dataError && (
             <div className="mb-6 bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-amber-950">
               <span>{dataError}</span>

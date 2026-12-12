@@ -461,34 +461,34 @@ export function CalculatorWorkspace({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header action bar */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+    <div className="flex flex-col gap-3 lg:h-full lg:min-h-0 print:block print:h-auto">
+      {/* Compact single-row header bar */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-baseline gap-2.5 min-w-0">
+          <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight whitespace-nowrap">
             Kalkulator szycia
           </h1>
-          <p className="text-sm text-slate-500">
+          <span className="hidden sm:inline text-xs text-slate-500 truncate">
             Sklep {store.numer} {store.nazwa} · Dobierz typ dekoracji, wymiary oraz materiały
-          </p>
+          </span>
         </div>
         <div className="flex items-center gap-2">
           {canSaveProjects && (
             <button
               type="button"
               onClick={onOpenProjects}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
             >
-              <FolderOpen className="w-4 h-4 text-slate-500" />
+              <FolderOpen className="w-3.5 h-3.5 text-slate-500" />
               <span>Zapisane projekty</span>
             </button>
           )}
           <button
             type="button"
             onClick={handleReset}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
           >
-            <RotateCcw className="w-4 h-4 text-slate-500" />
+            <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
             <span>Wyczyść</span>
           </button>
         </div>
@@ -496,7 +496,7 @@ export function CalculatorWorkspace({
 
       {saveFeedback && (
         <div
-          className={`no-print px-4 py-3 rounded-lg border text-sm flex items-center justify-between ${
+          className={`no-print px-3.5 py-2 rounded-lg border text-xs flex items-center justify-between shrink-0 ${
             saveFeedback.kind === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
               : 'bg-rose-50 border-rose-200 text-rose-900'
@@ -506,25 +506,44 @@ export function CalculatorWorkspace({
           <button
             type="button"
             onClick={() => setSaveFeedback(null)}
-            className="p-1 hover:opacity-70"
+            className="p-0.5 hover:opacity-70"
             aria-label="Zamknij komunikat"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Main 2-column workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Left: Configuration Form */}
-        <section className="no-print xl:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-5 shadow-xs">
+      {/* Printable Header (A4 only) */}
+      <div className="hidden print:block border-b border-slate-300 pb-3 mb-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-bold">SZYCIE+ — Zlecenie Usługi Szycia</h2>
+            <p className="text-xs text-slate-600">
+              Sklep {store.numer} {store.nazwa} · Data: {new Date().toLocaleDateString('pl-PL')}
+            </p>
+          </div>
+          {activeOrderNumber && (
+            <div className="text-sm font-mono-num font-bold">
+              Nr zlecenia: {activeOrderNumber}
+            </div>
+          )}
+        </div>
+        <p className="text-xs mt-1">{buildDimensionsSummary()}</p>
+      </div>
+
+      {/* Main 3-column single-screen desktop cockpit (Form + Kosztorys + Wizualizacja SVG) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:flex-1 lg:min-h-0 items-stretch print:block">
+        {/* Column 1: Configuration Form */}
+        <section className="no-print lg:col-span-4 bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col lg:h-full lg:min-h-0 overflow-hidden">
+          <div className="p-3.5 space-y-3 flex-1 overflow-y-auto min-h-0">
           {/* Type & Style Segmented Selectors */}
-          <div className="space-y-3">
+          <div className="space-y-2">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                 Rodzaj dekoracji
               </label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5">
                 {CURTAIN_TYPES.map((t) => (
                   <button
                     key={t}
@@ -534,7 +553,7 @@ export function CalculatorWorkspace({
                       setForm((prev) => ({ ...prev, selectedFabric: null }));
                       setFabricQuery('');
                     }}
-                    className={`px-3 py-2 text-sm font-semibold rounded-lg border transition-colors ${
+                    className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
                       type === t
                         ? 'bg-emerald-700 text-white border-emerald-700'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -547,16 +566,16 @@ export function CalculatorWorkspace({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                 Styl zawieszenia
               </label>
-              <div className="grid grid-cols-5 gap-1.5">
+              <div className="grid grid-cols-5 gap-1">
                 {CURTAIN_STYLES.map((s) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => setStyle(s)}
-                    className={`px-2 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                    className={`px-1.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
                       style === s
                         ? 'bg-slate-900 text-white border-slate-900'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -573,11 +592,11 @@ export function CalculatorWorkspace({
 
           {/* Fabric Autocomplete */}
           <div className="relative">
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
               {type === 'Firany' ? 'Firana z katalogu' : 'Tkanina zasłonowa'}
             </label>
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={fabricQuery}
@@ -587,8 +606,8 @@ export function CalculatorWorkspace({
                   setFabricQuery(e.target.value);
                   setFabricOpen(true);
                 }}
-                placeholder="Wpisz referencję, EAN lub nazwę tkaniny..."
-                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                placeholder="Referencja, EAN lub nazwa tkaniny..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
               />
             </div>
             {fabricOpen && (
@@ -650,9 +669,9 @@ export function CalculatorWorkspace({
           </div>
 
           {/* Core Dimensions */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-2">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
                 Szerokość (cm)
               </label>
               <input
@@ -662,11 +681,11 @@ export function CalculatorWorkspace({
                 step="1"
                 value={form.szerokosc}
                 onChange={(e) => setForm((p) => ({ ...p, szerokosc: Number(e.target.value) || 0 }))}
-                className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                className="w-full px-2.5 py-1.5 text-xs sm:text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
                 Wysokość (cm)
               </label>
               <input
@@ -676,11 +695,11 @@ export function CalculatorWorkspace({
                 step="1"
                 value={form.wysokosc}
                 onChange={(e) => setForm((p) => ({ ...p, wysokosc: Number(e.target.value) || 0 }))}
-                className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                className="w-full px-2.5 py-1.5 text-xs sm:text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
                 Ilość (szt.)
               </label>
               <input
@@ -692,14 +711,14 @@ export function CalculatorWorkspace({
                 onChange={(e) =>
                   setForm((p) => ({ ...p, iloscZamowienia: Math.max(1, Number(e.target.value) || 1) }))
                 }
-                className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                className="w-full px-2.5 py-1.5 text-xs sm:text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
               />
             </div>
 
             {type === 'Zasłony' && (
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Obszycie dolne (cm)
+                <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                  Obszycie (cm)
                 </label>
                 <input
                   type="number"
@@ -708,15 +727,15 @@ export function CalculatorWorkspace({
                   step="0.5"
                   value={form.obszycie}
                   onChange={(e) => setForm((p) => ({ ...p, obszycie: Number(e.target.value) || 0 }))}
-                  className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                  className="w-full px-2.5 py-1.5 text-xs sm:text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
               </div>
             )}
 
             {style === 'Żabki' && (
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Obszycie górne (cm)
+                <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                  Obsz. góra (cm)
                 </label>
                 <input
                   type="number"
@@ -725,15 +744,15 @@ export function CalculatorWorkspace({
                   step="0.5"
                   value={form.obszycieGora}
                   onChange={(e) => setForm((p) => ({ ...p, obszycieGora: Number(e.target.value) || 0 }))}
-                  className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                  className="w-full px-2.5 py-1.5 text-xs sm:text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
               </div>
             )}
 
             {style === 'Tunel' && (
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Wysokość tunelu (cm)
+                <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                  Tunel (cm)
                 </label>
                 <input
                   type="number"
@@ -742,7 +761,7 @@ export function CalculatorWorkspace({
                   step="0.5"
                   value={form.wysokoscTunelu}
                   onChange={(e) => setForm((p) => ({ ...p, wysokoscTunelu: Number(e.target.value) || 0 }))}
-                  className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                  className="w-full px-2.5 py-1.5 text-xs sm:text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
               </div>
             )}
@@ -750,8 +769,8 @@ export function CalculatorWorkspace({
             {style === 'Szelki' && (
               <>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Szer. szelki (cm)
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    Szer. szelki
                   </label>
                   <input
                     type="number"
@@ -759,12 +778,12 @@ export function CalculatorWorkspace({
                     max={30}
                     value={form.szerokoscSzelki}
                     onChange={(e) => setForm((p) => ({ ...p, szerokoscSzelki: Number(e.target.value) || 0 }))}
-                    className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
+                    className="w-full px-2.5 py-1.5 text-xs sm:text-sm font-mono-num border border-slate-300 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Wys. szelki (cm)
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    Wys. szelki
                   </label>
                   <input
                     type="number"
@@ -772,7 +791,7 @@ export function CalculatorWorkspace({
                     max={30}
                     value={form.wysokoscSzelki}
                     onChange={(e) => setForm((p) => ({ ...p, wysokoscSzelki: Number(e.target.value) || 0 }))}
-                    className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
+                    className="w-full px-2.5 py-1.5 text-xs sm:text-sm font-mono-num border border-slate-300 rounded-lg"
                   />
                 </div>
               </>
@@ -815,9 +834,9 @@ export function CalculatorWorkspace({
           )}
 
           {style === 'Kółka' && (
-            <div className="space-y-3">
+            <div className="space-y-2">
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
                   Kółka do zasłon
                 </label>
                 <select
@@ -826,7 +845,7 @@ export function CalculatorWorkspace({
                     const found = kolkaList.find((k) => k.id === e.target.value) || null;
                     setForm((p) => ({ ...p, selectedKolka: found }));
                   }}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-2.5 py-1.5 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white"
                 >
                   <option value="">— Wybierz kółka —</option>
                   {kolkaList.map((k) => (
@@ -837,7 +856,7 @@ export function CalculatorWorkspace({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
                   Taśma usztywniająca do kółek
                 </label>
                 <select
@@ -846,7 +865,7 @@ export function CalculatorWorkspace({
                     const found = tasmyKolkaList.find((t) => t.id === e.target.value) || null;
                     setForm((p) => ({ ...p, selectedTasmaKolka: found }));
                   }}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  className="w-full px-2.5 py-1.5 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white"
                 >
                   <option value="">— Wybierz taśmę do kółek —</option>
                   {tasmyKolkaList.map((t) => (
@@ -971,41 +990,28 @@ export function CalculatorWorkspace({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleCalculate}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-xs transition-colors"
-          >
-            <Calculator className="w-4 h-4" />
-            <span>Oblicz wycenę</span>
-          </button>
-        </section>
-
-        {/* Right: Technical Drawing + Cost Breakdown Table */}
-        <section className="xl:col-span-7 space-y-5">
-          {/* Printable Header */}
-          <div className="hidden print:block border-b border-slate-300 pb-3 mb-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-bold">SZYCIE+ — Zlecenie Usługi Szycia</h2>
-                <p className="text-xs text-slate-600">
-                  Sklep {store.numer} {store.nazwa} · Data: {new Date().toLocaleDateString('pl-PL')}
-                </p>
-              </div>
-              {activeOrderNumber && (
-                <div className="text-sm font-mono-num font-bold">
-                  Nr zlecenia: {activeOrderNumber}
-                </div>
-              )}
-            </div>
-            <p className="text-xs mt-1">{buildDimensionsSummary()}</p>
           </div>
 
+          {/* Pinned Calculate CTA at bottom of Form card */}
+          <div className="p-3 border-t border-slate-100 bg-slate-50/70 shrink-0">
+            <button
+              type="button"
+              onClick={handleCalculate}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-xs transition-colors"
+            >
+              <Calculator className="w-4 h-4" />
+              <span>Oblicz wycenę</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Column 2: Cost Breakdown Table (Kosztorys) */}
+        <section className="lg:col-span-5 flex flex-col gap-2.5 lg:h-full lg:min-h-0">
           {/* Quote Warnings */}
           {quoteWarnings.length > 0 && (
-            <div className="no-print bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-900 space-y-1">
+            <div className="no-print bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-xs text-amber-900 space-y-0.5 shrink-0">
               <div className="font-semibold flex items-center gap-1.5">
-                <AlertCircle className="w-4 h-4 text-amber-700" />
+                <AlertCircle className="w-3.5 h-3.5 text-amber-700" />
                 Uwagi do wzorów obliczeniowych:
               </div>
               {quoteWarnings.map((w, i) => (
@@ -1015,22 +1021,22 @@ export function CalculatorWorkspace({
           )}
 
           {/* Cost Breakdown Card */}
-          <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col flex-1 min-h-0 overflow-hidden">
+            <div className="px-3.5 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-slate-900 truncate">
                   Kosztorys {activeOrderNumber ? `· Zlecenie #${activeOrderNumber}` : ''}
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Kliknij cenę jednostkową lub ilość, aby ręcznie skorygować pozycję (zmienione pola podświetlą się na żółto)
+                <p className="text-[11px] text-slate-500 truncate">
+                  Kliknij cenę lub ilość, aby ręcznie skorygować
                 </p>
               </div>
               {hasCalculated && quoteItems.length > 0 && (
-                <div className="no-print flex items-center gap-1.5">
+                <div className="no-print flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => (canSaveProjects ? setSaveModalOpen(true) : onRequestLogin())}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
                     title={
                       canSaveProjects
                         ? 'Zapisz zlecenie w bazie sklepu'
@@ -1038,12 +1044,12 @@ export function CalculatorWorkspace({
                     }
                   >
                     <Save className="w-3.5 h-3.5" />
-                    <span>{canSaveProjects ? 'Zapisz zlecenie' : 'Zaloguj, aby zapisać'}</span>
+                    <span>{canSaveProjects ? 'Zapisz' : 'Zaloguj'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleExportPdf()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <FileDown className="w-3.5 h-3.5" />
                     <span>PDF</span>
@@ -1051,109 +1057,113 @@ export function CalculatorWorkspace({
                   <button
                     type="button"
                     onClick={printCurrentQuoteA4}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Printer className="w-3.5 h-3.5" />
-                    <span>Drukuj A4</span>
+                    <span>A4</span>
                   </button>
                 </div>
               )}
             </div>
 
             {!hasCalculated ? (
-              <div className="p-10 text-center space-y-2">
-                <Sparkles className="w-8 h-8 text-emerald-600/70 mx-auto" />
+              <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-2">
+                <Sparkles className="w-7 h-7 text-emerald-600/70" />
                 <div className="text-sm font-semibold text-slate-800">
                   Gotowy do obliczeń
                 </div>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  Ustaw wymiary i materiały po lewej stronie, a następnie kliknij „Oblicz wycenę”, aby wygenerować kosztorys oraz zapisać zlecenie.
+                <p className="text-xs text-slate-500 max-w-xs">
+                  Ustaw wymiary i materiały po lewej stronie, a następnie kliknij „Oblicz wycenę”, aby wygenerować kosztorys.
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      <th className="py-2.5 px-4">Ref.</th>
-                      <th className="py-2.5 px-4">Opis pozycji</th>
-                      <th className="py-2.5 px-4 text-right">Cena jedn.</th>
-                      <th className="py-2.5 px-4 text-right">Ilość</th>
-                      <th className="py-2.5 px-4 text-right">Wartość</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {quoteItems.map((item) => {
-                      const priceEdited = editedCells[`${item.id}_cena`];
-                      const qtyEdited = editedCells[`${item.id}_ilosc`];
-                      return (
-                        <tr key={item.id} className="hover:bg-slate-50/70">
-                          <td className="py-2.5 px-4 font-mono-num text-xs text-slate-600 whitespace-nowrap">
-                            {item.referencja}
-                          </td>
-                          <td className="py-2.5 px-4 text-slate-900 font-medium">
-                            {item.opis}
-                          </td>
-                          <td className="py-2 px-4 text-right whitespace-nowrap">
-                            <input
-                              type="number"
-                              step="0.01"
-                              min={0}
-                              value={item.cenaJednostkowa}
-                              onChange={(e) => handleRowCellChange(item.id, 'cena', e.target.value)}
-                              className={`w-24 text-right font-mono-num text-sm px-2 py-1 rounded border transition-colors ${
-                                priceEdited
-                                  ? 'bg-amber-100 border-amber-400 text-slate-900 font-semibold'
-                                  : 'bg-transparent border-transparent hover:border-slate-300 focus:bg-white focus:border-emerald-600'
-                              }`}
-                            />
-                          </td>
-                          <td className="py-2 px-4 text-right whitespace-nowrap">
-                            {item.editableQty ? (
-                              <div className="inline-flex items-center gap-1 justify-end">
-                                <input
-                                  type="number"
-                                  step={item.jednostka === 'mb' ? '0.01' : '1'}
-                                  min={0}
-                                  value={item.ilosc}
-                                  onChange={(e) => handleRowCellChange(item.id, 'ilosc', e.target.value)}
-                                  className={`w-20 text-right font-mono-num text-sm px-2 py-1 rounded border transition-colors ${
-                                    qtyEdited
-                                      ? 'bg-amber-100 border-amber-400 text-slate-900 font-semibold'
-                                      : 'bg-transparent border-transparent hover:border-slate-300 focus:bg-white focus:border-emerald-600'
-                                  }`}
-                                />
-                                <span className="text-xs text-slate-500">{item.jednostka}</span>
-                              </div>
-                            ) : (
-                              <span className="font-mono-num text-xs text-slate-700">
-                                {formatLineItemQuantity(item)}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-4 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
-                            {formatPln(item.suma)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-slate-50 border-t-2 border-slate-200">
-                      <td colSpan={4} className="py-3 px-4 text-right text-sm font-bold text-slate-700">
-                        SUMA CAŁKOWITA:
-                      </td>
-                      <td className="py-3 px-4 text-right text-lg font-mono-num font-bold text-emerald-700 whitespace-nowrap">
-                        {formatPln(totalAmount)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
+              <>
+                <div className="flex-1 overflow-auto min-h-0">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="sticky top-0 z-10">
+                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-500">
+                        <th className="py-2 px-2.5">Ref.</th>
+                        <th className="py-2 px-2">Opis pozycji</th>
+                        <th className="py-2 px-2 text-right">Cena</th>
+                        <th className="py-2 px-2 text-right">Ilość</th>
+                        <th className="py-2 px-2.5 text-right">Wartość</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {quoteItems.map((item) => {
+                        const priceEdited = editedCells[`${item.id}_cena`];
+                        const qtyEdited = editedCells[`${item.id}_ilosc`];
+                        return (
+                          <tr key={item.id} className="hover:bg-slate-50/70">
+                            <td className="py-1.5 px-2.5 font-mono-num text-[11px] text-slate-600 whitespace-nowrap">
+                              {item.referencja}
+                            </td>
+                            <td className="py-1.5 px-2 text-slate-900 font-medium leading-snug">
+                              {item.opis}
+                            </td>
+                            <td className="py-1 px-1.5 text-right whitespace-nowrap">
+                              <input
+                                type="number"
+                                step="0.01"
+                                min={0}
+                                value={item.cenaJednostkowa}
+                                onChange={(e) => handleRowCellChange(item.id, 'cena', e.target.value)}
+                                className={`w-16 text-right font-mono-num text-xs px-1.5 py-0.5 rounded border transition-colors ${
+                                  priceEdited
+                                    ? 'bg-amber-100 border-amber-400 text-slate-900 font-semibold'
+                                    : 'bg-transparent border-transparent hover:border-slate-300 focus:bg-white focus:border-emerald-600'
+                                }`}
+                              />
+                            </td>
+                            <td className="py-1 px-1.5 text-right whitespace-nowrap">
+                              {item.editableQty ? (
+                                <div className="inline-flex items-center gap-1 justify-end">
+                                  <input
+                                    type="number"
+                                    step={item.jednostka === 'mb' ? '0.01' : '1'}
+                                    min={0}
+                                    value={item.ilosc}
+                                    onChange={(e) => handleRowCellChange(item.id, 'ilosc', e.target.value)}
+                                    className={`w-14 text-right font-mono-num text-xs px-1 py-0.5 rounded border transition-colors ${
+                                      qtyEdited
+                                        ? 'bg-amber-100 border-amber-400 text-slate-900 font-semibold'
+                                        : 'bg-transparent border-transparent hover:border-slate-300 focus:bg-white focus:border-emerald-600'
+                                    }`}
+                                  />
+                                  <span className="text-[11px] text-slate-500">{item.jednostka}</span>
+                                </div>
+                              ) : (
+                                <span className="font-mono-num text-[11px] text-slate-700">
+                                  {formatLineItemQuantity(item)}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                              {formatPln(item.suma)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Pinned Total Footer */}
+                <div className="bg-slate-50 border-t-2 border-slate-200 px-3.5 py-2.5 flex items-center justify-between shrink-0">
+                  <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                    Suma całkowita
+                  </span>
+                  <span className="text-lg font-mono-num font-bold text-emerald-700 whitespace-nowrap">
+                    {formatPln(totalAmount)}
+                  </span>
+                </div>
+              </>
             )}
           </div>
+        </section>
 
-          {/* Technical SVG Drawing */}
+        {/* Column 3: Technical SVG Visualization */}
+        <section className="lg:col-span-3 lg:h-full lg:min-h-0">
           <CurtainSvgPreview
             svgRef={svgRef}
             type={type}

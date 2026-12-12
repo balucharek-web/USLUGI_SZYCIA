@@ -41,22 +41,24 @@ export function CurtainSvgPreview({
   const fabricStroke = type === 'Firany' ? '#64748b' : '#0f766e';
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col items-center">
-      <div className="w-full flex items-center justify-between mb-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-          Rysunek techniczny
+    <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-col lg:h-full lg:min-h-0">
+      <div className="w-full flex items-center justify-between gap-2 pb-2 border-b border-slate-100 shrink-0">
+        <span className="text-xs font-semibold text-slate-800 whitespace-nowrap">
+          Wizualizacja produktu
         </span>
-        <span className="text-xs font-medium text-slate-700">
+        <span className="text-xs font-medium text-slate-500 truncate">
           {type} · {style} ({ilosc} {odmianaSztuka(ilosc)})
         </span>
       </div>
 
-      <svg
-        ref={svgRef}
-        viewBox="0 0 480 390"
-        className="w-full max-w-[440px] h-auto select-none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center py-2">
+        <svg
+          ref={svgRef}
+          viewBox="0 0 480 390"
+          preserveAspectRatio="xMidYMid meet"
+          className="w-full h-auto max-w-[440px] lg:max-w-none lg:h-full lg:max-h-[460px] select-none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
         <defs>
           <marker
             id="dimArrow"
@@ -315,6 +317,49 @@ export function CurtainSvgPreview({
           </text>
         )}
       </svg>
+      </div>
+
+      {/* Compact key dimensions summary strip */}
+      <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-600 shrink-0">
+        <div className="flex items-center justify-between">
+          <span className="text-slate-500">Szerokość:</span>
+          <span className="font-mono-num font-semibold text-slate-900">{szerokosc} cm</span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="text-slate-500">Wysokość:</span>
+          <span className="font-mono-num font-semibold text-slate-900">{wysokosc} cm</span>
+        </div>
+        {type === 'Zasłony' && (
+          <div className="flex items-center justify-between">
+            <span className="text-slate-500">Obszycie dół:</span>
+            <span className="font-mono-num font-semibold text-slate-900">{obszycie} cm</span>
+          </div>
+        )}
+        {style === 'Kółka' && (
+          <div className="flex items-center justify-between">
+            <span className="text-slate-500">Kółka:</span>
+            <span className="font-mono-num font-semibold text-slate-900">
+              {Math.ceil(ringsCount || 0)} szt.
+            </span>
+          </div>
+        )}
+        {style === 'Szelki' && (
+          <div className="flex items-center justify-between">
+            <span className="text-slate-500">Szelki:</span>
+            <span className="font-mono-num font-semibold text-slate-900">
+              {Math.ceil(szelkiCount || 0)} szt.
+            </span>
+          </div>
+        )}
+        {form.selectedFabric && (
+          <div className="col-span-2 flex items-center justify-between gap-2 pt-0.5 text-slate-500">
+            <span className="shrink-0">Tkanina:</span>
+            <span className="font-mono-num font-semibold text-slate-800 truncate">
+              {form.selectedFabric.referencja}
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

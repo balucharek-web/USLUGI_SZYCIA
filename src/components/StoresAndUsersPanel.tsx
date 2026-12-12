@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Building2,
   Check,
+  Copy,
   Database,
+  FileUp,
   Plus,
   Shield,
   Trash2,
@@ -11,13 +13,17 @@ import {
 } from 'lucide-react';
 import type { StoreRecord, UserProfile, UserRole } from '../types/domain';
 import {
+  copyStoreDataAdmin,
   createStoreAdmin,
   deleteStoreAdmin,
+  importParsedSqlDataAdmin,
   listAllUsersAdmin,
   seedInitialDatabaseAdmin,
   updateStoreAdmin,
   updateUserRoleAndStoreAdmin,
+  type SqlImportProgress,
 } from '../services/firestoreService';
+import { parseSewingSqlDump, type SqlMigrationData } from '../lib/sqlDumpParser';
 
 interface StoresAndUsersPanelProps {
   stores: StoreRecord[];
@@ -43,6 +49,27 @@ export function StoresAndUsersPanel({
 
   // User edit tracking
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
+
+  // SQL Dump Migration state
+  const sqlFileRef = useRef<HTMLInputElement | null>(null);
+  const [sqlData, setSqlData] = useState<SqlMigrationData | null>(null);
+  const [selectedSqlStoreIds, setSelectedSqlStoreIds] = useState<string[]>([]);
+  const [sqlImportGlobals, setSqlImportGlobals] = useState(true);
+  const [sqlImportStoreFormulas, setSqlImportStoreFormulas] = useState(true);
+  const [sqlImportProducts, setSqlImportProducts] = useState(true);
+  const [sqlOverwrite, setSqlOverwrite] = useState(false);
+  const [sqlImporting, setSqlImporting] = useState(false);
+  const [sqlProgress, setSqlProgress] = useState<SqlImportProgress | null>(null);
+
+  // Cross-store copy state
+  const [copySourceId, setCopySourceId] = useState('');
+  const [copyTargetId, setCopyTargetId] = useState('');
+  const [copyProducts, setCopyProducts] = useState(true);
+  const [copyServicePrices, setCopyServicePrices] = useState(true);
+  const [copyFormulas, setCopyFormulas] = useState(true);
+  const [copyOverwrite, setCopyOverwrite] = useState(false);
+  const [copyingStore, setCopyingStore] = useState(false);
+  const [copyProgress, setCopyProgress] = useState<SqlImportProgress | null>(null);
 
   const fetchUsers = useCallback(async () => {
     setLoadingUsers(true);
@@ -71,7 +98,7 @@ export function StoresAndUsersPanel({
       await onRefreshAll();
       setFeedback({
         kind: 'success',
-        text: `Dane startowe załadowane: ${res.storesCreated} sklepów, ${res.formulasCreated} wzorów globalnych, ${res.productsCreated} produktów katalogowych.`,
+        text: `Dane startowe załadowane: ${res.storesCreated} sklepów, ${res.formulasCreated} wzorów, ${res.productsCreated} pozycji cennika/katalogu.`,
       });
     } catch (err) {
       setFeedback({
@@ -80,6 +107,93 @@ export function StoresAndUsersPanel({
       });
     } finally {
       setSeeding(false);
+    }
+  };
+
+  const handleSqlFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    setFeedback(null);
+    try {
+      const text = await file.text();
+      const parsed = parseSewingSqlDump(text);
+      setSqlData(parsed);
+      setSelectedSqlStoreIds(parsed.stores.filter((s) => !s.isTestStore).map((s) => s.storeId));
+      setSqlProgress(null);
+    } catch (err) {
+      setSqlData(null);
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Nie udało się odczytać pliku SQL.',
+      });
+    }
+  };
+
+  const toggleSqlStore = (storeId: string) => {
+    setSelectedSqlStoreIds((prev) =>
+      prev.includes(storeId) ? prev.filter((id) => id !== storeId) : [...prev, storeId]
+    );
+  };
+
+  const handleRunSqlImport = async () => {
+    if (!sqlData || selectedSqlStoreIds.length === 0) return;
+    setSqlImporting(true);
+    setFeedback(null);
+    try {
+      const summary = await importParsedSqlDataAdmin({
+        data: sqlData,
+        selectedStoreIds: selectedSqlStoreIds,
+        importGlobalFormulas: sqlImportGlobals,
+        importStoreFormulas: sqlImportStoreFormulas,
+        importProducts: sqlImportProducts,
+        overwriteExisting: sqlOverwrite,
+        adminUid,
+        onProgress: setSqlProgress,
+      });
+      await onRefreshAll();
+      setFeedback({
+        kind: 'success',
+        text: `Migracja SQL zakończona: sklepy=${summary.storesProcessed}, produkty/cenniki=${summary.productsWritten}, wzory globalne=${summary.globalFormulasWritten}, wzory sklepowe=${summary.storeFormulasWritten} (pominięto istniejące: ${summary.skippedExisting}).`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Błąd podczas migracji SQL do Firestore.',
+      });
+    } finally {
+      setSqlImporting(false);
+    }
+  };
+
+  const handleCopyStoreData = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!copySourceId || !copyTargetId || copySourceId === copyTargetId) return;
+    setCopyingStore(true);
+    setFeedback(null);
+    try {
+      const res = await copyStoreDataAdmin({
+        sourceStoreId: copySourceId,
+        targetStoreId: copyTargetId,
+        copyProducts,
+        copyServicePrices,
+        copyFormulas,
+        overwriteExisting: copyOverwrite,
+        adminUid,
+        onProgress: setCopyProgress,
+      });
+      await onRefreshAll();
+      setFeedback({
+        kind: 'success',
+        text: `Skopiowano ${res.productsCopied} produktów/usług i ${res.formulasCopied} wzorów (pominięto: ${res.skipped}).`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Błąd kopiowania danych między sklepami.',
+      });
+    } finally {
+      setCopyingStore(false);
     }
   };
 
@@ -171,7 +285,7 @@ export function StoresAndUsersPanel({
             Administracja sklepami i dostępami
           </h1>
           <p className="text-sm text-slate-500">
-            Zarządzaj sklepami, przypisuj pracowników (Google Auth) i inicjalizuj bazę startową
+            Zarządzaj wszystkimi sklepami, importuj pełną bazę SQL (`127_0_0_1.sql`), kopiuj katalogi i przypisuj pracowników
           </p>
         </div>
 
@@ -182,7 +296,7 @@ export function StoresAndUsersPanel({
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
         >
           <Database className="w-4 h-4" />
-          <span>{seeding ? 'Ładowanie bazy...' : 'Załaduj dane startowe z bazy (5 sklepów + 36 wzorów)'}</span>
+          <span>{seeding ? 'Ładowanie bazy...' : 'Załaduj 14 sklepów + 36 wzorów + cenniki'}</span>
         </button>
       </div>
 
@@ -199,6 +313,252 @@ export function StoresAndUsersPanel({
             <X className="w-4 h-4" />
           </button>
         </div>
+      )}
+
+      {/* SQL Full Database Importer (127_0_0_1.sql) */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <FileUp className="w-5 h-5 text-emerald-700" />
+              <h2 className="text-sm font-bold text-slate-900">
+                Migracja pełnej bazy SQL (`127_0_0_1.sql`) do Firestore
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500">
+              Wskaż plik `127_0_0_1.sql` z serwera MySQL — parser automatycznie odfiltruje tabele aplikacji szycia (`sklepy`, wszystkie 7 kategorii produktów, cenniki `opcjeceny` i `wzory_obliczen`) per sklep.
+            </p>
+          </div>
+          <div>
+            <input
+              ref={sqlFileRef}
+              type="file"
+              accept=".sql,text/plain"
+              onChange={(e) => void handleSqlFileSelected(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={sqlImporting}
+              onClick={() => sqlFileRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg whitespace-nowrap"
+            >
+              <FileUp className="w-4 h-4" />
+              <span>Wybierz plik SQL</span>
+            </button>
+          </div>
+        </div>
+
+        {sqlData && (
+          <div className="space-y-4 pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <span>
+                Wykryto: <strong>{sqlData.stores.length} sklepów</strong>,{' '}
+                <strong>{sqlData.totalProducts} produktów/cenników</strong>,{' '}
+                <strong>{sqlData.globalFormulas.length} wzorów globalnych</strong> i{' '}
+                <strong>{sqlData.totalStoreFormulas} wzorów sklepowych</strong>.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedSqlStoreIds(sqlData.stores.filter((s) => !s.isTestStore).map((s) => s.storeId))
+                  }
+                  className="text-emerald-700 hover:underline font-medium"
+                >
+                  Zaznacz produkcyjne (14)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSqlStoreIds([])}
+                  className="text-slate-500 hover:underline"
+                >
+                  Odznacz wszystko
+                </button>
+              </div>
+            </div>
+
+            <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
+              {sqlData.stores.map((s) => {
+                const checked = selectedSqlStoreIds.includes(s.storeId);
+                return (
+                  <label
+                    key={s.storeId}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-slate-50 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 font-medium text-slate-900">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleSqlStore(s.storeId)}
+                        className="rounded border-slate-300 text-emerald-700"
+                      />
+                      <span className="font-mono-num font-bold">{s.numer}</span>
+                      <span>{s.nazwa}</span>
+                      {s.isTestStore && (
+                        <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                          testowy
+                        </span>
+                      )}
+                    </span>
+                    <span className="font-mono-num text-[11px] text-slate-500">
+                      Zasł:{s.counts.zaslony} · Fir:{s.counts.firany} · Taśm:{s.counts.tasmymarszczace} · Kół:{s.counts.kolkadozaslon} · Nici:{s.counts.nici} · Ceny:{s.counts.opcjeceny} · Wzory:{s.counts.formulas}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
+              <label className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={sqlImportProducts}
+                  onChange={(e) => setSqlImportProducts(e.target.checked)}
+                />
+                Produkty i cenniki usług
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={sqlImportStoreFormulas}
+                  onChange={(e) => setSqlImportStoreFormulas(e.target.checked)}
+                />
+                Wzory sklepowe
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={sqlImportGlobals}
+                  onChange={(e) => setSqlImportGlobals(e.target.checked)}
+                />
+                Wzory globalne
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={sqlOverwrite}
+                  onChange={(e) => setSqlOverwrite(e.target.checked)}
+                />
+                Nadpisz istniejące rekordy
+              </label>
+            </div>
+
+            {sqlProgress && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-slate-600">
+                  <span>{sqlProgress.stage}</span>
+                  <span className="font-mono-num">
+                    {Math.round((sqlProgress.completedOps / sqlProgress.totalOps) * 100)}%
+                  </span>
+                </div>
+                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 transition-all"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((sqlProgress.completedOps / sqlProgress.totalOps) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={sqlImporting || selectedSqlStoreIds.length === 0}
+                onClick={() => void handleRunSqlImport()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg"
+              >
+                <Database className="w-4 h-4" />
+                <span>
+                  {sqlImporting
+                    ? 'Importowanie do Firestore...'
+                    : `Wgraj wybrane sklepy (${selectedSqlStoreIds.length}) do Firebase`}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Cross-Store Copy Tool */}
+      {stores.length >= 2 && (
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <Copy className="w-5 h-5 text-emerald-700" />
+            <h2 className="text-sm font-bold text-slate-900">
+              Skopiuj katalog, cennik lub wzory między sklepami
+            </h2>
+          </div>
+          <form onSubmit={(e) => void handleCopyStoreData(e)} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Sklep źródłowy</label>
+                <select
+                  required
+                  value={copySourceId}
+                  onChange={(e) => setCopySourceId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="">— Wybierz źródło —</option>
+                  {stores.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.numer} {s.nazwa}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Sklep docelowy</label>
+                <select
+                  required
+                  value={copyTargetId}
+                  onChange={(e) => setCopyTargetId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="">— Wybierz sklep docelowy —</option>
+                  {stores.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.numer} {s.nazwa}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
+                <label className="inline-flex items-center gap-1.5">
+                  <input type="checkbox" checked={copyProducts} onChange={(e) => setCopyProducts(e.target.checked)} />
+                  Katalog produktów
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input type="checkbox" checked={copyServicePrices} onChange={(e) => setCopyServicePrices(e.target.checked)} />
+                  Cennik usług
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input type="checkbox" checked={copyFormulas} onChange={(e) => setCopyFormulas(e.target.checked)} />
+                  Wzory obliczeń
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input type="checkbox" checked={copyOverwrite} onChange={(e) => setCopyOverwrite(e.target.checked)} />
+                  Nadpisz istniejące
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={copyingStore || !copySourceId || !copyTargetId || copySourceId === copyTargetId}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg whitespace-nowrap"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>{copyingStore ? copyProgress?.stage || 'Kopiowanie...' : 'Kopiuj dane'}</span>
+              </button>
+            </div>
+          </form>
+        </section>
       )}
 
       {/* Stores Management */}
@@ -256,7 +616,7 @@ export function StoresAndUsersPanel({
               {stores.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-8 text-center text-xs text-slate-500">
-                    Brak sklepów. Kliknij „Załaduj dane startowe z bazy” lub dodaj pierwszy sklep powyżej.
+                    Brak sklepów. Kliknij „Załaduj 14 sklepów” lub zaimportuj plik `127_0_0_1.sql` powyżej.
                   </td>
                 </tr>
               ) : (

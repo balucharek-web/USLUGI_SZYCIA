@@ -1,16 +1,26 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+
+// Dedicated Firebase project provided by owner: uslugi-szycia
+const firebaseConfig = {
+  apiKey: 'AIzaSyBEUBwae3DItWQHfUyFHy_ReoHknsdHP-A',
+  authDomain: 'uslugi-szycia.firebaseapp.com',
+  projectId: 'uslugi-szycia',
+  storageBucket: 'uslugi-szycia.firebasestorage.app',
+  messagingSenderId: '104253482374',
+  appId: '1:104253482374:web:4c27d67df516579dccf807',
+};
+
+export const FIRESTORE_DATABASE_ID = 'ai-studio-uslugiszycia-fa1c5179-ca46-4855-ae9e-bb9812721f72';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = getFirestore(app, FIRESTORE_DATABASE_ID);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'baluch.arek@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
-export const FIRESTORE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 
 export enum OperationType {
   CREATE = 'create',

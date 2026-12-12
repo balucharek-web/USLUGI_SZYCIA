@@ -28,15 +28,94 @@ export interface SeedProduct {
   marszczenie?: number;
 }
 
+// All 14 production stores extracted from 127_0_0_1.sql (excluding ADM and TESTOWY accounts)
 export const SEED_STORES: SeedStore[] = [
   { id: 'store_004', numer: '004', nazwa: 'SOSNOWIEC' },
   { id: 'store_009', numer: '009', nazwa: 'BIELSKO-BIAŁA' },
+  { id: 'store_016', numer: '016', nazwa: 'ŻORY' },
+  { id: 'store_018', numer: '018', nazwa: 'ŁÓDŹ' },
   { id: 'store_024', numer: '024', nazwa: 'CZĘSTOCHOWA' },
+  { id: 'store_034', numer: '034', nazwa: 'KATOWICE' },
   { id: 'store_038', numer: '038', nazwa: 'MIKOŁÓW' },
+  { id: 'store_039', numer: '039', nazwa: 'ŁÓDŹ 2' },
+  { id: 'store_048', numer: '048', nazwa: 'CIESZYN' },
+  { id: 'store_054', numer: '054', nazwa: 'BEŁCHATÓW' },
+  { id: 'store_063', numer: '063', nazwa: 'SIERADZ' },
+  { id: 'store_064', numer: '064', nazwa: 'KATOWICE BAILDON' },
   { id: 'store_075', numer: '075', nazwa: 'ANDRYCHÓW' },
+  { id: 'store_077', numer: '077', nazwa: 'ŁÓDŹ BAŁUTY' },
 ];
 
-// All 30 authentic global calculation formulas migrated cleanly from dekoracje.sql
+// Authentic per-store service price lists (opcjeceny) from 127_0_0_1.sql
+const DEFAULT_SERVICE_PRICES: SeedProduct[] = [
+  { id: 'opt_szycie_proste', category: 'opcjeceny', referencja: '49316015', nazwa: 'SZYCIE PROSTE', cena: 8.0 },
+  { id: 'opt_wbijanie_kolek', category: 'opcjeceny', referencja: '49321216', nazwa: 'WBIJANIE KÓŁEK', cena: 10.0 },
+  { id: 'opt_wszycie_tasmy', category: 'opcjeceny', referencja: '49316099', nazwa: 'WSZYCIE TASMY', cena: 6.5 },
+  { id: 'opt_szycie_szelek', category: 'opcjeceny', referencja: '49321216', nazwa: 'SZYCIE SZELEK', cena: 10.0 },
+  { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'skracanie150', cena: 25.0 },
+  { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'skrac200', cena: 30.0 },
+  { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'skrac300', cena: 35.0 },
+];
+
+const TIER2_SERVICE_PRICES: SeedProduct[] = [
+  { id: 'opt_szycie_proste', category: 'opcjeceny', referencja: '49316015', nazwa: 'SZYCIE PROSTE', cena: 8.0 },
+  { id: 'opt_wbijanie_kolek', category: 'opcjeceny', referencja: '49321216', nazwa: 'WBIJANIE KÓŁEK', cena: 20.0 },
+  { id: 'opt_wszycie_tasmy', category: 'opcjeceny', referencja: '49316099', nazwa: 'WSZYCIE TASMY', cena: 5.0 },
+  { id: 'opt_szycie_szelek', category: 'opcjeceny', referencja: '49321216', nazwa: 'SZYCIE SZELEK', cena: 20.0 },
+  { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'skracanie150', cena: 25.0 },
+  { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'skrac200', cena: 30.0 },
+  { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'skrac300', cena: 35.0 },
+];
+
+export function getStoreServicePricesSeed(storeId: string): SeedProduct[] {
+  if (
+    storeId === 'store_004' ||
+    storeId === 'store_009' ||
+    storeId === 'store_024' ||
+    storeId === 'store_075'
+  ) {
+    return TIER2_SERVICE_PRICES;
+  }
+  if (storeId === 'store_038') {
+    return [
+      { id: 'opt_szycie_proste', category: 'opcjeceny', referencja: '49316015', nazwa: 'SZYCIE PROSTE', cena: 8.0 },
+      { id: 'opt_wbijanie_kolek', category: 'opcjeceny', referencja: '49321216', nazwa: 'WBIJANIE KÓŁEK', cena: 10.0 },
+      { id: 'opt_wszycie_tasmy', category: 'opcjeceny', referencja: '49316099', nazwa: 'WSZYCIE TASMY', cena: 6.5 },
+      { id: 'opt_szycie_szelek', category: 'opcjeceny', referencja: '49321216', nazwa: 'SZYCIE SZELEK', cena: 8.0 },
+      { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'skracanie150', cena: 25.0 },
+      { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'skrac200', cena: 30.0 },
+      { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'skrac300', cena: 35.0 },
+    ];
+  }
+  if (storeId === 'store_034') {
+    return [
+      { id: 'opt_szycie_ekspresowe', category: 'opcjeceny', referencja: '49321391', nazwa: 'Szycie ekspresowe', cena: 16.0 },
+      { id: 'opt_szycie_proste', category: 'opcjeceny', referencja: '49316015', nazwa: 'SZYCIE PROSTE', cena: 8.0 },
+      { id: 'opt_wbijanie_kolek', category: 'opcjeceny', referencja: '49321216', nazwa: 'WBIJANIE KÓŁEK', cena: 10.0 },
+      { id: 'opt_wszycie_tasmy', category: 'opcjeceny', referencja: '49316099', nazwa: 'WSZYCIE TASMY', cena: 8.0 },
+      { id: 'opt_szycie_szelek', category: 'opcjeceny', referencja: '49321216', nazwa: 'SZYCIE SZELEK', cena: 10.0 },
+      { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'skracanie150', cena: 25.0 },
+      { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'skrac200', cena: 30.0 },
+      { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'skrac300', cena: 35.0 },
+    ];
+  }
+  return DEFAULT_SERVICE_PRICES;
+}
+
+// Store 038 MIKOŁÓW custom formula overrides from 127_0_0_1.sql
+export const SEED_STORE_FORMULA_OVERRIDES: Record<string, SeedGlobalFormula[]> = {
+  store_038: [
+    { id: 'sf_firany_szelki_szycie_proste', typ: 'firany', styl: 'szelki', nazwa: 'szycie_proste', wzor: '((wysokosc * 2) + ((szerokosc + 10) * 3)) / cm_na_metr' },
+    { id: 'sf_firany_tasma_szycie_proste', typ: 'firany', styl: 'taśma', nazwa: 'szycie_proste', wzor: '((wysokosc + rozmiar_tasma) * 2) / cm_na_metr' },
+    { id: 'sf_firany_tasma_wszycie_tasmy', typ: 'firany', styl: 'taśma', nazwa: 'wszycie_tasmy', wzor: '(szerokosc * 2) / cm_na_metr' },
+    { id: 'sf_zaslony_tasma_ilosc_tkaniny', typ: 'zasłony', styl: 'taśma', nazwa: 'ilosc_tkaniny', wzor: '(wysokosc + (obszycie * 2) + rozmiar_tasma) / cm_na_metr' },
+    { id: 'sf_zaslony_tasma_szycie_proste', typ: 'zasłony', styl: 'taśma', nazwa: 'szycie_proste', wzor: '(((wysokosc + rozmiar_tasma + (obszycie * 2)) * 2) + (szerokosc * marszczenie_tasma)) / cm_na_metr' },
+    { id: 'sf_zaslony_tasma_tasma_marszczaca', typ: 'zasłony', styl: 'taśma', nazwa: 'tasma_marszczaca', wzor: '((szerokosc * marszczenie_tasma) + 10) / cm_na_metr' },
+    { id: 'sf_zaslony_tasma_wszycie_tasmy', typ: 'zasłony', styl: 'taśma', nazwa: 'wszycie_tasmy', wzor: '((szerokosc * marszczenie_tasma) * 2) / cm_na_metr' },
+  ],
+};
+
+// All 36 authentic global calculation formulas migrated cleanly from 127_0_0_1.sql
 export const SEED_GLOBAL_FORMULAS: SeedGlobalFormula[] = [
   { id: 'gf_zaslony_kolka_szycie_proste', typ: 'zasłony', styl: 'kółka', nazwa: 'szycie_proste', wzor: '((wysokosc + (2 * obszycie)) * 2 + (szerokosc + 10)) / cm_na_metr' },
   { id: 'gf_zaslony_kolka_tasma_marszczaca', typ: 'zasłony', styl: 'kółka', nazwa: 'tasma_marszczaca', wzor: '(szerokosc + 10) / cm_na_metr' },
@@ -85,16 +164,9 @@ export const SEED_GLOBAL_FORMULAS: SeedGlobalFormula[] = [
   { id: 'gf_firany_tasma_szycie_proste', typ: 'firany', styl: 'taśma', nazwa: 'szycie_proste', wzor: '((wysokosc + (rozmiar_tasma * 2)) * 2) / cm_na_metr' },
 ];
 
-// Clean, UTF-8 repaired starter catalog extracted from store 038 (Mikołów) in dekoracje.sql
+// Starter sample products (for quick initialization without uploading full SQL dump)
 export const SEED_STORE_PRODUCTS: SeedProduct[] = [
-  // Cennik usług (opcjeceny)
-  { id: 'opt_szycie_proste', category: 'opcjeceny', referencja: '49316015', nazwa: 'SZYCIE PROSTE', cena: 8.0 },
-  { id: 'opt_wbijanie_kolek', category: 'opcjeceny', referencja: '49321216', nazwa: 'WBIJANIE KÓŁEK', cena: 10.0 },
-  { id: 'opt_wszycie_tasmy', category: 'opcjeceny', referencja: '49316099', nazwa: 'WSZYCIE TASMY', cena: 6.5 },
-  { id: 'opt_szycie_szelek', category: 'opcjeceny', referencja: '49321216', nazwa: 'SZYCIE SZELEK', cena: 10.0 },
-  { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'skracanie150', cena: 25.0 },
-  { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'skrac200', cena: 30.0 },
-  { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'skrac300', cena: 35.0 },
+  ...DEFAULT_SERVICE_PRICES,
 
   // Zasłony
   { id: 'zas_45190635', category: 'zaslony', referencja: '45190635', ean: '9016021750337', opis: 'E TK/MB 138CM SK CROCO CZARNY', cena: 41.99, rozmiar: '138' },

@@ -346,7 +346,7 @@ function AppShell() {
                     Baza Firebase jest gotowa — zainicjalizuj sklepy
                   </h2>
                   <p className="text-sm text-slate-600 leading-relaxed">
-                    Jednym kliknięciem załadujesz 5 sklepów (004 Sosnowiec, 009 Bielsko-Biała, 024 Częstochowa, 038 Mikołów, 075 Andrychów), komplet 36 wzorów globalnych oraz przykładowy katalog tkanin i cennik usług.
+                    Jednym kliknięciem załadujesz wszystkie 14 sklepów, komplet 36 wzorów globalnych, indywidualne cenniki usług każdego sklepu oraz nadpisania wzorów (a w zakładce „Sklepy i dostępy” wgrasz pełny plik `127_0_0_1.sql`).
                   </p>
                   <button
                     type="button"

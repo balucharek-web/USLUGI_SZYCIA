@@ -37,12 +37,15 @@ import {
   type UserRole,
 } from '../types/domain';
 import {
+  getStoreServicePricesSeed,
   SEED_GLOBAL_FORMULAS,
+  SEED_STORE_FORMULA_OVERRIDES,
   SEED_STORE_PRODUCTS,
   SEED_STORES,
 } from '../data/seedData';
 import { normalizeAndMigrateFormula } from '../lib/safeMathParser';
 import type { ParsedCsvProduct } from '../lib/csvParser';
+import type { SqlMigrationData, SqlParsedProduct } from '../lib/sqlDumpParser';
 
 export function makeSafeDocId(prefix: string): string {
   const cleanPrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'doc';
@@ -368,7 +371,7 @@ export async function listStoreProducts(storeId: string): Promise<StoreProduct[]
     const q = query(
       collection(db, 'stores', storeId, 'products'),
       where('storeId', '==', storeId),
-      limit(1000)
+      limit(5000)
     );
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({
@@ -919,8 +922,60 @@ export async function deleteStoreProject(storeId: string, projectId: string): Pr
 }
 
 // ============================================================================
-// EXPLICIT ADMIN SEEDING (STARTER STORES, GLOBAL FORMULAS, SAMPLE CATALOG)
+// EXPLICIT ADMIN SEEDING, SQL DUMP MIGRATION & CROSS-STORE COPY
 // ============================================================================
+
+function buildProductCreatePayload(
+  storeId: string,
+  uid: string,
+  p: Omit<SqlParsedProduct, 'docId'>
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    storeId,
+    category: p.category,
+    referencja: clampString(p.referencja, BLUEPRINT_LIMITS.REF_MAX),
+    cena: clampNumber(p.cena, 0, BLUEPRINT_LIMITS.MAX_PRICE),
+    updatedBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (p.ean) payload.ean = clampString(p.ean, BLUEPRINT_LIMITS.EAN_MAX);
+  if (p.opis) payload.opis = clampString(p.opis, BLUEPRINT_LIMITS.OPIS_MAX);
+  if (p.nazwa) payload.nazwa = clampString(p.nazwa, BLUEPRINT_LIMITS.NAZWA_MAX);
+  if (p.rozmiar) payload.rozmiar = clampString(p.rozmiar, BLUEPRINT_LIMITS.ROZMIAR_MAX);
+  if (p.ilosc !== undefined && Number.isFinite(p.ilosc)) {
+    payload.ilosc = clampNumber(p.ilosc, 0, 10000);
+  }
+  if (p.kolor) payload.kolor = clampString(p.kolor, BLUEPRINT_LIMITS.KOLOR_MAX);
+  if (p.marszczenie !== undefined && Number.isFinite(p.marszczenie)) {
+    payload.marszczenie = clampNumber(p.marszczenie, 0, 20);
+  }
+  return payload;
+}
+
+function buildProductUpdatePayload(
+  uid: string,
+  p: Omit<SqlParsedProduct, 'docId'>
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    referencja: clampString(p.referencja, BLUEPRINT_LIMITS.REF_MAX),
+    cena: clampNumber(p.cena, 0, BLUEPRINT_LIMITS.MAX_PRICE),
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
+  if (p.ean !== undefined) payload.ean = clampString(p.ean, BLUEPRINT_LIMITS.EAN_MAX);
+  if (p.opis !== undefined) payload.opis = clampString(p.opis, BLUEPRINT_LIMITS.OPIS_MAX);
+  if (p.nazwa !== undefined) payload.nazwa = clampString(p.nazwa, BLUEPRINT_LIMITS.NAZWA_MAX);
+  if (p.rozmiar !== undefined) payload.rozmiar = clampString(p.rozmiar, BLUEPRINT_LIMITS.ROZMIAR_MAX);
+  if (p.ilosc !== undefined && Number.isFinite(p.ilosc)) {
+    payload.ilosc = clampNumber(p.ilosc, 0, 10000);
+  }
+  if (p.kolor !== undefined) payload.kolor = clampString(p.kolor, BLUEPRINT_LIMITS.KOLOR_MAX);
+  if (p.marszczenie !== undefined && Number.isFinite(p.marszczenie)) {
+    payload.marszczenie = clampNumber(p.marszczenie, 0, 20);
+  }
+  return payload;
+}
 
 export async function seedInitialDatabaseAdmin(adminUid: string): Promise<{
   storesCreated: number;
@@ -932,13 +987,13 @@ export async function seedInitialDatabaseAdmin(adminUid: string): Promise<{
   let productsCreated = 0;
 
   try {
-    // 1. Seed global formulas
+    // 1. Seed 36 global formulas
+    const existingGlobals = await listGlobalFormulas(true);
+    const existingGlobalIds = new Set(existingGlobals.map((g) => g.id));
     const formulaBatch = writeBatch(db);
     for (const f of SEED_GLOBAL_FORMULAS) {
-      const ref = doc(db, 'globalFormulas', f.id);
-      const existing = await getDoc(ref);
-      if (!existing.exists()) {
-        formulaBatch.set(ref, {
+      if (!existingGlobalIds.has(f.id)) {
+        formulaBatch.set(doc(db, 'globalFormulas', f.id), {
           typ: f.typ,
           styl: f.styl,
           nazwa: f.nazwa,
@@ -955,13 +1010,13 @@ export async function seedInitialDatabaseAdmin(adminUid: string): Promise<{
       await formulaBatch.commit();
     }
 
-    // 2. Seed stores
+    // 2. Seed all 14 real production stores
+    const existingStores = await listStores(adminUid, true);
+    const existingStoreIds = new Set(existingStores.map((s) => s.id));
     const storeBatch = writeBatch(db);
     for (const s of SEED_STORES) {
-      const ref = doc(db, 'stores', s.id);
-      const existing = await getDoc(ref);
-      if (!existing.exists()) {
-        storeBatch.set(ref, {
+      if (!existingStoreIds.has(s.id)) {
+        storeBatch.set(doc(db, 'stores', s.id), {
           numer: s.numer,
           nazwa: s.nazwa,
           active: true,
@@ -977,33 +1032,52 @@ export async function seedInitialDatabaseAdmin(adminUid: string): Promise<{
       await storeBatch.commit();
     }
 
-    // 3. Seed starter products into store_038 (Mikołów) and store_004 (Sosnowiec) if empty
-    for (const targetStoreId of ['store_038', 'store_004']) {
-      const existingProds = await listStoreProducts(targetStoreId);
-      if (existingProds.length === 0) {
-        const prodBatch = writeBatch(db);
-        for (const p of SEED_STORE_PRODUCTS) {
-          const payload: Record<string, unknown> = {
-            storeId: targetStoreId,
-            category: p.category,
-            referencja: p.referencja,
-            cena: p.cena,
-            updatedBy: adminUid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          };
-          if (p.ean) payload.ean = p.ean;
-          if (p.opis) payload.opis = p.opis;
-          if (p.nazwa) payload.nazwa = p.nazwa;
-          if (p.rozmiar) payload.rozmiar = p.rozmiar;
-          if (p.ilosc !== undefined) payload.ilosc = p.ilosc;
-          if (p.kolor) payload.kolor = p.kolor;
-          if (p.marszczenie !== undefined) payload.marszczenie = p.marszczenie;
+    // 3. Seed authentic per-store service prices (opcjeceny) & store 038 custom formulas
+    for (const s of SEED_STORES) {
+      const existingProds = await listStoreProducts(s.id);
+      const existingProdIds = new Set(existingProds.map((p) => p.id));
 
-          prodBatch.set(doc(db, 'stores', targetStoreId, 'products', p.id), payload);
+      const servicePrices = getStoreServicePricesSeed(s.id);
+      const sampleCatalog =
+        s.id === 'store_038' || s.id === 'store_004'
+          ? SEED_STORE_PRODUCTS.filter((p) => p.category !== 'opcjeceny')
+          : [];
+      const toSeed = [...servicePrices, ...sampleCatalog].filter((p) => !existingProdIds.has(p.id));
+
+      if (toSeed.length > 0) {
+        const prodBatch = writeBatch(db);
+        for (const p of toSeed) {
+          prodBatch.set(
+            doc(db, 'stores', s.id, 'products', p.id),
+            buildProductCreatePayload(s.id, adminUid, p)
+          );
           productsCreated++;
         }
         await prodBatch.commit();
+      }
+
+      const customOverrides = SEED_STORE_FORMULA_OVERRIDES[s.id];
+      if (customOverrides && customOverrides.length > 0) {
+        const existingFormulas = await listStoreFormulas(s.id);
+        const existingFormulaIds = new Set(existingFormulas.map((f) => f.id));
+        const toAddFormulas = customOverrides.filter((f) => !existingFormulaIds.has(f.id));
+        if (toAddFormulas.length > 0) {
+          const fBatch = writeBatch(db);
+          for (const f of toAddFormulas) {
+            fBatch.set(doc(db, 'stores', s.id, 'formulas', f.id), {
+              storeId: s.id,
+              typ: f.typ,
+              styl: f.styl,
+              nazwa: f.nazwa,
+              wzor: f.wzor,
+              updatedBy: adminUid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            formulasCreated++;
+          }
+          await fBatch.commit();
+        }
       }
     }
 
@@ -1017,32 +1091,399 @@ export async function seedStoreCatalogAdmin(storeId: string, uid: string): Promi
   try {
     const existing = await listStoreProducts(storeId);
     const existingIds = new Set(existing.map((p) => p.id));
-    const toSeed = SEED_STORE_PRODUCTS.filter((p) => !existingIds.has(p.id));
+    const servicePrices = getStoreServicePricesSeed(storeId);
+    const catalog = SEED_STORE_PRODUCTS.filter((p) => p.category !== 'opcjeceny');
+    const toSeed = [...servicePrices, ...catalog].filter((p) => !existingIds.has(p.id));
     if (toSeed.length === 0) return 0;
 
     const batch = writeBatch(db);
     for (const p of toSeed) {
-      const payload: Record<string, unknown> = {
-        storeId,
-        category: p.category,
-        referencja: p.referencja,
-        cena: p.cena,
-        updatedBy: uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      if (p.ean) payload.ean = p.ean;
-      if (p.opis) payload.opis = p.opis;
-      if (p.nazwa) payload.nazwa = p.nazwa;
-      if (p.rozmiar) payload.rozmiar = p.rozmiar;
-      if (p.ilosc !== undefined) payload.ilosc = p.ilosc;
-      if (p.kolor) payload.kolor = p.kolor;
-      if (p.marszczenie !== undefined) payload.marszczenie = p.marszczenie;
-      batch.set(doc(db, 'stores', storeId, 'products', p.id), payload);
+      batch.set(
+        doc(db, 'stores', storeId, 'products', p.id),
+        buildProductCreatePayload(storeId, uid, p)
+      );
     }
     await batch.commit();
     return toSeed.length;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `stores/${storeId}/products`);
+  }
+}
+
+export interface SqlImportProgress {
+  stage: string;
+  completedOps: number;
+  totalOps: number;
+}
+
+export interface SqlImportSummary {
+  storesProcessed: number;
+  globalFormulasWritten: number;
+  storeFormulasWritten: number;
+  productsWritten: number;
+  skippedExisting: number;
+}
+
+export async function importParsedSqlDataAdmin(params: {
+  data: SqlMigrationData;
+  selectedStoreIds: string[];
+  importGlobalFormulas: boolean;
+  importStoreFormulas: boolean;
+  importProducts: boolean;
+  overwriteExisting: boolean;
+  adminUid: string;
+  onProgress?: (progress: SqlImportProgress) => void;
+}): Promise<SqlImportSummary> {
+  const {
+    data,
+    selectedStoreIds,
+    importGlobalFormulas,
+    importStoreFormulas,
+    importProducts,
+    overwriteExisting,
+    adminUid,
+    onProgress,
+  } = params;
+
+  const selectedStores = data.stores.filter((s) => selectedStoreIds.includes(s.storeId));
+  const totalOps =
+    (importGlobalFormulas ? data.globalFormulas.length : 0) +
+    selectedStores.length +
+    selectedStores.reduce(
+      (sum, s) =>
+        sum +
+        (importProducts ? s.products.length : 0) +
+        (importStoreFormulas ? s.formulas.length : 0),
+      0
+    );
+
+  let completedOps = 0;
+  let globalFormulasWritten = 0;
+  let storeFormulasWritten = 0;
+  let productsWritten = 0;
+  let skippedExisting = 0;
+  const CHUNK_SIZE = 350;
+
+  const report = (stage: string) => {
+    onProgress?.({ stage, completedOps, totalOps: Math.max(1, totalOps) });
+  };
+
+  try {
+    // 1. Global formulas
+    if (importGlobalFormulas && data.globalFormulas.length > 0) {
+      report('Import wzorów globalnych...');
+      const existingGlobals = await listGlobalFormulas(true);
+      const existingGlobalIds = new Set(existingGlobals.map((g) => g.id));
+
+      for (let i = 0; i < data.globalFormulas.length; i += CHUNK_SIZE) {
+        const chunk = data.globalFormulas.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        let opsInBatch = 0;
+
+        for (const f of chunk) {
+          const exists = existingGlobalIds.has(f.docId);
+          const ref = doc(db, 'globalFormulas', f.docId);
+          if (!exists) {
+            batch.set(ref, {
+              typ: f.typ,
+              styl: f.styl,
+              nazwa: f.nazwa,
+              wzor: f.wzor,
+              active: true,
+              updatedBy: adminUid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            opsInBatch++;
+            globalFormulasWritten++;
+          } else if (overwriteExisting) {
+            batch.update(ref, {
+              typ: f.typ,
+              styl: f.styl,
+              nazwa: f.nazwa,
+              wzor: f.wzor,
+              active: true,
+              updatedBy: adminUid,
+              updatedAt: serverTimestamp(),
+            });
+            opsInBatch++;
+            globalFormulasWritten++;
+          } else {
+            skippedExisting++;
+          }
+          completedOps++;
+        }
+
+        if (opsInBatch > 0) {
+          await batch.commit();
+        }
+        report('Import wzorów globalnych...');
+      }
+    }
+
+    // 2. Ensure stores exist
+    const existingStores = await listStores(adminUid, true);
+    const existingStoreIds = new Set(existingStores.map((s) => s.id));
+
+    for (const store of selectedStores) {
+      report(`Sklep ${store.numer} ${store.nazwa}: konfiguracja...`);
+      const storeRef = doc(db, 'stores', store.storeId);
+      if (!existingStoreIds.has(store.storeId)) {
+        await setDoc(storeRef, {
+          numer: store.numer,
+          nazwa: store.nazwa,
+          active: true,
+          ownerId: adminUid,
+          memberUids: [adminUid],
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        existingStoreIds.add(store.storeId);
+      } else if (overwriteExisting) {
+        await updateDoc(storeRef, {
+          numer: store.numer,
+          nazwa: store.nazwa,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      completedOps++;
+
+      // 3. Store formulas
+      if (importStoreFormulas && store.formulas.length > 0) {
+        report(`Sklep ${store.numer} ${store.nazwa}: wzory obliczeń (${store.formulas.length})...`);
+        const existingFormulas = await listStoreFormulas(store.storeId);
+        const existingFormulaIds = new Set(existingFormulas.map((f) => f.id));
+
+        for (let i = 0; i < store.formulas.length; i += CHUNK_SIZE) {
+          const chunk = store.formulas.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          let opsInBatch = 0;
+
+          for (const f of chunk) {
+            const exists = existingFormulaIds.has(f.docId);
+            const ref = doc(db, 'stores', store.storeId, 'formulas', f.docId);
+            if (!exists) {
+              batch.set(ref, {
+                storeId: store.storeId,
+                typ: f.typ,
+                styl: f.styl,
+                nazwa: f.nazwa,
+                wzor: f.wzor,
+                updatedBy: adminUid,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              opsInBatch++;
+              storeFormulasWritten++;
+            } else if (overwriteExisting) {
+              batch.update(ref, {
+                typ: f.typ,
+                styl: f.styl,
+                nazwa: f.nazwa,
+                wzor: f.wzor,
+                updatedBy: adminUid,
+                updatedAt: serverTimestamp(),
+              });
+              opsInBatch++;
+              storeFormulasWritten++;
+            } else {
+              skippedExisting++;
+            }
+            completedOps++;
+          }
+
+          if (opsInBatch > 0) {
+            await batch.commit();
+          }
+          report(`Sklep ${store.numer} ${store.nazwa}: wzory obliczeń...`);
+        }
+      }
+
+      // 4. Store products + opcjeceny
+      if (importProducts && store.products.length > 0) {
+        report(`Sklep ${store.numer} ${store.nazwa}: katalog produktów (${store.products.length})...`);
+        const existingProds = await listStoreProducts(store.storeId);
+        const existingProdMap = new Map(existingProds.map((p) => [p.id, p]));
+
+        for (let i = 0; i < store.products.length; i += CHUNK_SIZE) {
+          const chunk = store.products.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          let opsInBatch = 0;
+
+          for (const p of chunk) {
+            const existing = existingProdMap.get(p.docId);
+            const ref = doc(db, 'stores', store.storeId, 'products', p.docId);
+            if (!existing) {
+              batch.set(ref, buildProductCreatePayload(store.storeId, adminUid, p));
+              opsInBatch++;
+              productsWritten++;
+            } else if (overwriteExisting && existing.category === p.category) {
+              batch.update(ref, buildProductUpdatePayload(adminUid, p));
+              opsInBatch++;
+              productsWritten++;
+            } else {
+              skippedExisting++;
+            }
+            completedOps++;
+          }
+
+          if (opsInBatch > 0) {
+            await batch.commit();
+          }
+          report(
+            `Sklep ${store.numer} ${store.nazwa}: zapisano ${Math.min(
+              i + CHUNK_SIZE,
+              store.products.length
+            )} / ${store.products.length} pozycji...`
+          );
+        }
+      }
+    }
+
+    report('Zakończono migrację!');
+    return {
+      storesProcessed: selectedStores.length,
+      globalFormulasWritten,
+      storeFormulasWritten,
+      productsWritten,
+      skippedExisting,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'importParsedSqlDataAdmin');
+  }
+}
+
+export async function copyStoreDataAdmin(params: {
+  sourceStoreId: string;
+  targetStoreId: string;
+  copyProducts: boolean;
+  copyServicePrices: boolean;
+  copyFormulas: boolean;
+  overwriteExisting: boolean;
+  adminUid: string;
+  onProgress?: (progress: SqlImportProgress) => void;
+}): Promise<{ productsCopied: number; formulasCopied: number; skipped: number }> {
+  const {
+    sourceStoreId,
+    targetStoreId,
+    copyProducts,
+    copyServicePrices,
+    copyFormulas,
+    overwriteExisting,
+    adminUid,
+    onProgress,
+  } = params;
+
+  if (sourceStoreId === targetStoreId) {
+    throw new Error('Sklep źródłowy i docelowy muszą być różne.');
+  }
+
+  let productsCopied = 0;
+  let formulasCopied = 0;
+  let skipped = 0;
+  const CHUNK_SIZE = 350;
+
+  try {
+    const [srcProducts, dstProducts, srcFormulas, dstFormulas] = await Promise.all([
+      copyProducts || copyServicePrices ? listStoreProducts(sourceStoreId) : Promise.resolve([]),
+      copyProducts || copyServicePrices ? listStoreProducts(targetStoreId) : Promise.resolve([]),
+      copyFormulas ? listStoreFormulas(sourceStoreId) : Promise.resolve([]),
+      copyFormulas ? listStoreFormulas(targetStoreId) : Promise.resolve([]),
+    ]);
+
+    const filteredProducts = srcProducts.filter((p) => {
+      if (p.category === 'opcjeceny') return copyServicePrices;
+      return copyProducts;
+    });
+
+    const totalOps = Math.max(1, filteredProducts.length + srcFormulas.length);
+    let completedOps = 0;
+
+    if (filteredProducts.length > 0) {
+      const dstProdMap = new Map(dstProducts.map((p) => [p.id, p]));
+      for (let i = 0; i < filteredProducts.length; i += CHUNK_SIZE) {
+        const chunk = filteredProducts.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        let ops = 0;
+
+        for (const p of chunk) {
+          const existing = dstProdMap.get(p.id);
+          const ref = doc(db, 'stores', targetStoreId, 'products', p.id);
+          if (!existing) {
+            batch.set(ref, buildProductCreatePayload(targetStoreId, adminUid, p));
+            ops++;
+            productsCopied++;
+          } else if (overwriteExisting && existing.category === p.category) {
+            batch.update(ref, buildProductUpdatePayload(adminUid, p));
+            ops++;
+            productsCopied++;
+          } else {
+            skipped++;
+          }
+          completedOps++;
+        }
+
+        if (ops > 0) await batch.commit();
+        onProgress?.({
+          stage: `Kopiowanie katalogu (${completedOps} / ${totalOps})...`,
+          completedOps,
+          totalOps,
+        });
+      }
+    }
+
+    if (copyFormulas && srcFormulas.length > 0) {
+      const dstFormulaIds = new Set(dstFormulas.map((f) => f.id));
+      for (let i = 0; i < srcFormulas.length; i += CHUNK_SIZE) {
+        const chunk = srcFormulas.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        let ops = 0;
+
+        for (const f of chunk) {
+          const exists = dstFormulaIds.has(f.id);
+          const ref = doc(db, 'stores', targetStoreId, 'formulas', f.id);
+          if (!exists) {
+            batch.set(ref, {
+              storeId: targetStoreId,
+              typ: f.typ,
+              styl: f.styl,
+              nazwa: f.nazwa,
+              wzor: f.wzor,
+              updatedBy: adminUid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            ops++;
+            formulasCopied++;
+          } else if (overwriteExisting) {
+            batch.update(ref, {
+              typ: f.typ,
+              styl: f.styl,
+              nazwa: f.nazwa,
+              wzor: f.wzor,
+              updatedBy: adminUid,
+              updatedAt: serverTimestamp(),
+            });
+            ops++;
+            formulasCopied++;
+          } else {
+            skipped++;
+          }
+          completedOps++;
+        }
+
+        if (ops > 0) await batch.commit();
+        onProgress?.({
+          stage: `Kopiowanie wzorów (${completedOps} / ${totalOps})...`,
+          completedOps,
+          totalOps,
+        });
+      }
+    }
+
+    onProgress?.({ stage: 'Kopiowanie zakończone.', completedOps: totalOps, totalOps });
+    return { productsCopied, formulasCopied, skipped };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `stores/${targetStoreId}`);
   }
 }

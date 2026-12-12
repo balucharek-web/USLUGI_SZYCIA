@@ -20,6 +20,7 @@ import {
   type CalculatorFormState,
   type CurtainStyle,
   type CurtainType,
+  type NumericFormInput,
   type QuoteLineItem,
   type SavedProjectRecord,
   type SelectedThreadItem,
@@ -41,18 +42,24 @@ import { CurtainSvgPreview } from './CurtainSvgPreview';
 const CURTAIN_TYPES: CurtainType[] = ['Zasłony', 'Firany'];
 const CURTAIN_STYLES: CurtainStyle[] = ['Kółka', 'Żabki', 'Szelki', 'Taśma', 'Tunel'];
 
+function parseNumericInput(raw: string): NumericFormInput {
+  if (raw.trim() === '') return '';
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : '';
+}
+
 function createDefaultFormState(): CalculatorFormState {
   return {
-    szerokosc: 140,
-    wysokosc: 250,
-    obszycie: 5,
-    obszycieGora: 5,
-    szerokoscSzelki: 8,
-    wysokoscSzelki: 10,
-    wysokoscTunelu: 8,
+    szerokosc: '',
+    wysokosc: '',
+    obszycie: '',
+    obszycieGora: '',
+    szerokoscSzelki: '',
+    wysokoscSzelki: '',
+    wysokoscTunelu: '',
     zawieszenie: 'gora',
     kryza: '',
-    iloscZamowienia: 1,
+    iloscZamowienia: '',
     selectedFabric: null,
     selectedTasmaKolka: null,
     selectedKolka: null,
@@ -86,9 +93,10 @@ export function CalculatorWorkspace({
   loadedProject,
   onClearLoadedProject,
 }: CalculatorWorkspaceProps) {
-  const [type, setType] = useState<CurtainType>('Zasłony');
-  const [style, setStyle] = useState<CurtainStyle>('Kółka');
+  const [type, setType] = useState<CurtainType | null>(null);
+  const [style, setStyle] = useState<CurtainStyle | null>(null);
   const [form, setForm] = useState<CalculatorFormState>(() => createDefaultFormState());
+  const [formHint, setFormHint] = useState<string | null>(null);
 
   // Autocomplete search states
   const [fabricQuery, setFabricQuery] = useState('');
@@ -113,12 +121,17 @@ export function CalculatorWorkspace({
   const [activeOrderNumber, setActiveOrderNumber] = useState<string | undefined>(undefined);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const skipNextAutoCalcRef = useRef(false);
 
   // Catalog buckets
   const fabrics = useMemo(
     () =>
       products
-        .filter((p) => p.category === (type === 'Firany' ? 'firany' : 'zaslony'))
+        .filter((p) => {
+          if (type === 'Firany') return p.category === 'firany';
+          if (type === 'Zasłony') return p.category === 'zaslony';
+          return p.category === 'zaslony' || p.category === 'firany';
+        })
         .sort((a, b) => (a.opis || a.referencja).localeCompare(b.opis || b.referencja, 'pl')),
     [products, type]
   );
@@ -143,71 +156,66 @@ export function CalculatorWorkspace({
     [products]
   );
 
-  // Reset selected store items cleanly when switching stores
+  // Reset form completely when switching stores
   useEffect(() => {
-    setForm((prev) => ({
-      ...prev,
-      selectedFabric: null,
-      selectedKolka: null,
-      selectedTasmaKolka: null,
-      selectedTasmaMarszczaca: null,
-      selectedNici: [],
-    }));
+    setType(null);
+    setStyle(null);
+    setForm(createDefaultFormState());
     setFabricQuery('');
     setTasmaQuery('');
     setQuoteItems([]);
+    setFormulaResults({});
+    setQuoteWarnings([]);
     setEditedCells({});
     setHasCalculated(false);
     setActiveOrderNumber(undefined);
+    setFormHint(null);
   }, [store.id]);
-
-  // Auto-select default accessories when catalog loads
-  useEffect(() => {
-    setForm((prev) => ({
-      ...prev,
-      selectedKolka: prev.selectedKolka || kolkaList[0] || null,
-      selectedTasmaKolka: prev.selectedTasmaKolka || tasmyKolkaList[0] || null,
-      selectedTasmaMarszczaca: prev.selectedTasmaMarszczaca || tasmyMarszczaceList[0] || null,
-    }));
-  }, [kolkaList, tasmyKolkaList, tasmyMarszczaceList]);
 
   // Load saved project back into calculator when user picks one
   useEffect(() => {
     if (!loadedProject) return;
+    skipNextAutoCalcRef.current = true;
     setType(loadedProject.type);
     setStyle(loadedProject.style);
     setActiveOrderNumber(loadedProject.orderNumber);
+    setFormHint(null);
     const fd = loadedProject.formData || {};
     const nextForm: CalculatorFormState = {
-      szerokosc: Number(fd.szerokosc) || 140,
-      wysokosc: Number(fd.wysokosc) || 250,
-      obszycie: Number(fd.obszycie) || 5,
-      obszycieGora: Number(fd.obszycieGora) || 5,
-      szerokoscSzelki: Number(fd.szerokoscSzelki) || 8,
-      wysokoscSzelki: Number(fd.wysokoscSzelki) || 10,
-      wysokoscTunelu: Number(fd.wysokoscTunelu) || 8,
+      szerokosc: Number(fd.szerokosc) || '',
+      wysokosc: Number(fd.wysokosc) || '',
+      obszycie: fd.obszycie !== undefined && fd.obszycie !== '' ? Number(fd.obszycie) : '',
+      obszycieGora: fd.obszycieGora !== undefined && fd.obszycieGora !== '' ? Number(fd.obszycieGora) : '',
+      szerokoscSzelki: fd.szerokoscSzelki !== undefined && fd.szerokoscSzelki !== '' ? Number(fd.szerokoscSzelki) : '',
+      wysokoscSzelki: fd.wysokoscSzelki !== undefined && fd.wysokoscSzelki !== '' ? Number(fd.wysokoscSzelki) : '',
+      wysokoscTunelu: fd.wysokoscTunelu !== undefined && fd.wysokoscTunelu !== '' ? Number(fd.wysokoscTunelu) : '',
       zawieszenie: fd.zawieszenie === 'dol' ? 'dol' : 'gora',
       kryza: String(fd.kryza ?? ''),
-      iloscZamowienia: Math.max(1, Number(fd.iloscZamowienia) || 1),
+      iloscZamowienia: Number(fd.iloscZamowienia) > 0 ? Number(fd.iloscZamowienia) : 1,
       selectedFabric:
         products.find((p) => p.referencja === String(fd.fabricRef || '')) || null,
       selectedKolka:
-        products.find((p) => p.category === 'kolkadozaslon' && p.referencja === String(fd.kolkaRef || '')) ||
-        kolkaList[0] ||
-        null,
+        products.find((p) => p.category === 'kolkadozaslon' && p.referencja === String(fd.kolkaRef || '')) || null,
       selectedTasmaKolka:
-        products.find((p) => p.category === 'tasmykolka' && p.referencja === String(fd.tasmaKolkaRef || '')) ||
-        tasmyKolkaList[0] ||
-        null,
+        products.find((p) => p.category === 'tasmykolka' && p.referencja === String(fd.tasmaKolkaRef || '')) || null,
       selectedTasmaMarszczaca:
-        products.find((p) => p.category === 'tasmymarszczace' && p.referencja === String(fd.tasmaMarszczacaRef || '')) ||
-        tasmyMarszczaceList[0] ||
-        null,
+        products.find((p) => p.category === 'tasmymarszczace' && p.referencja === String(fd.tasmaMarszczacaRef || '')) || null,
       selectedNici: Array.isArray(fd.selectedNici) ? (fd.selectedNici as SelectedThreadItem[]) : [],
     };
     setForm(nextForm);
     setFabricQuery(nextForm.selectedFabric ? `${nextForm.selectedFabric.referencja} — ${nextForm.selectedFabric.opis || ''}` : '');
     setTasmaQuery(nextForm.selectedTasmaMarszczaca ? `${nextForm.selectedTasmaMarszczaca.referencja} — ${nextForm.selectedTasmaMarszczaca.opis || ''}` : '');
+
+    // Recompute formulaResults for accurate SVG counts while preserving exact saved line items
+    const previewCalc = calculateSewingQuote({
+      type: loadedProject.type,
+      style: loadedProject.style,
+      form: nextForm,
+      products,
+      globalFormulas,
+      storeFormulas,
+    });
+    setFormulaResults(previewCalc.formulaResults);
 
     // Restore exact saved line items
     setQuoteItems(
@@ -226,7 +234,7 @@ export function CalculatorWorkspace({
     setHasCalculated(true);
     setEditedCells({});
     onClearLoadedProject();
-  }, [loadedProject, products, kolkaList, tasmyKolkaList, tasmyMarszczaceList, onClearLoadedProject]);
+  }, [loadedProject, products, globalFormulas, storeFormulas, onClearLoadedProject]);
 
   // Filtered autocompletes
   const filteredFabrics = useMemo(() => {
@@ -267,7 +275,46 @@ export function CalculatorWorkspace({
     );
   }, [niciList, threadSearch]);
 
+  const hasRequiredData = Boolean(
+    type && style && Number(form.szerokosc) > 0 && Number(form.wysokosc) > 0
+  );
+
+  // Automatically generate Kosztorys and Wizualizacja as soon as user enters required project data
+  useEffect(() => {
+    if (skipNextAutoCalcRef.current) {
+      skipNextAutoCalcRef.current = false;
+      return;
+    }
+    if (!type || !style || Number(form.szerokosc) <= 0 || Number(form.wysokosc) <= 0) {
+      setQuoteItems([]);
+      setFormulaResults({});
+      setQuoteWarnings([]);
+      setEditedCells({});
+      setHasCalculated(false);
+      return;
+    }
+    const res = calculateSewingQuote({
+      type,
+      style,
+      form,
+      products,
+      globalFormulas,
+      storeFormulas,
+    });
+    setQuoteItems(res.items);
+    setFormulaResults(res.formulaResults);
+    setQuoteWarnings(res.warnings);
+    setEditedCells({});
+    setHasCalculated(true);
+    setFormHint(null);
+  }, [type, style, form, products, globalFormulas, storeFormulas]);
+
   const handleCalculate = () => {
+    if (!type || !style || Number(form.szerokosc) <= 0 || Number(form.wysokosc) <= 0) {
+      setFormHint('Wybierz rodzaj dekoracji, styl zawieszenia oraz wpisz szerokość i wysokość.');
+      return;
+    }
+    setFormHint(null);
     const res = calculateSewingQuote({
       type,
       style,
@@ -284,7 +331,6 @@ export function CalculatorWorkspace({
     setSaveFeedback(null);
   };
 
-  // Auto-recalculate once store data is ready on initial mount or when type/style changes if already calculated
   const totalAmount = useMemo(
     () => roundCurrency(quoteItems.reduce((sum, item) => sum + item.suma, 0)),
     [quoteItems]
@@ -344,42 +390,44 @@ export function CalculatorWorkspace({
   };
 
   const handleReset = () => {
-    const fresh = createDefaultFormState();
-    fresh.selectedKolka = kolkaList[0] || null;
-    fresh.selectedTasmaKolka = tasmyKolkaList[0] || null;
-    fresh.selectedTasmaMarszczaca = tasmyMarszczaceList[0] || null;
-    setForm(fresh);
+    setType(null);
+    setStyle(null);
+    setForm(createDefaultFormState());
     setFabricQuery('');
     setTasmaQuery('');
     setQuoteItems([]);
+    setFormulaResults({});
+    setQuoteWarnings([]);
     setEditedCells({});
     setHasCalculated(false);
     setActiveOrderNumber(undefined);
     setSaveFeedback(null);
+    setFormHint(null);
   };
 
   const buildDimensionsSummary = (): string => {
+    const qty = Math.max(1, Math.round(Number(form.iloscZamowienia) || 1));
     const parts = [
-      `Szerokość: ${form.szerokosc} cm`,
-      `Wysokość: ${form.wysokosc} cm`,
-      `Ilość: ${form.iloscZamowienia} ${odmianaSztuka(form.iloscZamowienia)}`,
+      `Szerokość: ${Number(form.szerokosc) || 0} cm`,
+      `Wysokość: ${Number(form.wysokosc) || 0} cm`,
+      `Ilość: ${qty} ${odmianaSztuka(qty)}`,
     ];
-    if (type === 'Zasłony') parts.push(`Obszycie dolne: ${form.obszycie} cm`);
-    if (style === 'Żabki') parts.push(`Obszycie górne: ${form.obszycieGora} cm`);
+    if (type === 'Zasłony' && Number(form.obszycie) > 0) parts.push(`Obszycie dolne: ${form.obszycie} cm`);
+    if (style === 'Żabki' && Number(form.obszycieGora) > 0) parts.push(`Obszycie górne: ${form.obszycieGora} cm`);
     if (style === 'Szelki') {
-      parts.push(`Szelki: ${form.szerokoscSzelki}×${form.wysokoscSzelki} cm`);
+      parts.push(`Szelki: ${Number(form.szerokoscSzelki) || 0}×${Number(form.wysokoscSzelki) || 0} cm`);
       parts.push(`Zawieszenie: ${form.zawieszenie === 'gora' ? 'od góry' : 'od dołu'}`);
     }
     if (style === 'Taśma') {
       parts.push(`Zawieszenie: ${form.zawieszenie === 'gora' ? 'od góry' : 'od dołu'}`);
       if (form.zawieszenie === 'dol' && form.kryza) parts.push(`Kryza: ${form.kryza} cm`);
     }
-    if (style === 'Tunel') parts.push(`Tunel: ${form.wysokoscTunelu} cm`);
+    if (style === 'Tunel' && Number(form.wysokoscTunelu) > 0) parts.push(`Tunel: ${form.wysokoscTunelu} cm`);
     return parts.join(' · ');
   };
 
   const handleExportPdf = async () => {
-    if (quoteItems.length === 0) return;
+    if (quoteItems.length === 0 || !type || !style) return;
     await exportQuoteToPdf({
       storeName: store.nazwa,
       storeNumer: store.numer,
@@ -405,8 +453,8 @@ export function CalculatorWorkspace({
       setSaveFeedback({ kind: 'error', text: 'Numer zlecenia musi składać się dokładnie z 6 cyfr (np. 123456).' });
       return;
     }
-    if (quoteItems.length === 0) {
-      setSaveFeedback({ kind: 'error', text: 'Najpierw kliknij „Oblicz wycenę”, aby wygenerować pozycje.' });
+    if (quoteItems.length === 0 || !type || !style) {
+      setSaveFeedback({ kind: 'error', text: 'Najpierw wpisz dane projektu, aby wygenerować wycenę.' });
       return;
     }
 
@@ -420,16 +468,16 @@ export function CalculatorWorkspace({
         type,
         style,
         formData: {
-          szerokosc: form.szerokosc,
-          wysokosc: form.wysokosc,
-          obszycie: form.obszycie,
-          obszycieGora: form.obszycieGora,
-          szerokoscSzelki: form.szerokoscSzelki,
-          wysokoscSzelki: form.wysokoscSzelki,
-          wysokoscTunelu: form.wysokoscTunelu,
+          szerokosc: Number(form.szerokosc) || 0,
+          wysokosc: Number(form.wysokosc) || 0,
+          obszycie: Number(form.obszycie) || 0,
+          obszycieGora: Number(form.obszycieGora) || 0,
+          szerokoscSzelki: Number(form.szerokoscSzelki) || 0,
+          wysokoscSzelki: Number(form.wysokoscSzelki) || 0,
+          wysokoscTunelu: Number(form.wysokoscTunelu) || 0,
           zawieszenie: form.zawieszenie,
           kryza: form.kryza,
-          iloscZamowienia: form.iloscZamowienia,
+          iloscZamowienia: Math.max(1, Math.round(Number(form.iloscZamowienia) || 1)),
           fabricRef: form.selectedFabric?.referencja || '',
           kolkaRef: form.selectedKolka?.referencja || '',
           tasmaKolkaRef: form.selectedTasmaKolka?.referencja || '',
@@ -593,7 +641,11 @@ export function CalculatorWorkspace({
           {/* Fabric Autocomplete */}
           <div className="relative">
             <label className="block text-xs font-semibold text-slate-600 mb-1">
-              {type === 'Firany' ? 'Firana z katalogu' : 'Tkanina zasłonowa'}
+              {type === 'Firany'
+                ? 'Firana z katalogu'
+                : type === 'Zasłony'
+                  ? 'Tkanina zasłonowa'
+                  : 'Tkanina / firana z katalogu'}
             </label>
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -614,7 +666,7 @@ export function CalculatorWorkspace({
               <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
                 {filteredFabrics.length === 0 ? (
                   <div className="px-3 py-2.5 text-xs text-slate-500">
-                    Brak pasujących produktów w kategorii {type}. Dodaj je w panelu sklepu.
+                    Brak pasujących produktów{type ? ` w kategorii ${type}` : ''}. Dodaj je w panelu sklepu.
                   </div>
                 ) : (
                   filteredFabrics.map((p) => (
@@ -622,11 +674,16 @@ export function CalculatorWorkspace({
                       key={p.id}
                       type="button"
                       onMouseDown={() => {
+                        const resolvedType: CurtainType =
+                          p.category === 'firany' ? 'Firany' : 'Zasłony';
+                        if (!type) {
+                          setType(resolvedType);
+                        }
                         setForm((prev) => ({
                           ...prev,
                           selectedFabric: p,
                           szerokosc:
-                            type === 'Zasłony' && p.rozmiar && Number(p.rozmiar) > 0
+                            resolvedType === 'Zasłony' && p.rozmiar && Number(p.rozmiar) > 0
                               ? Number(p.rozmiar)
                               : prev.szerokosc,
                         }));
@@ -680,7 +737,8 @@ export function CalculatorWorkspace({
                 max={2000}
                 step="1"
                 value={form.szerokosc}
-                onChange={(e) => setForm((p) => ({ ...p, szerokosc: Number(e.target.value) || 0 }))}
+                placeholder="np. 140"
+                onChange={(e) => setForm((p) => ({ ...p, szerokosc: parseNumericInput(e.target.value) }))}
                 className="w-full px-2.5 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
               />
             </div>
@@ -694,7 +752,8 @@ export function CalculatorWorkspace({
                 max={1000}
                 step="1"
                 value={form.wysokosc}
-                onChange={(e) => setForm((p) => ({ ...p, wysokosc: Number(e.target.value) || 0 }))}
+                placeholder="np. 250"
+                onChange={(e) => setForm((p) => ({ ...p, wysokosc: parseNumericInput(e.target.value) }))}
                 className="w-full px-2.5 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
               />
             </div>
@@ -708,8 +767,9 @@ export function CalculatorWorkspace({
                 max={50}
                 step="1"
                 value={form.iloscZamowienia}
+                placeholder="1"
                 onChange={(e) =>
-                  setForm((p) => ({ ...p, iloscZamowienia: Math.max(1, Number(e.target.value) || 1) }))
+                  setForm((p) => ({ ...p, iloscZamowienia: parseNumericInput(e.target.value) }))
                 }
                 className="w-full px-2.5 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
               />
@@ -726,7 +786,8 @@ export function CalculatorWorkspace({
                   max={50}
                   step="0.5"
                   value={form.obszycie}
-                  onChange={(e) => setForm((p) => ({ ...p, obszycie: Number(e.target.value) || 0 }))}
+                  placeholder="np. 5"
+                  onChange={(e) => setForm((p) => ({ ...p, obszycie: parseNumericInput(e.target.value) }))}
                   className="w-full px-2.5 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
               </div>
@@ -743,7 +804,8 @@ export function CalculatorWorkspace({
                   max={30}
                   step="0.5"
                   value={form.obszycieGora}
-                  onChange={(e) => setForm((p) => ({ ...p, obszycieGora: Number(e.target.value) || 0 }))}
+                  placeholder="np. 5"
+                  onChange={(e) => setForm((p) => ({ ...p, obszycieGora: parseNumericInput(e.target.value) }))}
                   className="w-full px-2.5 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
               </div>
@@ -760,7 +822,8 @@ export function CalculatorWorkspace({
                   max={30}
                   step="0.5"
                   value={form.wysokoscTunelu}
-                  onChange={(e) => setForm((p) => ({ ...p, wysokoscTunelu: Number(e.target.value) || 0 }))}
+                  placeholder="np. 8"
+                  onChange={(e) => setForm((p) => ({ ...p, wysokoscTunelu: parseNumericInput(e.target.value) }))}
                   className="w-full px-2.5 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
               </div>
@@ -777,7 +840,8 @@ export function CalculatorWorkspace({
                     min={2}
                     max={30}
                     value={form.szerokoscSzelki}
-                    onChange={(e) => setForm((p) => ({ ...p, szerokoscSzelki: Number(e.target.value) || 0 }))}
+                    placeholder="np. 8"
+                    onChange={(e) => setForm((p) => ({ ...p, szerokoscSzelki: parseNumericInput(e.target.value) }))}
                     className="w-full px-2.5 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -790,7 +854,8 @@ export function CalculatorWorkspace({
                     min={2}
                     max={30}
                     value={form.wysokoscSzelki}
-                    onChange={(e) => setForm((p) => ({ ...p, wysokoscSzelki: Number(e.target.value) || 0 }))}
+                    placeholder="np. 10"
+                    onChange={(e) => setForm((p) => ({ ...p, wysokoscSzelki: parseNumericInput(e.target.value) }))}
                     className="w-full px-2.5 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -812,8 +877,17 @@ export function CalculatorWorkspace({
                   }
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 >
-                  <option value="gora">Od góry drążka / karnisza</option>
-                  <option value="dol">Od dołu żabki / haczyka</option>
+                  {style === 'Szelki' ? (
+                    <>
+                      <option value="gora">Od góry szelki / drążka (z szelkami)</option>
+                      <option value="dol">Od dołu szelki (sama tkanina)</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="gora">Od góry drążka / karnisza</option>
+                      <option value="dol">Od dołu żabki / haczyka</option>
+                    </>
+                  )}
                 </select>
               </div>
               {style === 'Taśma' && form.zawieszenie === 'dol' && (
@@ -993,14 +1067,19 @@ export function CalculatorWorkspace({
           </div>
 
           {/* Pinned Calculate CTA at bottom of Form card */}
-          <div className="p-3.5 border-t border-slate-100 bg-slate-50/70 shrink-0">
+          <div className="p-3.5 border-t border-slate-100 bg-slate-50/70 shrink-0 space-y-2">
+            {formHint && (
+              <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                {formHint}
+              </div>
+            )}
             <button
               type="button"
               onClick={handleCalculate}
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-xs transition-colors"
             >
               <Calculator className="w-4 h-4" />
-              <span>Oblicz wycenę</span>
+              <span>{hasRequiredData ? 'Przelicz wycenę' : 'Oblicz wycenę'}</span>
             </button>
           </div>
         </section>
@@ -1067,13 +1146,13 @@ export function CalculatorWorkspace({
             </div>
 
             {!hasCalculated ? (
-              <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-2.5">
+              <div className="flex-1 min-h-[200px] flex flex-col items-center justify-center p-6 text-center space-y-2.5">
                 <Sparkles className="w-8 h-8 text-emerald-600/70" />
                 <div className="text-sm font-semibold text-slate-800">
-                  Gotowy do obliczeń
+                  Rozpocznij nowy projekt
                 </div>
                 <p className="text-xs sm:text-sm text-slate-500 max-w-xs">
-                  Ustaw wymiary i materiały po lewej stronie, a następnie kliknij „Oblicz wycenę”, aby wygenerować kosztorys.
+                  Wybierz rodzaj dekoracji, styl zawieszenia i wpisz wymiary w formularzu — kosztorys oraz wizualizacja pojawią się automatycznie.
                 </p>
               </div>
             ) : (

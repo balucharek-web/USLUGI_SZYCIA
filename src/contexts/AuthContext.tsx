@@ -79,9 +79,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsAdmin(true);
       return true;
     } catch (err) {
-      setAuthError(
-        err instanceof Error ? err.message : 'Nie udało się załadować profilu użytkownika.'
-      );
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      if (rawMsg.toLowerCase().includes('client is offline') || rawMsg.toLowerCase().includes('unavailable')) {
+        setAuthError(
+          'Brak połączenia z bazą Firebase. Sprawdź połączenie z internetem i odśwież stronę.'
+        );
+      } else {
+        setAuthError('Nie udało się załadować profilu użytkownika. Spróbuj ponownie.');
+      }
       setProfile(null);
       setIsAdmin(false);
       return false;

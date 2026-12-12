@@ -57,6 +57,32 @@ export function makeSafeDocId(prefix: string): string {
   return `${cleanPrefix}_${rand}`.slice(0, BLUEPRINT_LIMITS.ID_MAX);
 }
 
+function isTransientOfflineError(err: unknown): boolean {
+  const code = (err as { code?: string })?.code || '';
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return (
+    code === 'unavailable' ||
+    msg.includes('client is offline') ||
+    msg.includes('could not reach cloud firestore')
+  );
+}
+
+async function withTransientRetry<T>(fn: () => Promise<T>, delays = [500, 1400]): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientOfflineError(err) || attempt === delays.length) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    }
+  }
+  throw lastErr;
+}
+
 // ============================================================================
 // USER PROFILE, ADMIN STATUS & PRIVATE INFO
 // ============================================================================
@@ -76,7 +102,7 @@ export async function ensureUserAccountRecords(params: {
   if (isStoreLoginEmail(email)) {
     const userRef = doc(db, 'users', uid);
     try {
-      const userSnap = await getDoc(userRef);
+      const userSnap = await withTransientRetry(() => getDoc(userRef));
       if (!userSnap.exists()) {
         return { profile: null, isAdmin: false };
       }
@@ -104,7 +130,7 @@ export async function ensureUserAccountRecords(params: {
   // 1. Check /admins/{uid} (only verified Google accounts can pass admin checks)
   const adminRef = doc(db, 'admins', uid);
   try {
-    const adminSnap = await getDoc(adminRef);
+    const adminSnap = await withTransientRetry(() => getDoc(adminRef));
     if (adminSnap.exists()) {
       isAdmin = true;
     } else if (isBootstrapped) {
@@ -354,7 +380,7 @@ export async function updateUserRoleAndStoreAdmin(params: {
 export async function listPublicActiveStores(): Promise<StoreRecord[]> {
   try {
     const q = query(collection(db, 'stores'), where('active', '==', true), limit(100));
-    const snap = await getDocs(q);
+    const snap = await withTransientRetry(() => getDocs(q));
     return snap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<StoreRecord, 'id'>) }))
       .sort((a, b) => a.numer.localeCompare(b.numer, 'pl', { numeric: true }));
@@ -368,7 +394,7 @@ export async function listStores(uid: string, isAdmin: boolean): Promise<StoreRe
     const q = isAdmin
       ? query(collection(db, 'stores'), limit(100))
       : query(collection(db, 'stores'), where('memberUids', 'array-contains', uid), limit(50));
-    const snap = await getDocs(q);
+    const snap = await withTransientRetry(() => getDocs(q));
     return snap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<StoreRecord, 'id'>) }))
       .sort((a, b) => a.numer.localeCompare(b.numer, 'pl', { numeric: true }));
@@ -466,7 +492,7 @@ export async function listStoreProducts(storeId: string): Promise<StoreProduct[]
       where('storeId', '==', storeId),
       limit(5000)
     );
-    const snap = await getDocs(q);
+    const snap = await withTransientRetry(() => getDocs(q));
     return snap.docs.map((d) => ({
       id: d.id,
       ...(d.data() as Omit<StoreProduct, 'id'>),
@@ -681,7 +707,7 @@ export async function listGlobalFormulas(isAdmin: boolean): Promise<CalculationF
     const q = isAdmin
       ? query(collection(db, 'globalFormulas'), limit(200))
       : query(collection(db, 'globalFormulas'), where('active', '==', true), limit(200));
-    const snap = await getDocs(q);
+    const snap = await withTransientRetry(() => getDocs(q));
     return snap.docs.map((d) => ({
       id: d.id,
       scope: 'global' as const,
@@ -699,7 +725,7 @@ export async function listStoreFormulas(storeId: string): Promise<CalculationFor
       where('storeId', '==', storeId),
       limit(200)
     );
-    const snap = await getDocs(q);
+    const snap = await withTransientRetry(() => getDocs(q));
     return snap.docs.map((d) => ({
       id: d.id,
       scope: 'store' as const,

@@ -5,7 +5,16 @@ import {
   GoogleAuthProvider,
   signOut,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from 'firebase/firestore';
 
 // Dedicated Firebase project provided by owner: uslugi-szycia
 const firebaseConfig = {
@@ -19,8 +28,40 @@ const firebaseConfig = {
 
 export const FIRESTORE_DATABASE_ID = 'ai-studio-uslugiszycia-fa1c5179-ca46-4855-ae9e-bb9812721f72';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, FIRESTORE_DATABASE_ID);
+const app = getApps().find((a) => a.name === '[DEFAULT]') ?? initializeApp(firebaseConfig);
+
+function initFirestoreClient(): Firestore {
+  // Force HTTP long-polling to avoid WebChannel [code=unavailable] stalls behind proxies,
+  // firewalls, antivirus HTTPS inspection, and sandboxed preview iframes, and enable
+  // IndexedDB persistent cache so PWA / transient disconnects never fail reads.
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      FIRESTORE_DATABASE_ID
+    );
+  } catch {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          experimentalForceLongPolling: true,
+          localCache: memoryLocalCache(),
+        },
+        FIRESTORE_DATABASE_ID
+      );
+    } catch {
+      return getFirestore(app, FIRESTORE_DATABASE_ID);
+    }
+  }
+}
+
+export const db = initFirestoreClient();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -140,6 +181,9 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {

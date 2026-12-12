@@ -99,17 +99,19 @@ export interface QuoteLineItem {
   suma: number;
 }
 
+export type NumericFormInput = number | '';
+
 export interface CalculatorFormState {
-  szerokosc: number;
-  wysokosc: number;
-  obszycie: number;
-  obszycieGora: number;
-  szerokoscSzelki: number;
-  wysokoscSzelki: number;
-  wysokoscTunelu: number;
+  szerokosc: NumericFormInput;
+  wysokosc: NumericFormInput;
+  obszycie: NumericFormInput;
+  obszycieGora: NumericFormInput;
+  szerokoscSzelki: NumericFormInput;
+  wysokoscSzelki: NumericFormInput;
+  wysokoscTunelu: NumericFormInput;
   zawieszenie: 'gora' | 'dol';
   kryza: string;
-  iloscZamowienia: number;
+  iloscZamowienia: NumericFormInput;
   selectedFabric: StoreProduct | null;
   selectedTasmaKolka: StoreProduct | null;
   selectedKolka: StoreProduct | null;

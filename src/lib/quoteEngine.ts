@@ -66,7 +66,7 @@ export function calculateSewingQuote(params: {
   const { type, style, form, products, globalFormulas, storeFormulas } = params;
   const warnings: string[] = [];
 
-  const qtyOrder = Math.max(1, Math.round(form.iloscZamowienia || 1));
+  const qtyOrder = Math.max(1, Math.round(Number(form.iloscZamowienia) || 1));
   const szerokosc = Number(form.szerokosc) || 0;
   const wysokosc = Number(form.wysokosc) || 0;
   const obszycie = type === 'Firany' ? 0 : Number(form.obszycie) || 0;

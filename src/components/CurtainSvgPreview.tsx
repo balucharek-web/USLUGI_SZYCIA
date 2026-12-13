@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { Ruler } from 'lucide-react';
 import type { CalculatorFormState, CurtainStyle, CurtainType } from '../types/domain';
 import { odmianaSztuka } from '../lib/quoteEngine';
@@ -10,6 +10,8 @@ interface CurtainSvgPreviewProps {
   form: CalculatorFormState;
   ringsCount?: number;
   szelkiCount?: number;
+  bare?: boolean;
+  visible?: boolean;
 }
 
 export function CurtainSvgPreview({
@@ -19,7 +21,12 @@ export function CurtainSvgPreview({
   form,
   ringsCount = 0,
   szelkiCount = 0,
+  bare = false,
+  visible = true,
 }: CurtainSvgPreviewProps) {
+  const uniqueId = useId().replace(/:/g, '');
+  const arrowId = `dimArrow-${uniqueId}`;
+  const arrowAccentId = `dimArrowAccent-${uniqueId}`;
   const szerokosc = Number(form.szerokosc) || 0;
   const wysokosc = Number(form.wysokosc) || 0;
   const obszycie = type === 'Firany' ? 0 : Number(form.obszycie) || 0;
@@ -31,9 +38,10 @@ export function CurtainSvgPreview({
   const kryza = form.kryza?.trim() || '';
   const kryzaNum = parseFloat(kryza.replace(',', '.')) || 0;
 
-  const hasPreviewData = Boolean(type && style && szerokosc > 0 && wysokosc > 0);
+  const hasPreviewData = Boolean(visible && type && style && szerokosc > 0 && wysokosc > 0);
 
   if (!hasPreviewData || !type || !style) {
+    if (bare) return null;
     return (
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs p-3.5 flex flex-col lg:h-full lg:min-h-0">
         <div className="w-full flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 shrink-0">
@@ -49,7 +57,7 @@ export function CurtainSvgPreview({
             Brak wizualizacji
           </div>
           <p className="text-xs sm:text-sm text-slate-500 max-w-xs">
-            Wybierz rodzaj dekoracji, styl zawieszenia oraz wpisz szerokość i wysokość, aby wygenerować rysunek techniczny.
+            Wypełnij dane projektu w formularzu i kliknij „Oblicz wycenę”, aby wygenerować rysunek techniczny.
           </p>
         </div>
       </div>
@@ -198,49 +206,42 @@ export function CurtainSvgPreview({
     topHeaderText = wysokoscTunelu > 0 ? `TUNEL NA KARNISZ: ${wysokoscTunelu} cm` : 'TUNEL NA KARNISZ';
   }
 
-  return (
-    <div className="bg-white border border-slate-200 rounded-xl shadow-xs p-3.5 flex flex-col lg:h-full lg:min-h-0">
-      <div className="w-full flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 shrink-0">
-        <span className="text-sm font-semibold text-slate-900 whitespace-nowrap">
-          Wizualizacja produktu
-        </span>
-        <span className="text-xs font-medium text-slate-500 truncate">
-          {type} · {style} ({ilosc} {odmianaSztuka(ilosc)})
-        </span>
-      </div>
-
-      <div className="flex-1 min-h-0 w-full flex items-center justify-center py-2">
-        <svg
-          ref={svgRef}
-          viewBox="0 0 480 400"
-          preserveAspectRatio="xMidYMid meet"
-          className="w-full h-auto max-w-[540px] lg:max-w-none lg:w-full lg:h-full select-none"
-          xmlns="http://www.w3.org/2000/svg"
+  const svgNode = (
+    <svg
+      ref={svgRef}
+      viewBox="0 0 480 400"
+      preserveAspectRatio="xMidYMid meet"
+      className={
+        bare
+          ? 'w-full h-full max-w-full max-h-full select-none'
+          : 'w-full h-auto max-w-[540px] lg:max-w-none lg:w-full lg:h-full select-none'
+      }
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <defs>
+        <marker
+          id={arrowId}
+          viewBox="0 0 10 10"
+          refX="5"
+          refY="5"
+          markerWidth="6"
+          markerHeight="6"
+          orient="auto-start-reverse"
         >
-          <defs>
-            <marker
-              id="dimArrow"
-              viewBox="0 0 10 10"
-              refX="5"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a" />
-            </marker>
-            <marker
-              id="dimArrowAccent"
-              viewBox="0 0 10 10"
-              refX="5"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill={accentColor} />
-            </marker>
-          </defs>
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a" />
+        </marker>
+        <marker
+          id={arrowAccentId}
+          viewBox="0 0 10 10"
+          refX="5"
+          refY="5"
+          markerWidth="6"
+          markerHeight="6"
+          orient="auto-start-reverse"
+        >
+          <path d="M 0 1 L 10 5 L 0 9 z" fill={accentColor} />
+        </marker>
+      </defs>
 
           {/* Background technical drafting frame */}
           <rect
@@ -359,8 +360,8 @@ export function CurtainSvgPreview({
                     y2={fabricY - 2}
                     stroke="#475569"
                     strokeWidth="1.1"
-                    markerStart="url(#dimArrow)"
-                    markerEnd="url(#dimArrow)"
+                    markerStart={`url(#${arrowId})`}
+                    markerEnd={`url(#${arrowId})`}
                   />
                   <text
                     x={fabricX + fabricW + 24}
@@ -702,8 +703,8 @@ export function CurtainSvgPreview({
               y2={fabricBottomY - 2}
               stroke={accentColor}
               strokeWidth="1.6"
-              markerStart="url(#dimArrowAccent)"
-              markerEnd="url(#dimArrowAccent)"
+              markerStart={`url(#${arrowAccentId})`}
+              markerEnd={`url(#${arrowAccentId})`}
             />
             <text
               x="38"
@@ -745,8 +746,8 @@ export function CurtainSvgPreview({
               y2={fabricBottomY + 20}
               stroke="#0f172a"
               strokeWidth="1.5"
-              markerStart="url(#dimArrow)"
-              markerEnd="url(#dimArrow)"
+              markerStart={`url(#${arrowId})`}
+              markerEnd={`url(#${arrowId})`}
             />
             <text
               x="240"
@@ -772,6 +773,25 @@ export function CurtainSvgPreview({
             Pomiar wysokości: {heightMeasureLabel}
           </text>
         </svg>
+  );
+
+  if (bare) {
+    return svgNode;
+  }
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl shadow-xs p-3.5 flex flex-col lg:h-full lg:min-h-0">
+      <div className="w-full flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 shrink-0">
+        <span className="text-sm font-semibold text-slate-900 whitespace-nowrap">
+          Wizualizacja produktu
+        </span>
+        <span className="text-xs font-medium text-slate-500 truncate">
+          {type} · {style} ({ilosc} {odmianaSztuka(ilosc)})
+        </span>
+      </div>
+
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center py-2">
+        {svgNode}
       </div>
 
       {/* Compact key dimensions summary strip */}

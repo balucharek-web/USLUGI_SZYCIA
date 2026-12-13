@@ -93,20 +93,69 @@ export function ProductCatalogPanel({
   }, [products]);
 
   const filteredProducts = useMemo(() => {
+    const categoryItems = products.filter((p) => p.category === activeCategory);
     const q = search.trim().toLowerCase();
-    return products
-      .filter((p) => p.category === activeCategory)
-      .filter((p) => {
-        if (!q) return true;
-        return (
-          p.referencja.toLowerCase().includes(q) ||
-          (p.ean || '').toLowerCase().includes(q) ||
-          (p.opis || '').toLowerCase().includes(q) ||
-          (p.nazwa || '').toLowerCase().includes(q) ||
-          (p.kolor || '').toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => a.referencja.localeCompare(b.referencja, 'pl', { numeric: true }));
+    if (!q) {
+      return [...categoryItems].sort((a, b) =>
+        a.referencja.localeCompare(b.referencja, 'pl', { numeric: true })
+      );
+    }
+
+    const isNumericOnly = /^\d+$/.test(q);
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const scored: Array<{ item: StoreProduct; rank: number }> = [];
+
+    for (const p of categoryItems) {
+      const ref = (p.referencja || '').toLowerCase();
+      const ean = (p.ean || '').toLowerCase();
+      const opis = (p.opis || '').toLowerCase();
+      const nazwa = (p.nazwa || '').toLowerCase();
+      const kolor = (p.kolor || '').toLowerCase();
+
+      let rank = Infinity;
+
+      if (ref === q || (ean && ean === q)) {
+        rank = 0;
+      } else if (ref.startsWith(q)) {
+        rank = 1;
+      } else if (isNumericOnly) {
+        if (q.length >= 6 && ean.startsWith(q)) {
+          rank = 2;
+        } else if (ref.includes(q)) {
+          rank = 3;
+        } else if (q.length >= 6 && ean.includes(q)) {
+          rank = 4;
+        } else if (opis.includes(q) || nazwa.includes(q)) {
+          rank = 5;
+        }
+      } else {
+        if (opis.startsWith(q) || nazwa.startsWith(q) || kolor.startsWith(q)) {
+          rank = 2;
+        } else if (ref.includes(q)) {
+          rank = 3;
+        } else if (opis.includes(q) || nazwa.includes(q) || kolor.includes(q)) {
+          rank = 4;
+        } else if (ean && ean.includes(q)) {
+          rank = 5;
+        } else if (tokens.length > 1) {
+          const haystack = `${ref} ${opis} ${nazwa} ${kolor} ${ean}`;
+          if (tokens.every((t) => haystack.includes(t))) {
+            rank = 6;
+          }
+        }
+      }
+
+      if (rank < Infinity) {
+        scored.push({ item: p, rank });
+      }
+    }
+
+    scored.sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      return a.item.referencja.localeCompare(b.item.referencja, 'pl', { numeric: true });
+    });
+
+    return scored.map((entry) => entry.item);
   }, [products, activeCategory, search]);
 
   const handleFieldBlur = async (

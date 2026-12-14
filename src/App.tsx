@@ -2,25 +2,25 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowLeftRight,
   Building2,
-  Calculator,
   Database,
   HelpCircle,
   LogIn,
   LogOut,
   Menu,
-  Package,
   RefreshCw,
   ShieldCheck,
-  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { AppSidebar, MobileServiceBar, type AppSectionTab } from './components/AppSidebar';
+import { ServiceHubView } from './components/ServiceHubView';
 import { CalculatorWorkspace } from './components/CalculatorWorkspace';
 import { StorePickerModal } from './components/StorePickerModal';
 import { LoginModal } from './components/LoginModal';
+import type { TailoringServiceId } from './data/serviceRegistry';
 
 const ProductCatalogPanel = lazy(() =>
   import('./components/ProductCatalogPanel').then((m) => ({ default: m.ProductCatalogPanel }))
@@ -53,9 +53,8 @@ import type {
   StoreRecord,
 } from './types/domain';
 
-type AppTab = 'calculator' | 'products' | 'formulas' | 'admin';
-
 const SELECTED_STORE_STORAGE_KEY = 'szycie_selected_store_id';
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'szycie_sidebar_collapsed';
 
 function readSavedStoreId(): string {
   try {
@@ -70,6 +69,22 @@ function persistSelectedStoreId(storeId: string): void {
     if (storeId) {
       window.localStorage.setItem(SELECTED_STORE_STORAGE_KEY, storeId);
     }
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
+function readSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function persistSidebarCollapsed(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
   } catch {
     // Ignore storage quota / private mode errors
   }
@@ -90,7 +105,9 @@ function AppShell() {
     logout,
   } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<AppTab>('calculator');
+  const [activeTab, setActiveTab] = useState<AppSectionTab>('home');
+  const [activeService, setActiveService] = useState<TailoringServiceId>('szycie_zaslon');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => readSidebarCollapsed());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Store & workspace data
@@ -251,7 +268,7 @@ function AppShell() {
         setActiveTab('products');
         setStorePickerOpen(false);
       } else if (currentRole === 'guest') {
-        setActiveTab('calculator');
+        setActiveTab('home');
         setProjectsModalOpen(false);
       }
       prevRoleRef.current = currentRole;
@@ -271,7 +288,7 @@ function AppShell() {
     persistSelectedStoreId(store.id);
     setActiveStoreId(store.id);
     setStorePickerOpen(false);
-    setActiveTab('calculator');
+    setActiveTab('home');
     setLoadedProject(null);
   };
 
@@ -298,7 +315,7 @@ function AppShell() {
 
   const handleLogout = async () => {
     await logout();
-    setActiveTab('calculator');
+    setActiveTab('home');
     setMobileMenuOpen(false);
   };
 
@@ -315,31 +332,20 @@ function AppShell() {
   }
 
   const canManageActiveStore = Boolean(firebaseUser && (isAdmin || canEditActiveStore));
-  const showSidebar = Boolean(firebaseUser);
-
-  const navItems: Array<{
-    id: AppTab;
-    label: string;
-    icon: typeof Calculator;
-    visible: boolean;
-  }> = [
-    { id: 'calculator', label: 'Kalkulator szycia', icon: Calculator, visible: true },
-    {
-      id: 'products',
-      label: isStoreAccount ? 'Panel sklepu (Produkty)' : 'Katalog produktów',
-      icon: Package,
-      visible: Boolean(activeStore && canManageActiveStore),
-    },
-    {
-      id: 'formulas',
-      label: 'Konfigurator wzorów',
-      icon: SlidersHorizontal,
-      visible: Boolean(activeStore && canManageActiveStore),
-    },
-    { id: 'admin', label: 'Sklepy i dostępy', icon: Building2, visible: isAdmin },
-  ];
-
   const isCalculatorWideLayout = activeTab === 'calculator' && Boolean(activeStore);
+
+  const handleToggleSidebarCollapse = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      persistSidebarCollapsed(next);
+      return next;
+    });
+  };
+
+  const handleSelectService = (serviceId: TailoringServiceId) => {
+    setActiveService(serviceId);
+    setActiveTab('calculator');
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col print:h-auto print:overflow-visible">
@@ -348,22 +354,25 @@ function AppShell() {
       {/* Top Bar */}
       <header className="no-print sticky top-0 z-30 h-12 bg-white border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-          {showSidebar && (
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              className="lg:hidden p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg shrink-0"
-              aria-label="Menu"
-            >
-              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
-          )}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className="lg:hidden min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-600 hover:bg-slate-100 rounded-lg shrink-0"
+            aria-label="Otwórz menu usług"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('home')}
+            className="flex items-center gap-1.5 sm:gap-2 shrink-0 rounded-lg py-0.5 pr-1 hover:opacity-85 transition-opacity"
+            title="Przejdź do menu usług"
+          >
             <img src="./ico-192.png" alt="Szycie+" className="w-7 h-7 rounded-lg shrink-0" />
             <span className="font-display font-bold text-sm sm:text-base text-slate-900 tracking-tight whitespace-nowrap">
               Szycie+
             </span>
-          </div>
+          </button>
 
           {/* Mobile Active Store right next to the app icon & name */}
           {isAdmin && stores.length > 0 ? (
@@ -499,47 +508,29 @@ function AppShell() {
         </div>
       </header>
 
-      <div className="flex-1 flex min-h-0">
-        {/* Sidebar Navigation (only shown for authenticated Store Staff / Admin) */}
-        {showSidebar && (
-          <aside
-            className={`no-print ${
-              mobileMenuOpen ? 'fixed inset-y-12 left-0 z-40 block w-60 shadow-xl' : 'hidden'
-            } lg:static lg:block lg:w-52 bg-white border-r border-slate-200 shrink-0 lg:overflow-y-auto`}
-          >
-            <div className="p-3 space-y-1">
+      {/* Mobile quick service switcher (non-sticky so mobile sticky height stays compact) */}
+      {isCalculatorWideLayout && (
+        <MobileServiceBar activeService={activeService} onSelectService={handleSelectService} />
+      )}
 
-              {navItems
-                .filter((item) => item.visible)
-                .map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(item.id);
-                        setMobileMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                        active
-                          ? 'bg-emerald-50 text-emerald-900 font-semibold'
-                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                      }`}
-                    >
-                      <Icon
-                        className={`w-4 h-4 shrink-0 ${
-                          active ? 'text-emerald-700' : 'text-slate-400'
-                        }`}
-                      />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-            </div>
-          </aside>
-        )}
+      <div className="flex-1 flex min-h-0">
+        {/* Unified Scalable Sidebar (Desktop rail hidden on clean Start Hub + Mobile slide-over drawer) */}
+        <AppSidebar
+          activeTab={activeTab}
+          activeService={activeService}
+          activeStore={activeStore}
+          canManageActiveStore={canManageActiveStore}
+          isStoreAccount={isStoreAccount}
+          isAdmin={isAdmin}
+          showDesktopSidebar={activeTab !== 'home'}
+          collapsed={sidebarCollapsed}
+          mobileOpen={mobileMenuOpen}
+          onToggleCollapse={handleToggleSidebarCollapse}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+          onSelectService={handleSelectService}
+          onSelectTab={setActiveTab}
+          onOpenProjects={() => setProjectsModalOpen(true)}
+        />
 
         {/* Main Content Canvas */}
         <main
@@ -625,6 +616,16 @@ function AppShell() {
                 </>
               )}
             </div>
+          ) : activeTab === 'home' ? (
+            <ServiceHubView
+              store={activeStore}
+              canManageActiveStore={canManageActiveStore}
+              isStoreAccount={isStoreAccount}
+              isAdmin={isAdmin}
+              onSelectService={handleSelectService}
+              onSelectTab={setActiveTab}
+              onOpenProjects={() => setProjectsModalOpen(true)}
+            />
           ) : activeTab === 'calculator' ? (
             <CalculatorWorkspace
               key={activeStore.id}
@@ -636,6 +637,9 @@ function AppShell() {
               uid={firebaseUser?.uid || null}
               isAdmin={isAdmin}
               canSaveProjects={canManageActiveStore}
+              activeService={activeService}
+              onSelectService={handleSelectService}
+              onBackToMenu={() => setActiveTab('home')}
               onRequestLogin={() => {
                 clearAuthError();
                 setLoginModalOpen(true);
@@ -685,23 +689,14 @@ function AppShell() {
               />
             </Suspense>
           ) : (
-            <CalculatorWorkspace
-              key={activeStore.id}
+            <ServiceHubView
               store={activeStore}
-              products={products}
-              globalFormulas={globalFormulas}
-              storeFormulas={storeFormulas}
-              catalogLoading={storeDataLoading}
-              uid={firebaseUser?.uid || null}
+              canManageActiveStore={canManageActiveStore}
+              isStoreAccount={isStoreAccount}
               isAdmin={isAdmin}
-              canSaveProjects={canManageActiveStore}
-              onRequestLogin={() => {
-                clearAuthError();
-                setLoginModalOpen(true);
-              }}
+              onSelectService={handleSelectService}
+              onSelectTab={setActiveTab}
               onOpenProjects={() => setProjectsModalOpen(true)}
-              loadedProject={loadedProject}
-              onClearLoadedProject={() => setLoadedProject(null)}
             />
           )}
         </main>

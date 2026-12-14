@@ -81,7 +81,7 @@ export function PrintableQuoteSheet({
 
   const detailParts: string[] = [];
   if (isShorteningTop) detailParts.push('Skracanie od góry');
-  if (type === 'Zasłony' && obszycie > 0 && !isShorteningTop) detailParts.push(`Obszycie dół: ${obszycie} cm`);
+  if (!isShortening && type === 'Zasłony' && obszycie > 0) detailParts.push(`Obszycie dół: ${obszycie} cm`);
   if (!isShorteningBottom) {
     if (style === 'Żabki' && obszycieGora > 0) detailParts.push(`Obszycie góra: ${obszycieGora} cm`);
     if (style === 'Kółka') {
@@ -163,9 +163,9 @@ export function PrintableQuoteSheet({
               </div>
               <div className="font-bold text-slate-900 mt-0.5">
                 {isShorteningBottom
-                  ? `${type} · Skracanie od dołu`
+                  ? 'Skracanie gotowca od dołu'
                   : isShorteningTop
-                    ? `${type} · Skracanie od góry (${style})`
+                    ? `Skracanie od góry · ${style}`
                     : `${type} · ${style}`}
               </div>
               <div className="text-slate-600">

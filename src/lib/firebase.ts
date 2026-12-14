@@ -31,14 +31,13 @@ export const FIRESTORE_DATABASE_ID = 'ai-studio-uslugiszycia-fa1c5179-ca46-4855-
 const app = getApps().find((a) => a.name === '[DEFAULT]') ?? initializeApp(firebaseConfig);
 
 function initFirestoreClient(): Firestore {
-  // Force HTTP long-polling to avoid WebChannel [code=unavailable] stalls behind proxies,
-  // firewalls, antivirus HTTPS inspection, and sandboxed preview iframes, and enable
-  // IndexedDB persistent cache so PWA / transient disconnects never fail reads.
+  // Auto-detect long-polling for proxies/iframes while keeping WebChannel fast when healthy,
+  // and enable IndexedDB persistent cache so PWA / transient disconnects never break reads.
   try {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -50,7 +49,7 @@ function initFirestoreClient(): Firestore {
       return initializeFirestore(
         app,
         {
-          experimentalForceLongPolling: true,
+          experimentalAutoDetectLongPolling: true,
           localCache: memoryLocalCache(),
         },
         FIRESTORE_DATABASE_ID
@@ -180,15 +179,37 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+function isTransientOfflineError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = (error as { code?: string }).code || '';
+  return (
+    code === 'unavailable' ||
+    error.message.includes('the client is offline') ||
+    error.message.includes('Could not reach Cloud Firestore backend')
+  );
+}
+
 export async function testConnection(): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return;
   }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+  } catch (firstError) {
+    if (!isTransientOfflineError(firstError)) {
+      return;
+    }
+    // Retry once after initial network/iframe handshake settles
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return;
+    }
+    try {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+    } catch (retryError) {
+      if (isTransientOfflineError(retryError)) {
+        console.warn('Firestore działa w trybie offline — oczekiwanie na połączenie z serwerem.');
+      }
     }
   }
 }

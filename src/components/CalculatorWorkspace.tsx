@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowLeft,
   Calculator,
   FileDown,
   FolderOpen,
@@ -11,7 +12,6 @@ import {
   Printer,
   RotateCcw,
   Save,
-  Scissors,
   Search,
   Sparkles,
   Trash2,
@@ -58,6 +58,11 @@ import {
   resolveShorteningTier,
 } from '../lib/tailorChecks';
 import { SEED_READY_MADE_PRODUCTS } from '../data/readyMadeSeed';
+import {
+  getTailoringService,
+  serviceIdFromMode,
+  type TailoringServiceId,
+} from '../data/serviceRegistry';
 import { CurtainSvgPreview } from './CurtainSvgPreview';
 import { PrintableQuoteSheet } from './PrintableQuoteSheet';
 import { ThreadPickerModal } from './ThreadPickerModal';
@@ -104,10 +109,18 @@ function serializeQuoteInput(
   s: CurtainStyle | null,
   f: CalculatorFormState
 ): string {
+  const effectiveT: CurtainType | null =
+    f.tryb === 'skracanie'
+      ? f.selectedReadyMade
+        ? f.selectedReadyMade.category === 'firanygotowe'
+          ? 'Firany'
+          : 'Zasłony'
+        : (t ?? 'Zasłony')
+      : t;
   return JSON.stringify({
     tr: f.tryb,
     ks: f.kierunekSkracania,
-    t,
+    t: effectiveT,
     s: f.tryb === 'skracanie' && f.kierunekSkracania === 'dol' ? null : s,
     sz: Number(f.szerokosc) || 0,
     wy: Number(f.wysokosc) || 0,
@@ -163,6 +176,9 @@ interface CalculatorWorkspaceProps {
   uid: string | null;
   isAdmin?: boolean;
   canSaveProjects: boolean;
+  activeService?: TailoringServiceId;
+  onSelectService?: (serviceId: TailoringServiceId) => void;
+  onBackToMenu?: () => void;
   onRequestLogin: () => void;
   onOpenProjects: () => void;
   loadedProject: SavedProjectRecord | null;
@@ -178,14 +194,21 @@ export function CalculatorWorkspace({
   uid,
   isAdmin = false,
   canSaveProjects,
+  activeService = 'szycie_zaslon',
+  onSelectService,
+  onBackToMenu,
   onRequestLogin,
   onOpenProjects,
   loadedProject,
   onClearLoadedProject,
 }: CalculatorWorkspaceProps) {
+  const activeServiceDef = getTailoringService(activeService);
   const [type, setType] = useState<CurtainType | null>(null);
   const [style, setStyle] = useState<CurtainStyle | null>(null);
-  const [form, setForm] = useState<CalculatorFormState>(() => createDefaultFormState());
+  const [form, setForm] = useState<CalculatorFormState>(() => ({
+    ...createDefaultFormState(),
+    tryb: activeServiceDef.calculatorMode,
+  }));
   const [formHint, setFormHint] = useState<string | null>(null);
   const [missingFields, setMissingFields] = useState<MissingFieldsState>({});
 
@@ -276,14 +299,10 @@ export function CalculatorWorkspace({
 
   const readyMadeList = useMemo(
     () =>
-      readyMadeAll
-        .filter((p) => {
-          if (type === 'Firany') return p.category === 'firanygotowe';
-          if (type === 'Zasłony') return p.category === 'zaslonygotowe';
-          return true;
-        })
-        .sort((a, b) => (a.opis || a.referencja).localeCompare(b.opis || b.referencja, 'pl')),
-    [readyMadeAll, type]
+      [...readyMadeAll].sort((a, b) =>
+        (a.opis || a.referencja).localeCompare(b.opis || b.referencja, 'pl')
+      ),
+    [readyMadeAll]
   );
 
   const kolkaList = useMemo(
@@ -313,11 +332,24 @@ export function CalculatorWorkspace({
     return () => window.clearTimeout(timer);
   }, [undoSnapshot]);
 
-  // Reset form and modals completely when switching stores
+  const activeModeRef = useRef(activeServiceDef.calculatorMode);
+  useEffect(() => {
+    activeModeRef.current = activeServiceDef.calculatorMode;
+  }, [activeServiceDef.calculatorMode]);
+
+  // Sync form mode whenever the user switches service in the navigation menu
+  useEffect(() => {
+    const targetMode = activeServiceDef.calculatorMode;
+    setForm((prev) => (prev.tryb === targetMode ? prev : { ...prev, tryb: targetMode }));
+    setMissingFields((prev) => ({ ...prev, type: false, style: false }));
+    setFormHint(null);
+  }, [activeServiceDef.calculatorMode]);
+
+  // Reset form and modals completely ONLY when switching stores
   useEffect(() => {
     setType(null);
     setStyle(null);
-    setForm(createDefaultFormState());
+    setForm({ ...createDefaultFormState(), tryb: activeModeRef.current });
     setFabricQuery('');
     setReadyMadeQuery('');
     setTasmaQuery('');
@@ -382,6 +414,7 @@ export function CalculatorWorkspace({
       selectedNici: Array.isArray(fd.selectedNici) ? (fd.selectedNici as SelectedThreadItem[]) : [],
     };
     setForm(nextForm);
+    onSelectService?.(serviceIdFromMode(nextForm.tryb));
     setFabricQuery(nextForm.selectedFabric ? `${nextForm.selectedFabric.referencja} — ${nextForm.selectedFabric.opis || ''}` : '');
     setReadyMadeQuery(
       nextForm.selectedReadyMade
@@ -417,7 +450,16 @@ export function CalculatorWorkspace({
     });
     setEditedCells({});
     onClearLoadedProject();
-  }, [loadedProject, store.id, products, readyMadeAll, globalFormulas, storeFormulas, onClearLoadedProject]);
+  }, [
+    loadedProject,
+    store.id,
+    products,
+    readyMadeAll,
+    globalFormulas,
+    storeFormulas,
+    onClearLoadedProject,
+    onSelectService,
+  ]);
 
   // Filtered & relevance-ranked autocompletes
   const filteredFabrics = useMemo(
@@ -510,10 +552,8 @@ export function CalculatorWorkspace({
 
   const selectReadyMadeProduct = (p: StoreProduct) => {
     const resolvedType: CurtainType = p.category === 'firanygotowe' ? 'Firany' : 'Zasłony';
-    if (!type) {
-      setType(resolvedType);
-      setMissingFields((prev) => ({ ...prev, type: false }));
-    }
+    setType(resolvedType);
+    setMissingFields((prev) => ({ ...prev, type: false }));
     const dims = parseReadyMadeDimensions(p);
     setForm((prev) => ({
       ...prev,
@@ -571,7 +611,7 @@ export function CalculatorWorkspace({
     const nextMissing: MissingFieldsState = {};
     const missingLabels: string[] = [];
 
-    if (!type) {
+    if (!isShortening && !type) {
       nextMissing.type = true;
       missingLabels.push('rodzaj dekoracji');
     }
@@ -588,9 +628,16 @@ export function CalculatorWorkspace({
       missingLabels.push(isShortening ? 'wysokość docelowa' : 'wysokość');
     }
 
+    const effectiveType: CurtainType | null = isShortening
+      ? form.selectedReadyMade
+        ? form.selectedReadyMade.category === 'firanygotowe'
+          ? 'Firany'
+          : 'Zasłony'
+        : (type ?? 'Zasłony')
+      : type;
     const effectiveStyle: CurtainStyle | null = isShorteningBottom ? (style ?? 'Żabki') : style;
 
-    if (missingLabels.length > 0 || !type || !effectiveStyle) {
+    if (missingLabels.length > 0 || !effectiveType || !effectiveStyle) {
       setMissingFields(nextMissing);
       setFormHint(`Uzupełnij wymagane pola: ${missingLabels.join(', ')}.`);
       if (nextMissing.szerokosc) {
@@ -603,7 +650,7 @@ export function CalculatorWorkspace({
 
     setSaveFeedback(null);
     setUndoSnapshot(null);
-    runCalculation(type, effectiveStyle, form, true);
+    runCalculation(effectiveType, effectiveStyle, form, true);
   };
 
   const handleRestoreCalculated = () => {
@@ -778,7 +825,7 @@ export function CalculatorWorkspace({
 
     setType(null);
     setStyle(null);
-    setForm(createDefaultFormState());
+    setForm({ ...createDefaultFormState(), tryb: activeServiceDef.calculatorMode });
     setFabricQuery('');
     setReadyMadeQuery('');
     setTasmaQuery('');
@@ -799,6 +846,7 @@ export function CalculatorWorkspace({
     setType(undoSnapshot.type);
     setStyle(undoSnapshot.style);
     setForm(undoSnapshot.form);
+    onSelectService?.(serviceIdFromMode(undoSnapshot.form.tryb));
     setFabricQuery(undoSnapshot.fabricQuery);
     setReadyMadeQuery(undoSnapshot.readyMadeQuery);
     setTasmaQuery(undoSnapshot.tasmaQuery);
@@ -999,13 +1047,29 @@ export function CalculatorWorkspace({
     <div className="flex flex-col gap-3 print:block print:h-auto">
       {/* Compact single-row header bar */}
       <div className="no-print flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-baseline gap-2.5 min-w-0">
-          <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight whitespace-nowrap">
-            Kalkulator szycia
-          </h1>
-          <span className="hidden sm:inline text-xs text-slate-500 truncate">
-            Sklep {store.numer} {store.nazwa} · Dobierz typ dekoracji, wymiary oraz materiały
-          </span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          {onBackToMenu && (
+            <button
+              type="button"
+              onClick={onBackToMenu}
+              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              title="Wróć do menu wyboru usług"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Menu</span>
+            </button>
+          )}
+          <div className="flex items-baseline gap-2.5 min-w-0">
+            <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight whitespace-nowrap">
+              {activeServiceDef.label}
+            </h1>
+            <span className="hidden sm:inline text-xs text-slate-500 truncate">
+              Sklep {store.numer} {store.nazwa} ·{' '}
+              {isShortening
+                ? 'Dobierz gotowiec, stronę skracania i wysokość docelową'
+                : 'Dobierz typ dekoracji, wymiary oraz materiały'}
+            </span>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           {canSaveProjects && (
@@ -1090,8 +1154,8 @@ export function CalculatorWorkspace({
         szelkiCount={formulaResults.ilosc_szelek}
       />
 
-      {/* Main 3-column desktop layout (natural-height Form + sticky Kosztorys + sticky Wizualizacja SVG) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(290px,1fr)_minmax(365px,1.25fr)_minmax(265px,1.05fr)] gap-3.5 items-start print:hidden">
+      {/* Main responsive desktop layout (Form + sticky Kosztorys + sticky Wizualizacja SVG) */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(285px,1fr)_minmax(345px,1.25fr)] xl:grid-cols-[minmax(280px,1fr)_minmax(350px,1.25fr)_minmax(260px,1.05fr)] gap-3.5 items-start print:hidden">
         {/* Column 1: Configuration Form */}
         <section className="no-print bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col overflow-hidden">
           <form
@@ -1103,87 +1167,48 @@ export function CalculatorWorkspace({
             className="flex flex-col"
           >
             <div className="p-4 space-y-3">
-              {/* Service Mode Switch: Szycie na wymiar vs Skracanie gotowca */}
+              {/* Service-specific primary selectors */}
               <div className="space-y-2.5">
-                <div>
-                  <span className="block text-xs font-semibold text-slate-600 mb-1">
-                    Rodzaj usługi
-                  </span>
-                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200/80">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForm((prev) => ({ ...prev, tryb: 'szycie' }));
-                        setMissingFields((prev) => ({ ...prev, style: false }));
-                        setFormHint(null);
-                      }}
-                      className={`min-h-[38px] px-2.5 py-1.5 text-xs sm:text-[13px] font-semibold rounded-md transition-colors flex items-center justify-center gap-1.5 ${
-                        !isShortening
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <Calculator className="w-3.5 h-3.5 shrink-0" />
-                      <span>Szycie na wymiar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForm((prev) => ({ ...prev, tryb: 'skracanie' }));
-                        setMissingFields((prev) => ({ ...prev, style: false }));
-                        setFormHint(null);
-                      }}
-                      className={`min-h-[38px] px-2.5 py-1.5 text-xs sm:text-[13px] font-semibold rounded-md transition-colors flex items-center justify-center gap-1.5 ${
-                        isShortening
-                          ? 'bg-emerald-700 text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <Scissors className="w-3.5 h-3.5 shrink-0" />
-                      <span>Skracanie gotowca</span>
-                    </button>
-                  </div>
-                </div>
 
-                <div>
-                  <span
-                    className={`block text-xs font-semibold mb-1 ${
-                      missingFields.type ? 'text-rose-700' : 'text-slate-600'
-                    }`}
-                  >
-                    Rodzaj dekoracji
-                  </span>
-                  <div
-                    className={`grid grid-cols-2 gap-2 rounded-lg transition-colors ${
-                      missingFields.type ? 'ring-2 ring-rose-500/40 p-0.5 -m-0.5' : ''
-                    }`}
-                  >
-                    {CURTAIN_TYPES.map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => {
-                          setType(t);
-                          setMissingFields((prev) => ({ ...prev, type: false }));
-                          setForm((prev) => ({
-                            ...prev,
-                            selectedFabric: null,
-                            selectedReadyMade: null,
-                          }));
-                          setFabricQuery('');
-                          setReadyMadeQuery('');
-                        }}
-                        className={`min-h-[42px] px-3 py-2 text-sm font-semibold rounded-lg border transition-colors ${
-                          type === t
-                            ? 'bg-emerald-700 text-white border-emerald-700'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    ))}
+                {!isShortening && (
+                  <div>
+                    <span
+                      className={`block text-xs font-semibold mb-1 ${
+                        missingFields.type ? 'text-rose-700' : 'text-slate-600'
+                      }`}
+                    >
+                      Rodzaj dekoracji
+                    </span>
+                    <div
+                      className={`grid grid-cols-2 gap-2 rounded-lg transition-colors ${
+                        missingFields.type ? 'ring-2 ring-rose-500/40 p-0.5 -m-0.5' : ''
+                      }`}
+                    >
+                      {CURTAIN_TYPES.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => {
+                            setType(t);
+                            setMissingFields((prev) => ({ ...prev, type: false }));
+                            setForm((prev) => ({
+                              ...prev,
+                              selectedFabric: null,
+                            }));
+                            setFabricQuery('');
+                          }}
+                          className={`min-h-[42px] px-3 py-2 text-sm font-semibold rounded-lg border transition-colors ${
+                            type === t
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {isShortening && (
                   <div>
@@ -1380,11 +1405,7 @@ export function CalculatorWorkspace({
                     htmlFor="calc-readymade-search"
                     className="block text-xs font-semibold text-slate-600 mb-1"
                   >
-                    {type === 'Firany'
-                      ? 'Firana gotowa z katalogu'
-                      : type === 'Zasłony'
-                        ? 'Zasłona gotowa z katalogu'
-                        : 'Gotowiec z katalogu (firana / zasłona)'}
+                    Gotowiec z katalogu (firana lub zasłona)
                   </label>
                   <div className="relative">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1442,16 +1463,20 @@ export function CalculatorWorkspace({
                   </div>
                   {form.selectedReadyMade && (
                     <div className="mt-1 text-[11px] text-slate-500 leading-snug">
+                      <span className="font-semibold text-slate-600">
+                        {form.selectedReadyMade.category === 'firanygotowe' ? 'Firana gotowa' : 'Zasłona gotowa'}
+                      </span>
+                      {' · '}
                       {selectedReadyMadeDims.widthCm && selectedReadyMadeDims.heightCm ? (
                         <>
-                          Rozmiar gotowca:{' '}
+                          rozmiar:{' '}
                           <span className="font-mono-num font-semibold text-slate-700">
                             {selectedReadyMadeDims.widthCm}×{selectedReadyMadeDims.heightCm} cm
                           </span>{' '}
                           · cena:{' '}
                         </>
                       ) : (
-                        'Cena produktu: '
+                        'cena: '
                       )}
                       <span className="font-mono-num font-semibold text-emerald-700">
                         {formatPln(form.selectedReadyMade.cena)} / szt.
@@ -1467,7 +1492,7 @@ export function CalculatorWorkspace({
                         </div>
                       ) : filteredReadyMade.length === 0 ? (
                         <div className="px-3 py-2.5 text-xs text-slate-500">
-                          Brak pasujących gotowców{type ? ` w kategorii ${type} gotowe` : ''}.
+                          Brak pasujących gotowców w katalogu.
                         </div>
                       ) : (
                         filteredReadyMade.map((p, idx) => (
@@ -1481,8 +1506,13 @@ export function CalculatorWorkspace({
                             }`}
                           >
                             <div className="min-w-0">
-                              <div className="text-xs font-mono-num font-semibold text-slate-900">
-                                {p.referencja} {p.rozmiar ? `· ${p.rozmiar} cm` : ''}
+                              <div className="text-xs font-mono-num font-semibold text-slate-900 flex items-center gap-1.5">
+                                <span>
+                                  {p.referencja} {p.rozmiar ? `· ${p.rozmiar} cm` : ''}
+                                </span>
+                                <span className="font-sans text-[10px] font-medium text-slate-500">
+                                  ({p.category === 'firanygotowe' ? 'Firana' : 'Zasłona'})
+                                </span>
                               </div>
                               <div className="text-xs text-slate-600 truncate">{p.opis}</div>
                             </div>
@@ -1592,6 +1622,18 @@ export function CalculatorWorkspace({
                         {selectedReadyMadeDims.heightCm} cm).
                       </div>
                     )}
+                  {isShortening &&
+                    selectedReadyMadeDims.heightCm &&
+                    Number(form.wysokosc) > 0 &&
+                    Number(form.wysokosc) < selectedReadyMadeDims.heightCm && (
+                      <div className="mt-1 text-[11px] text-rose-700 font-medium leading-snug">
+                        Odcinamy:{' '}
+                        <span className="font-mono-num font-semibold">
+                          −{Math.round((selectedReadyMadeDims.heightCm - Number(form.wysokosc)) * 10) / 10} cm
+                        </span>{' '}
+                        (z {selectedReadyMadeDims.heightCm} cm na {form.wysokosc} cm)
+                      </div>
+                    )}
                 </div>
 
                 {!isShorteningBottom && style === 'Kółka' && (
@@ -1674,13 +1716,13 @@ export function CalculatorWorkspace({
                   </div>
                 )}
 
-                {type === 'Zasłony' && !isShorteningTop && (
+                {!isShortening && type === 'Zasłony' && (
                   <div>
                     <label
                       htmlFor="calc-obszycie"
                       className="block text-xs font-medium text-slate-600 mb-1"
                     >
-                      {isShorteningBottom ? 'Obszycie dolne (cm, opcjonalnie)' : 'Obszycie dolne (cm)'}
+                      Obszycie dolne (cm)
                     </label>
                     <input
                       id="calc-obszycie"

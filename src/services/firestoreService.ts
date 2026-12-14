@@ -45,8 +45,20 @@ import {
   SEED_STORES,
 } from '../data/seedData';
 import { normalizeAndMigrateFormula } from '../lib/safeMathParser';
-import type { ParsedCsvProduct } from '../lib/csvParser';
+import {
+  getCachedStoreFormulas,
+  getCachedStoreProducts,
+  invalidateAllStoreCaches,
+  invalidateStoreFormulasCache,
+  invalidateStoreProductsCache,
+  setCachedStoreFormulas,
+  setCachedStoreProducts,
+} from '../lib/storeDataCache';
+import { deduplicateCsvProducts, type ParsedCsvProduct } from '../lib/csvParser';
+import { makeChronologicalProjectId } from '../lib/savedProjectRestore';
 import type { SqlMigrationData, SqlParsedProduct } from '../lib/sqlDumpParser';
+
+export { makeChronologicalProjectId };
 
 export function makeSafeDocId(prefix: string): string {
   const cleanPrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'doc';
@@ -266,24 +278,25 @@ export async function linkStoreLoginAccountAdmin(params: {
 export async function listAllUsersAdmin(): Promise<UserProfile[]> {
   try {
     const snap = await getDocs(query(collection(db, 'users'), limit(150)));
-    const profiles: UserProfile[] = [];
-    for (const d of snap.docs) {
-      const data = d.data() as UserProfile;
-      let email: string | undefined;
-      try {
-        const privSnap = await getDoc(doc(db, 'users', d.id, 'private', 'info'));
-        if (privSnap.exists()) {
-          email = String(privSnap.data().email ?? '');
+    const profiles = await Promise.all(
+      snap.docs.map(async (d): Promise<UserProfile> => {
+        const data = d.data() as UserProfile;
+        let email: string | undefined;
+        try {
+          const privSnap = await getDoc(doc(db, 'users', d.id, 'private', 'info'));
+          if (privSnap.exists()) {
+            email = String(privSnap.data().email ?? '');
+          }
+        } catch {
+          // Ignore missing private info doc
         }
-      } catch {
-        // Ignore missing private info doc
-      }
-      profiles.push({
-        ...data,
-        uid: d.id,
-        email,
-      });
-    }
+        return {
+          ...data,
+          uid: d.id,
+          email,
+        };
+      })
+    );
     return profiles.sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'users');
@@ -461,9 +474,59 @@ export async function updateStoreAdmin(
   }
 }
 
+async function deleteStoreSubcollectionInBatches(
+  storeId: string,
+  subcollection: 'products' | 'formulas' | 'projects' | 'members'
+): Promise<void> {
+  const BATCH_LIMIT = 400;
+  const colRef = collection(db, 'stores', storeId, subcollection);
+  while (true) {
+    // products, formulas, and projects require where('storeId', '==', storeId) to satisfy firestore.rules
+    const q =
+      subcollection === 'members'
+        ? query(colRef, limit(BATCH_LIMIT))
+        : query(colRef, where('storeId', '==', storeId), limit(BATCH_LIMIT));
+    const snap = await getDocs(q);
+    if (snap.empty) break;
+
+    const batch = writeBatch(db);
+    for (const d of snap.docs) {
+      batch.delete(d.ref);
+    }
+    await batch.commit();
+
+    if (snap.size < BATCH_LIMIT) break;
+  }
+}
+
 export async function deleteStoreAdmin(storeId: string): Promise<void> {
   try {
+    await Promise.all([
+      deleteStoreSubcollectionInBatches(storeId, 'products'),
+      deleteStoreSubcollectionInBatches(storeId, 'formulas'),
+      deleteStoreSubcollectionInBatches(storeId, 'projects'),
+      deleteStoreSubcollectionInBatches(storeId, 'members'),
+    ]);
+
+    // Clear orphaned assignedStoreId references on /users docs so deleted store accounts cannot point to a missing store
+    const usersSnap = await getDocs(
+      query(collection(db, 'users'), where('assignedStoreId', '==', storeId), limit(100))
+    );
+    if (!usersSnap.empty) {
+      const userBatch = writeBatch(db);
+      for (const uDoc of usersSnap.docs) {
+        const uData = uDoc.data() as UserProfile;
+        userBatch.update(uDoc.ref, {
+          assignedStoreId: deleteField(),
+          role: uData.role === 'admin' ? 'admin' : 'viewer',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await userBatch.commit();
+    }
+
     await deleteDoc(doc(db, 'stores', storeId));
+    invalidateAllStoreCaches(storeId);
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `stores/${storeId}`);
   }
@@ -485,7 +548,14 @@ export async function getStoreMemberRecord(
 // STORE PRODUCTS
 // ============================================================================
 
-export async function listStoreProducts(storeId: string): Promise<StoreProduct[]> {
+export async function listStoreProducts(
+  storeId: string,
+  forceRefresh = false
+): Promise<StoreProduct[]> {
+  if (!forceRefresh) {
+    const cached = getCachedStoreProducts(storeId);
+    if (cached) return cached;
+  }
   try {
     const q = query(
       collection(db, 'stores', storeId, 'products'),
@@ -493,10 +563,12 @@ export async function listStoreProducts(storeId: string): Promise<StoreProduct[]
       limit(5000)
     );
     const snap = await withTransientRetry(() => getDocs(q));
-    return snap.docs.map((d) => ({
+    const items = snap.docs.map((d) => ({
       id: d.id,
       ...(d.data() as Omit<StoreProduct, 'id'>),
     }));
+    setCachedStoreProducts(storeId, items);
+    return items;
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, `stores/${storeId}/products`);
   }
@@ -546,6 +618,7 @@ export async function createStoreProduct(params: {
 
   try {
     await setDoc(doc(db, 'stores', storeId, 'products', productId), payload);
+    invalidateStoreProductsCache(storeId);
     return {
       id: productId,
       storeId,
@@ -610,6 +683,7 @@ export async function updateStoreProduct(params: {
 
   try {
     await updateDoc(doc(db, 'stores', storeId, 'products', productId), payload);
+    invalidateStoreProductsCache(storeId);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `stores/${storeId}/products/${productId}`);
   }
@@ -618,6 +692,7 @@ export async function updateStoreProduct(params: {
 export async function deleteStoreProduct(storeId: string, productId: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'stores', storeId, 'products', productId));
+    invalidateStoreProductsCache(storeId);
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `stores/${storeId}/products/${productId}`);
   }
@@ -631,6 +706,7 @@ export async function batchImportCsvProducts(params: {
   parsedItems: ParsedCsvProduct[];
 }): Promise<{ inserted: number; updated: number }> {
   const { storeId, category, uid, existingProducts, parsedItems } = params;
+  const uniqueItems = deduplicateCsvProducts(parsedItems);
   const existingByRef = new Map<string, StoreProduct>();
   for (const p of existingProducts) {
     if (p.category === category && p.referencja) {
@@ -643,8 +719,8 @@ export async function batchImportCsvProducts(params: {
   const CHUNK_SIZE = 400;
 
   try {
-    for (let i = 0; i < parsedItems.length; i += CHUNK_SIZE) {
-      const chunk = parsedItems.slice(i, i + CHUNK_SIZE);
+    for (let i = 0; i < uniqueItems.length; i += CHUNK_SIZE) {
+      const chunk = uniqueItems.slice(i, i + CHUNK_SIZE);
       const batch = writeBatch(db);
 
       for (const item of chunk) {
@@ -692,6 +768,7 @@ export async function batchImportCsvProducts(params: {
 
       await batch.commit();
     }
+    invalidateStoreProductsCache(storeId);
     return { inserted, updated };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `stores/${storeId}/products`);
@@ -718,7 +795,14 @@ export async function listGlobalFormulas(isAdmin: boolean): Promise<CalculationF
   }
 }
 
-export async function listStoreFormulas(storeId: string): Promise<CalculationFormula[]> {
+export async function listStoreFormulas(
+  storeId: string,
+  forceRefresh = false
+): Promise<CalculationFormula[]> {
+  if (!forceRefresh) {
+    const cached = getCachedStoreFormulas(storeId);
+    if (cached) return cached;
+  }
   try {
     const q = query(
       collection(db, 'stores', storeId, 'formulas'),
@@ -726,11 +810,13 @@ export async function listStoreFormulas(storeId: string): Promise<CalculationFor
       limit(200)
     );
     const snap = await withTransientRetry(() => getDocs(q));
-    return snap.docs.map((d) => ({
+    const items = snap.docs.map((d) => ({
       id: d.id,
       scope: 'store' as const,
       ...(d.data() as Omit<CalculationFormula, 'id' | 'scope'>),
     }));
+    setCachedStoreFormulas(storeId, items);
+    return items;
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, `stores/${storeId}/formulas`);
   }
@@ -837,6 +923,7 @@ export async function saveStoreFormula(params: {
         updatedBy: params.uid,
         updatedAt: serverTimestamp(),
       });
+      invalidateStoreFormulasCache(storeId);
       return {
         id: params.id,
         scope: 'store',
@@ -860,6 +947,7 @@ export async function saveStoreFormula(params: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    invalidateStoreFormulasCache(storeId);
     return {
       id: newId,
       scope: 'store',
@@ -878,6 +966,7 @@ export async function saveStoreFormula(params: {
 export async function deleteStoreFormula(storeId: string, formulaId: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'stores', storeId, 'formulas', formulaId));
+    invalidateStoreFormulasCache(storeId);
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `stores/${storeId}/formulas/${formulaId}`);
   }
@@ -915,6 +1004,7 @@ export async function cloneGlobalFormulasToStore(params: {
       });
     }
     await batch.commit();
+    invalidateStoreFormulasCache(storeId);
     return toCreate.length;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `stores/${storeId}/formulas`);
@@ -930,7 +1020,7 @@ export async function listStoreProjects(storeId: string): Promise<SavedProjectRe
     const q = query(
       collection(db, 'stores', storeId, 'projects'),
       where('storeId', '==', storeId),
-      limit(200)
+      limit(1000)
     );
     const snap = await getDocs(q);
     return snap.docs
@@ -946,6 +1036,14 @@ export async function listStoreProjects(storeId: string): Promise<SavedProjectRe
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, `stores/${storeId}/projects`);
   }
+}
+
+export async function findStoreProjectsByOrderNumber(
+  storeId: string,
+  orderNumber: string
+): Promise<SavedProjectRecord[]> {
+  const all = await listStoreProjects(storeId);
+  return all.filter((p) => p.orderNumber === orderNumber);
 }
 
 export function extractTimestampMillis(ts: unknown): number {
@@ -969,8 +1067,22 @@ export async function saveProjectToStore(params: {
   lineItems: SavedProjectRecord['lineItems'];
   totalAmount: number;
   uid: string;
+  isAdmin?: boolean;
+  replaceExistingProjects?: SavedProjectRecord[];
 }): Promise<SavedProjectRecord> {
-  const { storeId, storeName, orderNumber, type, style, formData, lineItems, totalAmount, uid } = params;
+  const {
+    storeId,
+    storeName,
+    orderNumber,
+    type,
+    style,
+    formData,
+    lineItems,
+    totalAmount,
+    uid,
+    isAdmin = false,
+    replaceExistingProjects = [],
+  } = params;
   if (!BLUEPRINT_LIMITS.ORDER_NUMBER_REGEX.test(orderNumber)) {
     throw new Error('Numer zlecenia musi składać się dokładnie z 6 cyfr.');
   }
@@ -978,7 +1090,7 @@ export async function saveProjectToStore(params: {
     throw new Error('Brak pozycji wyceny do zapisania.');
   }
 
-  const projectId = makeSafeDocId(`proj_${orderNumber}`);
+  const projectId = makeChronologicalProjectId(orderNumber);
   const safeItems = lineItems.slice(0, BLUEPRINT_LIMITS.LINE_ITEMS_MAX).map((item) => ({
     referencja: clampString(item.referencja, BLUEPRINT_LIMITS.REF_MAX),
     opis: clampString(item.opis, BLUEPRINT_LIMITS.OPIS_MAX),
@@ -1011,7 +1123,28 @@ export async function saveProjectToStore(params: {
   };
 
   try {
+    // 1. Write the new version FIRST so data is never lost if network drops mid-save
     await setDoc(doc(db, 'stores', storeId, 'projects', projectId), payload);
+
+    // 2. Clean up replaced previous versions of the same orderNumber respecting firestore.rules
+    for (const prev of replaceExistingProjects) {
+      if (prev.id === projectId) continue;
+      try {
+        const canDeletePrev =
+          isAdmin || (prev.createdBy === uid && prev.status !== 'archived');
+        if (canDeletePrev) {
+          await deleteDoc(doc(db, 'stores', storeId, 'projects', prev.id));
+        } else if (prev.status !== 'archived') {
+          await updateDoc(doc(db, 'stores', storeId, 'projects', prev.id), {
+            status: 'archived',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch {
+        // Non-fatal: the new version is already safely stored
+      }
+    }
+
     return {
       id: projectId,
       ...payload,
@@ -1153,7 +1286,7 @@ export async function seedInitialDatabaseAdmin(adminUid: string): Promise<{
 
     // 3. Seed authentic per-store service prices (opcjeceny) & store 038 custom formulas
     for (const s of SEED_STORES) {
-      const existingProds = await listStoreProducts(s.id);
+      const existingProds = await listStoreProducts(s.id, true);
       const existingProdIds = new Set(existingProds.map((p) => p.id));
 
       const servicePrices = getStoreServicePricesSeed(s.id);
@@ -1177,7 +1310,7 @@ export async function seedInitialDatabaseAdmin(adminUid: string): Promise<{
 
       const customOverrides = SEED_STORE_FORMULA_OVERRIDES[s.id];
       if (customOverrides && customOverrides.length > 0) {
-        const existingFormulas = await listStoreFormulas(s.id);
+        const existingFormulas = await listStoreFormulas(s.id, true);
         const existingFormulaIds = new Set(existingFormulas.map((f) => f.id));
         const toAddFormulas = customOverrides.filter((f) => !existingFormulaIds.has(f.id));
         if (toAddFormulas.length > 0) {
@@ -1200,6 +1333,7 @@ export async function seedInitialDatabaseAdmin(adminUid: string): Promise<{
       }
     }
 
+    invalidateAllStoreCaches();
     return { storesCreated, formulasCreated, productsCreated };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'seedInitialDatabaseAdmin');
@@ -1208,7 +1342,7 @@ export async function seedInitialDatabaseAdmin(adminUid: string): Promise<{
 
 export async function seedStoreCatalogAdmin(storeId: string, uid: string): Promise<number> {
   try {
-    const existing = await listStoreProducts(storeId);
+    const existing = await listStoreProducts(storeId, true);
     const existingIds = new Set(existing.map((p) => p.id));
     const servicePrices = getStoreServicePricesSeed(storeId);
     const catalog = SEED_STORE_PRODUCTS.filter((p) => p.category !== 'opcjeceny');
@@ -1223,6 +1357,7 @@ export async function seedStoreCatalogAdmin(storeId: string, uid: string): Promi
       );
     }
     await batch.commit();
+    invalidateStoreProductsCache(storeId);
     return toSeed.length;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `stores/${storeId}/products`);
@@ -1370,7 +1505,7 @@ export async function importParsedSqlDataAdmin(params: {
       // 3. Store formulas
       if (importStoreFormulas && store.formulas.length > 0) {
         report(`Sklep ${store.numer} ${store.nazwa}: wzory obliczeń (${store.formulas.length})...`);
-        const existingFormulas = await listStoreFormulas(store.storeId);
+        const existingFormulas = await listStoreFormulas(store.storeId, true);
         const existingFormulaIds = new Set(existingFormulas.map((f) => f.id));
 
         for (let i = 0; i < store.formulas.length; i += CHUNK_SIZE) {
@@ -1416,12 +1551,13 @@ export async function importParsedSqlDataAdmin(params: {
           }
           report(`Sklep ${store.numer} ${store.nazwa}: wzory obliczeń...`);
         }
+        invalidateStoreFormulasCache(store.storeId);
       }
 
       // 4. Store products + opcjeceny
       if (importProducts && store.products.length > 0) {
         report(`Sklep ${store.numer} ${store.nazwa}: katalog produktów (${store.products.length})...`);
-        const existingProds = await listStoreProducts(store.storeId);
+        const existingProds = await listStoreProducts(store.storeId, true);
         const existingProdMap = new Map(existingProds.map((p) => [p.id, p]));
 
         for (let i = 0; i < store.products.length; i += CHUNK_SIZE) {
@@ -1456,6 +1592,7 @@ export async function importParsedSqlDataAdmin(params: {
             )} / ${store.products.length} pozycji...`
           );
         }
+        invalidateStoreProductsCache(store.storeId);
       }
     }
 
@@ -1504,10 +1641,10 @@ export async function copyStoreDataAdmin(params: {
 
   try {
     const [srcProducts, dstProducts, srcFormulas, dstFormulas] = await Promise.all([
-      copyProducts || copyServicePrices ? listStoreProducts(sourceStoreId) : Promise.resolve([]),
-      copyProducts || copyServicePrices ? listStoreProducts(targetStoreId) : Promise.resolve([]),
-      copyFormulas ? listStoreFormulas(sourceStoreId) : Promise.resolve([]),
-      copyFormulas ? listStoreFormulas(targetStoreId) : Promise.resolve([]),
+      copyProducts || copyServicePrices ? listStoreProducts(sourceStoreId, true) : Promise.resolve([]),
+      copyProducts || copyServicePrices ? listStoreProducts(targetStoreId, true) : Promise.resolve([]),
+      copyFormulas ? listStoreFormulas(sourceStoreId, true) : Promise.resolve([]),
+      copyFormulas ? listStoreFormulas(targetStoreId, true) : Promise.resolve([]),
     ]);
 
     const filteredProducts = srcProducts.filter((p) => {
@@ -1600,6 +1737,7 @@ export async function copyStoreDataAdmin(params: {
       }
     }
 
+    invalidateAllStoreCaches(targetStoreId);
     onProgress?.({ stage: 'Kopiowanie zakończone.', completedOps: totalOps, totalOps });
     return { productsCopied, formulasCopied, skipped };
   } catch (err) {

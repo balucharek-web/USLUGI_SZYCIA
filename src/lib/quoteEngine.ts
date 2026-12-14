@@ -1,5 +1,9 @@
 import { SafeMathParser } from './safeMathParser';
 import {
+  getEffectiveEyeletHeightCm,
+  roundToEvenRings,
+} from './tailorChecks';
+import {
   normalizeStyleToFormula,
   normalizeTypeToFormula,
   type CalculationFormula,
@@ -68,7 +72,8 @@ export function calculateSewingQuote(params: {
 
   const qtyOrder = Math.max(1, Math.round(Number(form.iloscZamowienia) || 1));
   const szerokosc = Number(form.szerokosc) || 0;
-  const wysokosc = Number(form.wysokosc) || 0;
+  const rawWysokosc = Number(form.wysokosc) || 0;
+  const wysokosc = getEffectiveEyeletHeightCm(style, rawWysokosc, form.pomiarKolka);
   const obszycie = type === 'Firany' ? 0 : Number(form.obszycie) || 0;
   const obszycieGora = Number(form.obszycieGora) || 0;
   const szerokoscSzelki = Number(form.szerokoscSzelki) || 0;
@@ -117,9 +122,13 @@ export function calculateSewingQuote(params: {
     try {
       const parser = new SafeMathParser(vars);
       const val = parser.evaluate(formula.wzor);
-      formulaResults[name] = Math.max(0, val);
+      const nonNeg = Math.max(0, val);
       if (name === 'ilosc_kolek') {
-        vars.IloscKolek = formulaResults[name];
+        const evenRings = roundToEvenRings(nonNeg);
+        formulaResults[name] = evenRings;
+        vars.IloscKolek = evenRings;
+      } else {
+        formulaResults[name] = nonNeg;
       }
     } catch (err) {
       warnings.push(
@@ -216,9 +225,11 @@ export function calculateSewingQuote(params: {
       });
     }
 
-    const ringsPerPiece = Math.ceil(formulaResults.ilosc_kolek ?? 0);
+    const ringsPerPiece = roundToEvenRings(formulaResults.ilosc_kolek ?? 0);
     const totalRings = ringsPerPiece * qtyOrder;
-    const packsPerPiece = Math.ceil(formulaResults.ilosc_paczek_kolek ?? ringsPerPiece / packSize);
+    const packsPerPiece = ringsPerPiece > 0 ? Math.ceil(ringsPerPiece / packSize) : 0;
+    formulaResults.ilosc_kolek = ringsPerPiece;
+    formulaResults.ilosc_paczek_kolek = packsPerPiece;
     const totalPacks = packsPerPiece * qtyOrder;
 
     if (form.selectedKolka) {

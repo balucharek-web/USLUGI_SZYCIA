@@ -1,0 +1,610 @@
+import { describe, expect, it, beforeEach } from 'vitest';
+import { SafeMathParser, normalizeAndMigrateFormula } from '../safeMathParser';
+import {
+  calculateSewingQuote,
+  formatLineItemQuantity,
+  formatPln,
+  getEffectiveFormulas,
+  odmianaSztuka,
+  recalculateLineItem,
+} from '../quoteEngine';
+import {
+  checkFabricBoltLimits,
+  EYELET_ROD_OFFSET_CM,
+  extractBoltSizeCm,
+  roundToEvenRings,
+} from '../tailorChecks';
+import {
+  filterAndRankProducts,
+  getKolkaColorLabel,
+  getTasmaKolkaShortLabel,
+} from '../productSearch';
+import { parseStoreReportCsv } from '../csvParser';
+import {
+  getCachedStoreFormulas,
+  getCachedStoreProducts,
+  invalidateAllStoreCaches,
+  invalidateStoreFormulasCache,
+  invalidateStoreProductsCache,
+  setCachedStoreFormulas,
+  setCachedStoreProducts,
+} from '../storeDataCache';
+import {
+  SEED_GLOBAL_FORMULAS,
+  SEED_STORE_FORMULA_OVERRIDES,
+  getStoreServicePricesSeed,
+} from '../../data/seedData';
+import type {
+  CalculationFormula,
+  CalculatorFormState,
+  StoreProduct,
+} from '../../types/domain';
+
+const GLOBAL_FORMULAS: CalculationFormula[] = SEED_GLOBAL_FORMULAS.map((f) => ({
+  ...f,
+  scope: 'global',
+  active: true,
+  updatedBy: 'test_admin',
+}));
+
+const STORE_PRODUCTS: StoreProduct[] = [
+  ...getStoreServicePricesSeed('store_038').map((p) => ({
+    ...p,
+    storeId: 'store_038',
+    updatedBy: 'test_admin',
+  })),
+  {
+    id: 'prod_fabric_1',
+    storeId: 'store_038',
+    category: 'zaslony',
+    referencja: '45190810',
+    ean: '5901234567890',
+    opis: 'E TK/MB 138CM SK AULON BRĄZOWY',
+    cena: 41.99,
+    rozmiar: '138',
+    updatedBy: 'test_admin',
+  },
+  {
+    id: 'prod_firana_1',
+    storeId: 'store_038',
+    category: 'firany',
+    referencja: '45210001',
+    ean: '5909876543210',
+    opis: 'FIR/MB 300CM WOAL BIAŁY',
+    cena: 19.5,
+    rozmiar: '300',
+    updatedBy: 'test_admin',
+  },
+  {
+    id: 'prod_kolka_1',
+    storeId: 'store_038',
+    category: 'kolkadozaslon',
+    referencja: '42758905',
+    ean: '5900001112223',
+    opis: '8 KÓŁEK DO ZASŁON 35MM MOSIĄDZ MAT',
+    cena: 24.99,
+    ilosc: 8,
+    kolor: 'MOSIĄDZ MAT',
+    updatedBy: 'test_admin',
+  },
+  {
+    id: 'prod_tasma_kolka',
+    storeId: 'store_038',
+    category: 'tasmykolka',
+    referencja: '44200100',
+    opis: 'TAŚMA USZTYWNIAJĄCA DO KÓŁEK 10CM',
+    cena: 4.5,
+    rozmiar: '10',
+    updatedBy: 'test_admin',
+  },
+  {
+    id: 'prod_tasma_marsz',
+    storeId: 'store_038',
+    category: 'tasmymarszczace',
+    referencja: '44200200',
+    opis: 'TAŚMA MARSZCZĄCA 5CM 1:2',
+    cena: 3.2,
+    rozmiar: '5',
+    marszczenie: 2,
+    updatedBy: 'test_admin',
+  },
+  {
+    id: 'prod_nici_1',
+    storeId: 'store_038',
+    category: 'nici',
+    referencja: '49000111',
+    opis: 'NICI ARENA BRĄZOWE',
+    cena: 6.99,
+    kolor: 'Brązowy',
+    updatedBy: 'test_admin',
+  },
+];
+
+function makeBaseForm(overrides: Partial<CalculatorFormState> = {}): CalculatorFormState {
+  return {
+    selectedFabric: STORE_PRODUCTS.find((p) => p.id === 'prod_fabric_1') || null,
+    szerokosc: 200,
+    wysokosc: 250,
+    iloscZamowienia: 1,
+    obszycie: 5,
+    obszycieGora: 5,
+    szerokoscSzelki: 8,
+    wysokoscSzelki: 10,
+    wysokoscTunelu: 8,
+    kryza: '',
+    uwagiKrawcowej: '',
+    zawieszenie: 'gora',
+    pomiarKolka: 'gora',
+    selectedKolka: STORE_PRODUCTS.find((p) => p.id === 'prod_kolka_1') || null,
+    selectedTasmaKolka: STORE_PRODUCTS.find((p) => p.id === 'prod_tasma_kolka') || null,
+    selectedTasmaMarszczaca: STORE_PRODUCTS.find((p) => p.id === 'prod_tasma_marsz') || null,
+    selectedNici: [],
+    ...overrides,
+  };
+}
+
+describe('SafeMathParser & formula migration', () => {
+  it('evaluates arithmetic with proper precedence, parentheses, unary minus, and sqrt', () => {
+    const parser = new SafeMathParser({ a: 10, b: 3 });
+    expect(parser.evaluate('2 + 3 * 4')).toBe(14);
+    expect(parser.evaluate('(2 + 3) * 4')).toBe(20);
+    expect(parser.evaluate('-a + b * 2')).toBe(-4);
+    expect(parser.evaluate('sqrt(16) + 2^3')).toBe(12);
+    expect(parser.evaluate('((a + 2) / 4);')).toBe(3);
+  });
+
+  it('migrates legacy PHP formula tokens cleanly', () => {
+    expect(normalizeAndMigrateFormula('(szerokosc * (8/1.4)) / 100;')).toBe(
+      '(szerokosc * kolka_na_metr) / cm_na_metr'
+    );
+    expect(normalizeAndMigrateFormula('IloscKolek / ilosc')).toBe(
+      'IloscKolek / ilosc_w_paczce'
+    );
+  });
+
+  it('rejects unsafe or invalid expressions', () => {
+    const parser = new SafeMathParser({ szerokosc: 200 });
+    expect(() => parser.evaluate('10 / 0')).toThrow('Dzielenie przez zero');
+    expect(() => parser.evaluate('2 ^ 25')).toThrow('Zbyt duży wykładnik potęgi');
+    expect(() => parser.evaluate('unknown_var + 1')).toThrow('Nieznana zmienna');
+    expect(() => parser.evaluate('1 + '.repeat(200) + '1')).toThrow('limit 500 znaków');
+    expect(() => parser.evaluate('sqrt(-9)')).toThrow('ujemnej');
+  });
+});
+
+describe('calculateSewingQuote', () => {
+  it('calculates Zasłony on Kółka including rings, packs, punching, and optional threads', () => {
+    const form = makeBaseForm({
+      selectedNici: [
+        {
+          id: 'prod_nici_1',
+          referencja: '49000111',
+          opis: 'NICI ARENA BRĄZOWE',
+          kolor: 'Brązowy',
+          cena: 6.99,
+          qty: 2,
+        },
+      ],
+    });
+
+    const out = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Kółka',
+      form,
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+
+    expect(out.warnings).toEqual([]);
+    const byType = new Map(out.items.map((i) => [i.rowType, i]));
+    expect(byType.has('tkanina')).toBe(true);
+    expect(byType.has('szycie')).toBe(true);
+    expect(byType.has('wszycie_tasmy')).toBe(true);
+    expect(byType.has('tasma')).toBe(true);
+    expect(byType.has('kolka')).toBe(true);
+    expect(byType.has('wbijanie_kolek')).toBe(true);
+    expect(byType.has('nici')).toBe(true);
+
+    const kolka = byType.get('kolka')!;
+    expect(kolka.ilosc).toBe(12); // 200cm / 100 * 6 = 12 rings
+    expect(kolka.opakowania).toBe(2); // ceil(12 / 8) = 2 packs
+    expect(kolka.suma).toBe(49.98); // 2 * 24.99
+    expect(formatLineItemQuantity(kolka)).toBe('12 szt (2 opak.)');
+
+    const wbijanie = byType.get('wbijanie_kolek')!;
+    expect(wbijanie.ilosc).toBe(12);
+    expect(wbijanie.suma).toBe(120);
+
+    const nici = byType.get('nici')!;
+    expect(nici.suma).toBe(13.98);
+
+    const sumCheck = Number(out.items.reduce((acc, i) => acc + i.suma, 0).toFixed(2));
+    expect(out.totalAmount).toBe(sumCheck);
+  });
+
+  it('scales material and labor linearly when ordering multiple pieces', () => {
+    const single = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Taśma',
+      form: makeBaseForm({ iloscZamowienia: 1 }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    const triple = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Taśma',
+      form: makeBaseForm({ iloscZamowienia: 3 }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+
+    expect(triple.items.length).toBe(single.items.length);
+    for (let i = 0; i < single.items.length; i++) {
+      expect(triple.items[i].ilosc).toBeCloseTo(single.items[i].ilosc * 3, 2);
+    }
+    const tripleSum = Number(triple.items.reduce((acc, i) => acc + i.suma, 0).toFixed(2));
+    expect(triple.totalAmount).toBe(tripleSum);
+    expect(Math.abs(triple.totalAmount - single.totalAmount * 3)).toBeLessThanOrEqual(0.02);
+  });
+
+  it('calculates Szelki, Żabki, Tunel and Firany without warnings', () => {
+    const styles = ['Szelki', 'Żabki', 'Tunel'] as const;
+    for (const style of styles) {
+      const out = calculateSewingQuote({
+        type: 'Firany',
+        style,
+        form: makeBaseForm({
+          selectedFabric: STORE_PRODUCTS.find((p) => p.id === 'prod_firana_1') || null,
+        }),
+        products: STORE_PRODUCTS,
+        globalFormulas: GLOBAL_FORMULAS,
+        storeFormulas: [],
+      });
+      expect(out.warnings).toEqual([]);
+      expect(out.items.length).toBeGreaterThanOrEqual(2);
+      expect(out.totalAmount).toBeGreaterThan(0);
+    }
+  });
+
+  it('gives store formula overrides precedence over global formulas', () => {
+    const storeOverrides: CalculationFormula[] = SEED_STORE_FORMULA_OVERRIDES.store_038.map((f) => ({
+      ...f,
+      scope: 'store',
+      storeId: 'store_038',
+      updatedBy: 'test_admin',
+    }));
+
+    const effective = getEffectiveFormulas('Zasłony', 'Taśma', GLOBAL_FORMULAS, storeOverrides);
+    const fabricFormula = effective.get('ilosc_tkaniny');
+    expect(fabricFormula?.scope).toBe('store');
+    expect(fabricFormula?.id).toBe('sf_zaslony_tasma_ilosc_tkaniny');
+  });
+
+  it('recalculates editable and non-editable line items properly', () => {
+    const kolkaItem = {
+      id: 'row_kolka',
+      rowType: 'kolka' as const,
+      referencja: '42758905',
+      opis: 'Kółka',
+      cenaJednostkowa: 24.99,
+      ilosc: 12,
+      jednostka: 'szt' as const,
+      opakowania: 2,
+      packSize: 8,
+      editableQty: false,
+      suma: 49.98,
+    };
+    const updatedKolka = recalculateLineItem(kolkaItem, 30, 99);
+    // Quantity stays locked for kolka and price multiplies by pack count (2)
+    expect(updatedKolka.ilosc).toBe(12);
+    expect(updatedKolka.suma).toBe(60);
+
+    const fabricItem = {
+      id: 'row_tkanina',
+      rowType: 'tkanina' as const,
+      referencja: '45190810',
+      opis: 'Tkanina',
+      cenaJednostkowa: 40,
+      ilosc: 2.5,
+      jednostka: 'mb' as const,
+      editableQty: true,
+      suma: 100,
+    };
+    const updatedFabric = recalculateLineItem(fabricItem, 50, 3);
+    expect(updatedFabric.ilosc).toBe(3);
+    expect(updatedFabric.suma).toBe(150);
+  });
+
+  it('formats Polish currency and plural forms correctly', () => {
+    expect(formatPln(123.4)).toBe('123,40 zł');
+    expect(odmianaSztuka(1)).toBe('sztuka');
+    expect(odmianaSztuka(2)).toBe('sztuki');
+    expect(odmianaSztuka(4)).toBe('sztuki');
+    expect(odmianaSztuka(5)).toBe('sztuk');
+    expect(odmianaSztuka(12)).toBe('sztuk');
+    expect(odmianaSztuka(22)).toBe('sztuki');
+  });
+
+  it('rounds eyelet counts to even integers and bills packs consistently (e.g. 140 cm -> 8 rings = 1 pack)', () => {
+    expect(roundToEvenRings(0)).toBe(0);
+    expect(roundToEvenRings(1.2)).toBe(2);
+    expect(roundToEvenRings(8.4)).toBe(8);
+    expect(roundToEvenRings(9.0)).toBe(10);
+    expect(roundToEvenRings(10.8)).toBe(10);
+    expect(roundToEvenRings(12.0)).toBe(12);
+
+    const out140 = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Kółka',
+      form: makeBaseForm({ szerokosc: 140, wysokosc: 250 }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    const kolka140 = out140.items.find((i) => i.rowType === 'kolka')!;
+    const wbijanie140 = out140.items.find((i) => i.rowType === 'wbijanie_kolek')!;
+    expect(kolka140.ilosc).toBe(8);
+    expect(kolka140.opakowania).toBe(1);
+    expect(kolka140.suma).toBe(24.99);
+    expect(wbijanie140.ilosc).toBe(8);
+    expect(out140.formulaResults.ilosc_kolek).toBe(8);
+
+    const out150 = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Kółka',
+      form: makeBaseForm({ szerokosc: 150, wysokosc: 250 }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    const kolka150 = out150.items.find((i) => i.rowType === 'kolka')!;
+    expect(kolka150.ilosc).toBe(10);
+    expect(kolka150.opakowania).toBe(2);
+  });
+
+  it('adds +3 cm above the rod when Kółka height is measured from the rod (pomiarKolka = drazek)', () => {
+    const fromTop = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Kółka',
+      form: makeBaseForm({ szerokosc: 140, wysokosc: 250, obszycie: 5, pomiarKolka: 'gora' }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    const fromRod = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Kółka',
+      form: makeBaseForm({ szerokosc: 140, wysokosc: 250, obszycie: 5, pomiarKolka: 'drazek' }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+
+    const fabricTop = fromTop.items.find((i) => i.rowType === 'tkanina')!;
+    const fabricRod = fromRod.items.find((i) => i.rowType === 'tkanina')!;
+    // ((250 + 3) + 15 + 10) / 100 = 2.78 vs 2.75 mb
+    expect(fabricRod.ilosc).toBeCloseTo(fabricTop.ilosc + EYELET_ROD_OFFSET_CM / 100, 2);
+  });
+
+  it('detects fabric bolt width and height limit warnings accurately', () => {
+    const fabric138 = STORE_PRODUCTS.find((p) => p.id === 'prod_fabric_1')!;
+    const firana300 = STORE_PRODUCTS.find((p) => p.id === 'prod_firana_1')!;
+
+    expect(extractBoltSizeCm(fabric138)).toBe(138);
+    expect(
+      extractBoltSizeCm({ ...fabric138, rozmiar: '', opis: 'FIR/MB 150CM TIUL BIAŁY' })
+    ).toBe(150);
+
+    // Zasłona within 138 cm bolt -> no warning
+    expect(
+      checkFabricBoltLimits({
+        type: 'Zasłony',
+        style: 'Kółka',
+        form: makeBaseForm({ selectedFabric: fabric138, szerokosc: 138, wysokosc: 250 }),
+      })
+    ).toBeNull();
+
+    // Zasłona wider than 138 cm bolt -> error warning suggesting 2 widths
+    const wideWarn = checkFabricBoltLimits({
+      type: 'Zasłony',
+      style: 'Kółka',
+      form: makeBaseForm({ selectedFabric: fabric138, szerokosc: 220, wysokosc: 250 }),
+    });
+    expect(wideWarn?.severity).toBe('error');
+    expect(wideWarn?.suggestedWidths).toBe(2);
+
+    // Firana taller than 300 cm bolt -> error warning
+    const tallWarn = checkFabricBoltLimits({
+      type: 'Firany',
+      style: 'Kółka',
+      form: makeBaseForm({
+        selectedFabric: firana300,
+        szerokosc: 200,
+        wysokosc: 305,
+        pomiarKolka: 'drazek',
+      }),
+    });
+    expect(tallWarn?.severity).toBe('error');
+
+    // Firana at 295 cm + 3 cm rod + 10 cm tape = 308 cm > 300 cm bolt -> warning about top allowance
+    const allowanceWarn = checkFabricBoltLimits({
+      type: 'Firany',
+      style: 'Kółka',
+      form: makeBaseForm({
+        selectedFabric: firana300,
+        szerokosc: 200,
+        wysokosc: 295,
+        pomiarKolka: 'drazek',
+      }),
+    });
+    expect(allowanceWarn?.severity).toBe('warning');
+  });
+});
+
+describe('productSearch', () => {
+  const catalog: StoreProduct[] = [
+    {
+      id: '1',
+      storeId: 's1',
+      category: 'zaslony',
+      referencja: '45190810',
+      ean: '5901111111111',
+      opis: 'TK/MB 138CM AULON BRĄZOWY',
+      cena: 41.99,
+      updatedBy: 'test_admin',
+    },
+    {
+      id: '2',
+      storeId: 's1',
+      category: 'zaslony',
+      referencja: '11223344',
+      ean: '5904519999999', // Contains 451 inside EAN, should NOT appear for short query "451"
+      opis: 'TK/MB 140CM WELUR ZIELONY',
+      cena: 55.0,
+      updatedBy: 'test_admin',
+    },
+    {
+      id: '3',
+      storeId: 's1',
+      category: 'zaslony',
+      referencja: '99451000',
+      ean: '5902222222222',
+      opis: 'TK/MB 150CM LEN BEŻOWY',
+      cena: 49.0,
+      updatedBy: 'test_admin',
+    },
+  ];
+
+  it('ranks reference prefix matches first and ignores hidden EAN substrings for short numeric queries', () => {
+    const results = filterAndRankProducts(catalog, '451');
+    expect(results.map((r) => r.referencja)).toEqual(['45190810', '99451000']);
+  });
+
+  it('matches EAN codes when typing 6 or more digits', () => {
+    const results = filterAndRankProducts(catalog, '5904519');
+    expect(results.map((r) => r.referencja)).toEqual(['11223344']);
+  });
+
+  it('supports multi-word text queries across fields', () => {
+    const results = filterAndRankProducts(catalog, 'welur zielony');
+    expect(results.map((r) => r.referencja)).toEqual(['11223344']);
+  });
+
+  it('extracts clean ring color labels', () => {
+    expect(
+      getKolkaColorLabel({
+        id: 'k1',
+        storeId: 's1',
+        category: 'kolkadozaslon',
+        referencja: '1',
+        opis: '8 KÓŁEK DO ZASŁON 35MM MOSIĄDZ MAT',
+        kolor: 'MOSIĄDZ MAT',
+        cena: 24.99,
+        updatedBy: 'test_admin',
+      })
+    ).toBe('MOSIĄDZ MAT');
+
+    expect(
+      getKolkaColorLabel({
+        id: 'k2',
+        storeId: 's1',
+        category: 'kolkadozaslon',
+        referencja: '2',
+        opis: 'KOLKA DO FIRAN/ZASLON-8SZT.KOL.ANTRACYT',
+        cena: 24.99,
+        updatedBy: 'test_admin',
+      })
+    ).toBe('ANTRACYT');
+  });
+
+  it('extracts concise stiffening tape labels for mobile dropdown', () => {
+    expect(
+      getTasmaKolkaShortLabel({
+        id: 'tk1',
+        storeId: 's1',
+        category: 'tasmykolka',
+        referencja: '43029126',
+        opis: 'TAŚ/MB USZTYW DO MOCOWANIA KÓŁEK KLEJ 10CM',
+        rozmiar: '10',
+        cena: 14.19,
+        updatedBy: 'test_admin',
+      })
+    ).toBe('Taśma z klejem 10 cm');
+
+    expect(
+      getTasmaKolkaShortLabel({
+        id: 'tk2',
+        storeId: 's1',
+        category: 'tasmykolka',
+        referencja: '45376695',
+        opis: 'TAŚ/MB USZTYW DO MOCOWANIA KÓŁEK 10CM',
+        rozmiar: '10',
+        cena: 6.19,
+        updatedBy: 'test_admin',
+      })
+    ).toBe('Taśma bez kleju 10 cm');
+  });
+});
+
+describe('csvParser', () => {
+  it('parses Polish semicolon CSV report and extracts size/gathering/ring count', () => {
+    const csv = [
+      'Raport sklepu 038',
+      'Referencja;kod EAN;Opis;CS zł',
+      '45190810;5901234567890;"E TK/MB 138CM AULON";"41,99"',
+      ';5900000000000;Wiersz bez referencji;10,00',
+    ].join('\n');
+
+    const { items, skipped } = parseStoreReportCsv(csv, 'zaslony');
+    expect(skipped).toBe(1);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      referencja: '45190810',
+      ean: '5901234567890',
+      cena: 41.99,
+      rozmiar: '138',
+    });
+
+    const tapeCsv = 'Referencja,Opis,Cena\n44200200,TAŚMA MARSZCZĄCA 5cm 1:2.5,3.49';
+    const tapeParsed = parseStoreReportCsv(tapeCsv, 'tasmymarszczace');
+    expect(tapeParsed.items[0]).toMatchObject({
+      rozmiar: '5',
+      marszczenie: 2.5,
+      cena: 3.49,
+    });
+  });
+
+  it('throws a Polish error when header row is missing', () => {
+    expect(() => parseStoreReportCsv('A;B;C\n1;2;3', 'zaslony')).toThrow('nagłówków');
+  });
+});
+
+describe('storeDataCache', () => {
+  beforeEach(() => {
+    invalidateAllStoreCaches();
+  });
+
+  it('caches and invalidates store products and formulas independently', () => {
+    expect(getCachedStoreProducts('store_038')).toBeNull();
+    setCachedStoreProducts('store_038', STORE_PRODUCTS);
+    setCachedStoreFormulas('store_038', GLOBAL_FORMULAS);
+
+    expect(getCachedStoreProducts('store_038')).toHaveLength(STORE_PRODUCTS.length);
+    expect(getCachedStoreFormulas('store_038')).toHaveLength(GLOBAL_FORMULAS.length);
+
+    invalidateStoreProductsCache('store_038');
+    expect(getCachedStoreProducts('store_038')).toBeNull();
+    expect(getCachedStoreFormulas('store_038')).toHaveLength(GLOBAL_FORMULAS.length);
+
+    invalidateStoreFormulasCache('store_038');
+    expect(getCachedStoreFormulas('store_038')).toBeNull();
+  });
+
+  it('expires entries past their TTL', () => {
+    setCachedStoreProducts('store_038', STORE_PRODUCTS, -10);
+    expect(getCachedStoreProducts('store_038')).toBeNull();
+  });
+});

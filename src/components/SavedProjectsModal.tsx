@@ -16,7 +16,7 @@ import {
   listStoreProjects,
 } from '../services/firestoreService';
 import { formatPln } from '../lib/quoteEngine';
-import { exportQuoteToPdf } from '../lib/pdfExport';
+import { restoreSavedLineItem } from '../lib/savedProjectRestore';
 
 const SIX_MONTHS_MS = 180 * 24 * 60 * 60 * 1000;
 
@@ -58,6 +58,14 @@ export function SavedProjectsModal({
     void loadList();
   }, [loadList]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return projects;
@@ -65,7 +73,8 @@ export function SavedProjectsModal({
       (p) =>
         p.orderNumber.includes(q) ||
         p.type.toLowerCase().includes(q) ||
-        p.style.toLowerCase().includes(q)
+        p.style.toLowerCase().includes(q) ||
+        String(p.formData?.uwagiKrawcowej ?? '').toLowerCase().includes(q)
     );
   }, [projects, search]);
 
@@ -91,34 +100,43 @@ export function SavedProjectsModal({
   };
 
   const handleExportPdf = async (p: SavedProjectRecord) => {
+    const { exportQuoteToPdf } = await import('../lib/pdfExport');
+    const summaryParts = [
+      `Szerokość: ${String(p.formData?.szerokosc ?? '—')} cm`,
+      `Wysokość: ${String(p.formData?.wysokosc ?? '—')} cm`,
+    ];
+    if (p.style === 'Kółka' && p.formData?.pomiarKolka === 'drazek') {
+      summaryParts.push('Pomiar: od góry drążka (+3 cm nad rurką)');
+    }
+    const notes = String(p.formData?.uwagiKrawcowej ?? '').trim();
     await exportQuoteToPdf({
       storeName: store.nazwa,
       storeNumer: store.numer,
       orderNumber: p.orderNumber,
       type: p.type,
       style: p.style,
-      dimensionsSummary: `Szerokość: ${String(p.formData?.szerokosc ?? '—')} cm · Wysokość: ${String(p.formData?.wysokosc ?? '—')} cm`,
-      items: p.lineItems.map((li, idx) => ({
-        id: `pdf_${idx}`,
-        rowType: 'tkanina',
-        referencja: li.referencja,
-        opis: li.opis,
-        cenaJednostkowa: li.cena,
-        ilosc: parseFloat(li.ilosc) || 1,
-        jednostka: li.ilosc.includes('szt') ? 'szt' : 'mb',
-        editableQty: false,
-        suma: li.suma,
-      })),
+      dimensionsSummary: summaryParts.join(' · '),
+      seamstressNotes: notes || undefined,
+      items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'pdf', false)),
       totalAmount: p.totalAmount,
     });
   };
 
   return (
-    <div className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-3xl max-h-[85vh] flex flex-col">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+    <div
+      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="saved-projects-title"
+    >
+      <div
+        className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
+            <h2 id="saved-projects-title" className="text-base font-bold text-slate-900">
               Zapisane projekty — Sklep {store.numer} {store.nazwa}
             </h2>
             <p className="text-xs text-slate-500">
@@ -128,7 +146,8 @@ export function SavedProjectsModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-700 p-1"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+            aria-label="Zamknij zapisane projekty"
           >
             <X className="w-5 h-5" />
           </button>
@@ -210,6 +229,12 @@ export function SavedProjectsModal({
                         {formatPln(p.totalAmount)}
                       </strong>
                     </div>
+                    {typeof p.formData?.uwagiKrawcowej === 'string' &&
+                      p.formData.uwagiKrawcowej.trim() !== '' && (
+                        <div className="text-[11px] text-amber-900 bg-amber-50/80 border border-amber-200/70 rounded px-2 py-0.5 truncate max-w-md">
+                          Uwagi: {p.formData.uwagiKrawcowej.trim()}
+                        </div>
+                      )}
                   </div>
 
                   <div className="flex items-center gap-1.5">

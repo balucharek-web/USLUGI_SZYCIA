@@ -3,14 +3,57 @@ import autoTable from 'jspdf-autotable';
 import type { CurtainStyle, CurtainType, QuoteLineItem } from '../types/domain';
 import { formatLineItemQuantity } from './quoteEngine';
 
-// Safe ASCII transliteration fallback for jsPDF built-in Helvetica font
-function toPdfSafeText(input: string): string {
+// Safe ASCII transliteration fallback used only if custom UTF-8 TTF fonts fail to load
+function toAsciiFallback(input: string): string {
   const map: Record<string, string> = {
     ą: 'a', ć: 'c', ę: 'e', ł: 'l', ń: 'n', ó: 'o', ś: 's', ź: 'z', ż: 'z',
     Ą: 'A', Ć: 'C', Ę: 'E', Ł: 'L', Ń: 'N', Ó: 'O', Ś: 'S', Ź: 'Z', Ż: 'Z',
     '—': '-', '–': '-', '„': '"', '”': '"', '·': '|', '×': 'x',
   };
   return input.replace(/[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ—–„”·×]/g, (ch) => map[ch] ?? ch);
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+  }
+  return btoa(parts.join(''));
+}
+
+let cachedPolishFonts: { regular: string; bold: string } | null = null;
+
+async function ensurePolishFonts(doc: jsPDF): Promise<boolean> {
+  try {
+    if (!cachedPolishFonts) {
+      const [regRes, boldRes] = await Promise.all([
+        fetch('./fonts/LiberationSans-Regular.ttf'),
+        fetch('./fonts/LiberationSans-Bold.ttf'),
+      ]);
+      if (!regRes.ok || !boldRes.ok) {
+        return false;
+      }
+      const [regBuf, boldBuf] = await Promise.all([
+        regRes.arrayBuffer(),
+        boldRes.arrayBuffer(),
+      ]);
+      cachedPolishFonts = {
+        regular: arrayBufferToBase64(regBuf),
+        bold: arrayBufferToBase64(boldBuf),
+      };
+    }
+
+    doc.addFileToVFS('LiberationSans-Regular.ttf', cachedPolishFonts.regular);
+    doc.addFont('LiberationSans-Regular.ttf', 'LiberationSans', 'normal');
+    doc.addFileToVFS('LiberationSans-Bold.ttf', cachedPolishFonts.bold);
+    doc.addFont('LiberationSans-Bold.ttf', 'LiberationSans', 'bold');
+    doc.setFont('LiberationSans', 'normal');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function svgElementToPngDataUrl(
@@ -69,6 +112,7 @@ export async function exportQuoteToPdf(params: {
   type: CurtainType;
   style: CurtainStyle;
   dimensionsSummary: string;
+  seamstressNotes?: string;
   items: QuoteLineItem[];
   totalAmount: number;
   svgElement?: SVGSVGElement | null;
@@ -80,12 +124,17 @@ export async function exportQuoteToPdf(params: {
     type,
     style,
     dimensionsSummary,
+    seamstressNotes,
     items,
     totalAmount,
     svgElement,
   } = params;
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const hasUtf8Font = await ensurePolishFonts(doc);
+  const fontFamily = hasUtf8Font ? 'LiberationSans' : 'helvetica';
+  const txt = (s: string) => (hasUtf8Font ? s : toAsciiFallback(s));
+
   const pageW = 210;
   const marginX = 14;
   const contentW = pageW - marginX * 2;
@@ -97,34 +146,34 @@ export async function exportQuoteToPdf(params: {
 
   // Clean Executive Header (light background, crisp on B&W and color printers)
   doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontFamily, 'bold');
   doc.setFontSize(17);
   doc.text('Szycie+', marginX, 20);
 
   doc.setTextColor(4, 120, 87);
   doc.setFontSize(8.5);
-  doc.text('USLUGA SZYCIA NA WYMIAR', marginX + 27, 20);
+  doc.text(txt('USŁUGA SZYCIA NA WYMIAR'), marginX + 27, 20);
 
   doc.setTextColor(71, 85, 105);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontFamily, 'normal');
   doc.setFontSize(9.5);
-  doc.text('Wycena i specyfikacja techniczna dla klienta', marginX, 25.5);
+  doc.text(txt('Wycena i specyfikacja techniczna dla klienta'), marginX, 25.5);
 
   // Right-aligned store & document info
   doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontFamily, 'bold');
   doc.setFontSize(10);
-  doc.text(toPdfSafeText(`Sklep ${storeNumer} ${storeName}`), pageW - marginX, 18.5, {
+  doc.text(txt(`Sklep ${storeNumer} ${storeName}`), pageW - marginX, 18.5, {
     align: 'right',
   });
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontFamily, 'normal');
   doc.setFontSize(8.8);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Data wystawienia: ${today}`, pageW - marginX, 23.2, { align: 'right' });
-  doc.setFont('helvetica', 'bold');
+  doc.text(txt(`Data wystawienia: ${today}`), pageW - marginX, 23.2, { align: 'right' });
+  doc.setFont(fontFamily, 'bold');
   doc.setTextColor(orderNumber ? 4 : 100, orderNumber ? 120 : 116, orderNumber ? 87 : 139);
   doc.text(
-    orderNumber ? `Nr zlecenia: #${orderNumber}` : 'Wycena wstepna',
+    txt(orderNumber ? `Nr zlecenia: #${orderNumber}` : 'Wycena wstępna'),
     pageW - marginX,
     27.5,
     { align: 'right' }
@@ -135,40 +184,72 @@ export async function exportQuoteToPdf(params: {
   doc.setLineWidth(0.4);
   doc.line(marginX, 30.5, pageW - marginX, 30.5);
 
-  // Project Specification Box
+  // Project Specification Box (auto-sized for multi-line summary)
+  doc.setFont(fontFamily, 'normal');
+  doc.setFontSize(8.8);
+  const summaryLines = doc.splitTextToSize(txt(dimensionsSummary), contentW - 7) as string[];
+  const specBoxH = Math.max(17, 11.5 + summaryLines.length * 4.2);
+
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(marginX, 34, contentW, 17, 2.5, 2.5, 'FD');
+  doc.roundedRect(marginX, 34, contentW, specBoxH, 2.5, 2.5, 'FD');
 
   doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontFamily, 'bold');
   doc.setFontSize(10);
-  doc.text(toPdfSafeText(`Konfiguracja: ${type} - ${style}`), marginX + 3.5, 40);
+  doc.text(txt(`Konfiguracja: ${type} · ${style}`), marginX + 3.5, 40);
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontFamily, 'normal');
   doc.setFontSize(8.8);
   doc.setTextColor(51, 65, 85);
-  doc.text(toPdfSafeText(dimensionsSummary), marginX + 3.5, 45.5, {
-    maxWidth: contentW - 7,
-  });
+  doc.text(summaryLines, marginX + 3.5, 45.2);
+
+  let nextSectionY = 34 + specBoxH + 6.5;
+
+  // Optional Seamstress Notes Box
+  const trimmedNotes = seamstressNotes?.trim();
+  if (trimmedNotes) {
+    doc.setFont(fontFamily, 'normal');
+    doc.setFontSize(8.6);
+    const noteLines = doc.splitTextToSize(txt(trimmedNotes), contentW - 7) as string[];
+    const clampedLines = noteLines.slice(0, 6);
+    const notesBoxTopY = 34 + specBoxH + 3;
+    const notesBoxH = 9 + clampedLines.length * 4.1;
+
+    doc.setFillColor(255, 251, 235);
+    doc.setDrawColor(253, 230, 138);
+    doc.roundedRect(marginX, notesBoxTopY, contentW, notesBoxH, 2.5, 2.5, 'FD');
+
+    doc.setTextColor(146, 64, 14);
+    doc.setFont(fontFamily, 'bold');
+    doc.setFontSize(8.2);
+    doc.text(txt('UWAGI DLA KRAWCOWEJ / DO ZLECENIA:'), marginX + 3.5, notesBoxTopY + 5);
+
+    doc.setTextColor(15, 23, 42);
+    doc.setFont(fontFamily, 'normal');
+    doc.setFontSize(8.6);
+    doc.text(clampedLines, marginX + 3.5, notesBoxTopY + 9.5);
+
+    nextSectionY = notesBoxTopY + notesBoxH + 6;
+  }
 
   // Section 1: Cost Breakdown Table
   doc.setTextColor(51, 65, 85);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(fontFamily, 'bold');
   doc.setFontSize(9.5);
-  doc.text('1. KOSZTORYS MATERIALOW I USLUG', marginX, 58);
+  doc.text(txt('1. KOSZTORYS MATERIAŁÓW I USŁUG'), marginX, nextSectionY);
 
   autoTable(doc, {
-    startY: 60.5,
+    startY: nextSectionY + 2.5,
     margin: { left: marginX, right: marginX },
-    head: [['Lp.', 'Referencja', 'Opis pozycji', 'Cena jedn.', 'Ilosc', 'Wartosc']],
+    head: [[txt('Lp.'), txt('Referencja'), txt('Opis pozycji'), txt('Cena jedn.'), txt('Ilość'), txt('Wartość')]],
     body: items.map((item, idx) => [
       String(idx + 1),
-      toPdfSafeText(item.referencja),
-      toPdfSafeText(item.opis),
-      `${item.cenaJednostkowa.toFixed(2).replace('.', ',')} zl`,
-      toPdfSafeText(formatLineItemQuantity(item)),
-      `${item.suma.toFixed(2).replace('.', ',')} zl`,
+      txt(item.referencja),
+      txt(item.opis),
+      txt(`${item.cenaJednostkowa.toFixed(2).replace('.', ',')} zł`),
+      txt(formatLineItemQuantity(item)),
+      txt(`${item.suma.toFixed(2).replace('.', ',')} zł`),
     ]),
     foot: [
       [
@@ -176,14 +257,15 @@ export async function exportQuoteToPdf(params: {
         '',
         '',
         '',
-        'SUMA BRUTTO:',
-        `${totalAmount.toFixed(2).replace('.', ',')} zl`,
+        txt('SUMA BRUTTO:'),
+        txt(`${totalAmount.toFixed(2).replace('.', ',')} zł`),
       ],
     ],
     theme: 'grid',
     headStyles: {
       fillColor: [6, 95, 70],
       textColor: 255,
+      font: fontFamily,
       fontSize: 8.5,
       fontStyle: 'bold',
       cellPadding: 2.4,
@@ -191,6 +273,7 @@ export async function exportQuoteToPdf(params: {
     footStyles: {
       fillColor: [236, 253, 245],
       textColor: [6, 95, 70],
+      font: fontFamily,
       fontStyle: 'bold',
       fontSize: 9.8,
       cellPadding: 2.8,
@@ -199,6 +282,7 @@ export async function exportQuoteToPdf(params: {
       fillColor: [248, 250, 252],
     },
     styles: {
+      font: fontFamily,
       fontSize: 8.5,
       cellPadding: 2.2,
       lineColor: [226, 232, 240],
@@ -226,9 +310,9 @@ export async function exportQuoteToPdf(params: {
       const availableH = footerTopY - boxTopY - 4;
       if (availableH >= 48) {
         doc.setTextColor(51, 65, 85);
-        doc.setFont('helvetica', 'bold');
+        doc.setFont(fontFamily, 'bold');
         doc.setFontSize(9.5);
-        doc.text('2. WIZUALIZACJA TECHNICZNA PRODUKTU', marginX, sectionTitleY);
+        doc.text(txt('2. WIZUALIZACJA TECHNICZNA PRODUKTU'), marginX, sectionTitleY);
 
         const maxImgH = Math.min(108, availableH - 6);
         const maxImgW = Math.min(138, contentW - 10);
@@ -255,11 +339,13 @@ export async function exportQuoteToPdf(params: {
   doc.setDrawColor(226, 232, 240);
   doc.line(marginX, footerTopY, pageW - marginX, footerTopY);
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(fontFamily, 'normal');
   doc.setFontSize(7.6);
   doc.setTextColor(100, 116, 139);
   doc.text(
-    'Wycena ma charakter kalkulacyjny. Prosimy o sprawdzenie wymiarow, stylu zawieszenia oraz punktu pomiaru wysokosci przed przekazaniem zlecenia do realizacji.',
+    txt(
+      'Wycena ma charakter kalkulacyjny. Prosimy o sprawdzenie wymiarów, stylu zawieszenia oraz punktu pomiaru wysokości przed przekazaniem zlecenia do realizacji.'
+    ),
     marginX,
     footerTopY + 4.5,
     { maxWidth: contentW }
@@ -273,14 +359,14 @@ export async function exportQuoteToPdf(params: {
 
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
-  doc.text('Podpis pracownika / doradcy sklepu', marginX + 38, sigY + 4.5, { align: 'center' });
-  doc.text('Podpis klienta (akceptacja wymiarow i kosztorysu)', pageW - marginX - 38, sigY + 4.5, {
+  doc.text(txt('Podpis pracownika / doradcy sklepu'), marginX + 38, sigY + 4.5, { align: 'center' });
+  doc.text(txt('Podpis klienta (akceptacja wymiarów i kosztorysu)'), pageW - marginX - 38, sigY + 4.5, {
     align: 'center',
   });
 
   const fileName = orderNumber
     ? `zlecenie_${orderNumber}.pdf`
-    : `wycena_${toPdfSafeText(type)}_${toPdfSafeText(style)}_${today.replace(/\./g, '-')}.pdf`;
+    : `wycena_${toAsciiFallback(type)}_${toAsciiFallback(style)}_${today.replace(/\./g, '-')}.pdf`;
   doc.save(fileName);
 }
 

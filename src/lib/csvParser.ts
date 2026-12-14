@@ -185,3 +185,18 @@ export function parseStoreReportCsv(
 
   return { items, skipped };
 }
+
+/**
+ * Deduplicates parsed CSV rows by normalized `referencja` (last occurrence wins),
+ * preventing duplicate product documents or double-updates in a single Firestore batch.
+ */
+export function deduplicateCsvProducts(items: ParsedCsvProduct[]): ParsedCsvProduct[] {
+  const byRef = new Map<string, ParsedCsvProduct>();
+  for (const item of items) {
+    const key = item.referencja.trim().toLowerCase();
+    if (!key) continue;
+    byRef.set(key, item);
+  }
+  return Array.from(byRef.values());
+}
+

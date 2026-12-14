@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Building2,
@@ -9,6 +9,7 @@ import {
   LogOut,
   Menu,
   Package,
+  RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
   X,
@@ -18,13 +19,24 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { CalculatorWorkspace } from './components/CalculatorWorkspace';
-import { ProductCatalogPanel } from './components/ProductCatalogPanel';
-import { FormulaConfiguratorPanel } from './components/FormulaConfiguratorPanel';
-import { StoresAndUsersPanel } from './components/StoresAndUsersPanel';
-import { SavedProjectsModal } from './components/SavedProjectsModal';
 import { StorePickerModal } from './components/StorePickerModal';
 import { LoginModal } from './components/LoginModal';
-import { HelpView } from './components/HelpView';
+
+const ProductCatalogPanel = lazy(() =>
+  import('./components/ProductCatalogPanel').then((m) => ({ default: m.ProductCatalogPanel }))
+);
+const FormulaConfiguratorPanel = lazy(() =>
+  import('./components/FormulaConfiguratorPanel').then((m) => ({ default: m.FormulaConfiguratorPanel }))
+);
+const StoresAndUsersPanel = lazy(() =>
+  import('./components/StoresAndUsersPanel').then((m) => ({ default: m.StoresAndUsersPanel }))
+);
+const SavedProjectsModal = lazy(() =>
+  import('./components/SavedProjectsModal').then((m) => ({ default: m.SavedProjectsModal }))
+);
+const HelpView = lazy(() =>
+  import('./components/HelpView').then((m) => ({ default: m.HelpView }))
+);
 import {
   getStoreMemberRecord,
   listGlobalFormulas,
@@ -89,6 +101,7 @@ function AppShell() {
   const [storeFormulas, setStoreFormulas] = useState<CalculationFormula[]>([]);
   const [canEditActiveStore, setCanEditActiveStore] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
+  const [storeDataLoading, setStoreDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [quickSeeding, setQuickSeeding] = useState(false);
 
@@ -101,6 +114,9 @@ function AppShell() {
 
   // Track previous auth role so logging in as a store opens the Store Panel cleanly once
   const prevRoleRef = useRef<'guest' | 'store' | 'admin'>('guest');
+  // Sequence counter & loaded store tracker to prevent stale cross-store race conditions
+  const storeLoadSeqRef = useRef(0);
+  const loadedStoreIdRef = useRef<string>('');
 
   const activeStore = stores.find((s) => s.id === activeStoreId) || null;
 
@@ -154,46 +170,71 @@ function AppShell() {
     }
   }, [authLoading, firebaseUser, isAdmin, isStoreAccount, assignedStoreId]);
 
-  const loadStoreScopedData = useCallback(async () => {
-    if (!activeStore) {
-      setProducts([]);
-      setStoreFormulas([]);
-      setCanEditActiveStore(false);
-      return;
-    }
+  const loadStoreScopedData = useCallback(
+    async (forceRefresh = false) => {
+      const reqSeq = ++storeLoadSeqRef.current;
 
-    try {
-      const [prods, sFormulas, memberRec] = await Promise.all([
-        listStoreProducts(activeStore.id),
-        listStoreFormulas(activeStore.id),
-        firebaseUser && !isAdmin
-          ? getStoreMemberRecord(activeStore.id, firebaseUser.uid)
-          : Promise.resolve(null),
-      ]);
-      setProducts(prods);
-      setStoreFormulas(sFormulas);
-      setCanEditActiveStore(
-        Boolean(
-          firebaseUser &&
-            (isAdmin ||
-              (isStoreAccount &&
-                assignedStoreId === activeStore.id &&
-                (activeStore.ownerId === firebaseUser.uid || memberRec?.role === 'store')))
-        )
-      );
-    } catch {
-      setProducts([]);
-      setStoreFormulas([]);
-      setCanEditActiveStore(false);
-    }
-  }, [firebaseUser, activeStore, isAdmin, isStoreAccount, assignedStoreId]);
+      if (!activeStore) {
+        loadedStoreIdRef.current = '';
+        setProducts([]);
+        setStoreFormulas([]);
+        setCanEditActiveStore(false);
+        setStoreDataLoading(false);
+        return;
+      }
+
+      const targetStoreId = activeStore.id;
+      // Clear previous store's data immediately when switching stores so items can never mix
+      if (loadedStoreIdRef.current !== targetStoreId) {
+        setProducts([]);
+        setStoreFormulas([]);
+        setCanEditActiveStore(false);
+      }
+
+      setStoreDataLoading(true);
+      try {
+        const [prods, sFormulas, memberRec] = await Promise.all([
+          listStoreProducts(targetStoreId, forceRefresh),
+          listStoreFormulas(targetStoreId, forceRefresh),
+          firebaseUser && !isAdmin
+            ? getStoreMemberRecord(targetStoreId, firebaseUser.uid)
+            : Promise.resolve(null),
+        ]);
+        // Discard stale response if user already switched to another store
+        if (reqSeq !== storeLoadSeqRef.current) return;
+
+        loadedStoreIdRef.current = targetStoreId;
+        setProducts(prods);
+        setStoreFormulas(sFormulas);
+        setCanEditActiveStore(
+          Boolean(
+            firebaseUser &&
+              (isAdmin ||
+                (isStoreAccount &&
+                  assignedStoreId === targetStoreId &&
+                  (activeStore.ownerId === firebaseUser.uid || memberRec?.role === 'store')))
+          )
+        );
+      } catch {
+        if (reqSeq !== storeLoadSeqRef.current) return;
+        setProducts([]);
+        setStoreFormulas([]);
+        setCanEditActiveStore(false);
+      } finally {
+        if (reqSeq === storeLoadSeqRef.current) {
+          setStoreDataLoading(false);
+        }
+      }
+    },
+    [firebaseUser, activeStore, isAdmin, isStoreAccount, assignedStoreId]
+  );
 
   useEffect(() => {
     void loadStoresAndGlobals();
   }, [loadStoresAndGlobals]);
 
   useEffect(() => {
-    void loadStoreScopedData();
+    void loadStoreScopedData(false);
   }, [loadStoreScopedData]);
 
   // Handle role transitions cleanly (e.g., store login opens store panel, logout returns to calculator)
@@ -217,6 +258,15 @@ function AppShell() {
     }
   }, [isAdmin, isStoreAccount]);
 
+  useEffect(() => {
+    if (!helpModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHelpModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [helpModalOpen]);
+
   const handleSelectStoreFromModal = (store: StoreRecord) => {
     persistSelectedStoreId(store.id);
     setActiveStoreId(store.id);
@@ -229,6 +279,10 @@ function AppShell() {
     persistSelectedStoreId(storeId);
     setActiveStoreId(storeId);
     setLoadedProject(null);
+  };
+
+  const handleForceRefreshStoreData = async () => {
+    await Promise.all([loadStoresAndGlobals(), loadStoreScopedData(true)]);
   };
 
   const handleQuickSeed = async () => {
@@ -395,6 +449,18 @@ function AppShell() {
         {/* Right utility controls */}
         <div className="flex items-center gap-2 shrink-0">
           <PWAInstallButton />
+          {activeStore && (
+            <button
+              type="button"
+              disabled={storeDataLoading}
+              onClick={() => void handleForceRefreshStoreData()}
+              className="inline-flex items-center justify-center w-8 h-8 text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 disabled:opacity-50 border border-slate-200 rounded-lg transition-colors"
+              title="Odśwież cennik, katalog i wzory bezpośrednio z bazy Firebase"
+              aria-label="Odśwież dane sklepu z bazy"
+            >
+              <RefreshCw className={`w-4 h-4 ${storeDataLoading ? 'animate-spin text-emerald-700' : ''}`} />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setHelpModalOpen(true)}
@@ -511,14 +577,22 @@ function AppShell() {
           )}
 
           {activeTab === 'admin' && isAdmin && firebaseUser ? (
-            <StoresAndUsersPanel
-              stores={stores}
-              adminUid={firebaseUser.uid}
-              onRefreshAll={async () => {
-                await loadStoresAndGlobals();
-                await loadStoreScopedData();
-              }}
-            />
+            <Suspense
+              fallback={
+                <div className="p-8 text-center text-sm text-slate-500">
+                  Ładowanie panelu administratora...
+                </div>
+              }
+            >
+              <StoresAndUsersPanel
+                stores={stores}
+                adminUid={firebaseUser.uid}
+                onRefreshAll={async () => {
+                  await loadStoresAndGlobals();
+                  await loadStoreScopedData(true);
+                }}
+              />
+            </Suspense>
           ) : !activeStore ? (
             <div className="max-w-lg mx-auto mt-10 bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4">
               <Building2 className="w-10 h-10 text-emerald-700 mx-auto" />
@@ -561,11 +635,14 @@ function AppShell() {
             </div>
           ) : activeTab === 'calculator' ? (
             <CalculatorWorkspace
+              key={activeStore.id}
               store={activeStore}
               products={products}
               globalFormulas={globalFormulas}
               storeFormulas={storeFormulas}
+              catalogLoading={storeDataLoading}
               uid={firebaseUser?.uid || null}
+              isAdmin={isAdmin}
               canSaveProjects={canManageActiveStore}
               onRequestLogin={() => {
                 clearAuthError();
@@ -576,34 +653,55 @@ function AppShell() {
               onClearLoadedProject={() => setLoadedProject(null)}
             />
           ) : activeTab === 'products' && canManageActiveStore && firebaseUser ? (
-            <ProductCatalogPanel
-              store={activeStore}
-              products={products}
-              uid={firebaseUser.uid}
-              isAdmin={isAdmin}
-              canEdit={canEditActiveStore}
-              onRefreshProducts={loadStoreScopedData}
-            />
+            <Suspense
+              fallback={
+                <div className="p-8 text-center text-sm text-slate-500">
+                  Ładowanie katalogu produktów...
+                </div>
+              }
+            >
+              <ProductCatalogPanel
+                key={activeStore.id}
+                store={activeStore}
+                products={products}
+                uid={firebaseUser.uid}
+                isAdmin={isAdmin}
+                canEdit={canEditActiveStore}
+                onRefreshProducts={() => loadStoreScopedData(true)}
+              />
+            </Suspense>
           ) : activeTab === 'formulas' && canManageActiveStore && firebaseUser ? (
-            <FormulaConfiguratorPanel
-              store={activeStore}
-              globalFormulas={globalFormulas}
-              storeFormulas={storeFormulas}
-              uid={firebaseUser.uid}
-              isAdmin={isAdmin}
-              canEdit={canEditActiveStore}
-              onRefreshFormulas={async () => {
-                await loadStoresAndGlobals();
-                await loadStoreScopedData();
-              }}
-            />
+            <Suspense
+              fallback={
+                <div className="p-8 text-center text-sm text-slate-500">
+                  Ładowanie konfiguratora wzorów...
+                </div>
+              }
+            >
+              <FormulaConfiguratorPanel
+                key={activeStore.id}
+                store={activeStore}
+                globalFormulas={globalFormulas}
+                storeFormulas={storeFormulas}
+                uid={firebaseUser.uid}
+                isAdmin={isAdmin}
+                canEdit={canEditActiveStore}
+                onRefreshFormulas={async () => {
+                  await loadStoresAndGlobals();
+                  await loadStoreScopedData(true);
+                }}
+              />
+            </Suspense>
           ) : (
             <CalculatorWorkspace
+              key={activeStore.id}
               store={activeStore}
               products={products}
               globalFormulas={globalFormulas}
               storeFormulas={storeFormulas}
+              catalogLoading={storeDataLoading}
               uid={firebaseUser?.uid || null}
+              isAdmin={isAdmin}
               canSaveProjects={canManageActiveStore}
               onRequestLogin={() => {
                 clearAuthError();
@@ -648,16 +746,19 @@ function AppShell() {
 
       {/* Saved Projects Modal (authenticated store staff or admin only) */}
       {projectsModalOpen && activeStore && firebaseUser && canManageActiveStore && (
-        <SavedProjectsModal
-          store={activeStore}
-          uid={firebaseUser.uid}
-          isAdmin={isAdmin}
-          onClose={() => setProjectsModalOpen(false)}
-          onLoadProject={(proj) => {
-            setLoadedProject(proj);
-            setActiveTab('calculator');
-          }}
-        />
+        <Suspense fallback={null}>
+          <SavedProjectsModal
+            key={activeStore.id}
+            store={activeStore}
+            uid={firebaseUser.uid}
+            isAdmin={isAdmin}
+            onClose={() => setProjectsModalOpen(false)}
+            onLoadProject={(proj) => {
+              setLoadedProject(proj);
+              setActiveTab('calculator');
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Help Modal (opened via top-right ? icon without losing calculator state) */}
@@ -665,6 +766,9 @@ function AppShell() {
         <div
           className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
           onClick={() => setHelpModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="help-modal-title"
         >
           <div
             className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden"
@@ -673,19 +777,29 @@ function AppShell() {
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70 shrink-0">
               <div className="flex items-center gap-2">
                 <HelpCircle className="w-4 h-4 text-emerald-700" />
-                <span className="text-sm font-semibold text-slate-900">Pomoc i instrukcja obsługi</span>
+                <span id="help-modal-title" className="text-sm font-semibold text-slate-900">
+                  Pomoc i instrukcja obsługi
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => setHelpModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-lg transition-colors"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-lg transition-colors"
                 aria-label="Zamknij pomoc"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <div className="p-5 sm:p-6 overflow-y-auto flex-1">
-              <HelpView />
+              <Suspense
+                fallback={
+                  <div className="py-10 text-center text-sm text-slate-500">
+                    Ładowanie instrukcji...
+                  </div>
+                }
+              >
+                <HelpView />
+              </Suspense>
             </div>
           </div>
         </div>

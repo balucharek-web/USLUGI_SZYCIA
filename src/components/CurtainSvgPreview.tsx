@@ -2,6 +2,7 @@ import React, { useId } from 'react';
 import { Ruler } from 'lucide-react';
 import type { CalculatorFormState, CurtainStyle, CurtainType } from '../types/domain';
 import { odmianaSztuka } from '../lib/quoteEngine';
+import { EYELET_ROD_OFFSET_CM } from '../lib/tailorChecks';
 
 interface CurtainSvgPreviewProps {
   svgRef?: React.RefObject<SVGSVGElement | null>;
@@ -135,9 +136,15 @@ export function CurtainSvgPreview({
       heightMeasureShort = 'od dołu żabki';
     }
   } else if (style === 'Kółka') {
-    dimTopY = fabricY; // Top edge of curtain above eyelets
-    heightMeasureLabel = 'od góry zasłony (ponad kółkami)';
-    heightMeasureShort = 'od góry (kółka)';
+    if (form.pomiarKolka === 'drazek') {
+      dimTopY = rodY - 3; // Top edge of the curtain rod inside eyelets
+      heightMeasureLabel = `od góry drążka (+${EYELET_ROD_OFFSET_CM} cm nad rurką · całk. ${wysokosc + EYELET_ROD_OFFSET_CM} cm)`;
+      heightMeasureShort = `od drążka (+${EYELET_ROD_OFFSET_CM} cm)`;
+    } else {
+      dimTopY = fabricY; // Top edge of curtain above eyelets
+      heightMeasureLabel = 'od góry zasłony (ponad kółkami)';
+      heightMeasureShort = 'od góry (kółka)';
+    }
   } else if (style === 'Żabki') {
     dimTopY = fabricY; // Clip grip point at top edge of curtain
     heightMeasureLabel = 'od dołu żabki (góra tkaniny)';
@@ -513,6 +520,38 @@ export function CurtainSvgPreview({
                   />
                 </g>
               ))}
+              {form.pomiarKolka === 'drazek' && (
+                <g>
+                  <line
+                    x1={fabricX + fabricW + 4}
+                    y1={fabricY}
+                    x2={fabricX + fabricW + 22}
+                    y2={fabricY}
+                    stroke="#0f766e"
+                    strokeWidth="0.9"
+                    strokeDasharray="2 2"
+                  />
+                  <line
+                    x1={fabricX + fabricW + 4}
+                    y1={rodY - 3}
+                    x2={fabricX + fabricW + 22}
+                    y2={rodY - 3}
+                    stroke="#0f766e"
+                    strokeWidth="0.9"
+                    strokeDasharray="2 2"
+                  />
+                  <text
+                    x={fabricX + fabricW + 24}
+                    y={(fabricY + rodY - 3) / 2 + 3}
+                    textAnchor="start"
+                    fontSize="9.5"
+                    fill="#0f766e"
+                    fontWeight="700"
+                  >
+                    +{EYELET_ROD_OFFSET_CM} cm
+                  </text>
+                </g>
+              )}
             </g>
           )}
 
@@ -802,7 +841,12 @@ export function CurtainSvgPreview({
         </div>
         <div className="flex items-center justify-between">
           <span className="text-slate-500">Wysokość:</span>
-          <span className="font-mono-num font-semibold text-slate-900">{wysokosc} cm</span>
+          <span className="font-mono-num font-semibold text-slate-900">
+            {wysokosc} cm
+            {style === 'Kółka' && form.pomiarKolka === 'drazek'
+              ? ` (całk. ${wysokosc + EYELET_ROD_OFFSET_CM})`
+              : ''}
+          </span>
         </div>
         {type === 'Zasłony' && obszycie > 0 && (
           <div className="flex items-center justify-between">

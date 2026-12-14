@@ -1,9 +1,10 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Database,
   FileUp,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   X,
@@ -22,6 +23,7 @@ import {
   updateStoreProduct,
 } from '../services/firestoreService';
 import { parseStoreReportCsv } from '../lib/csvParser';
+import { filterAndRankProducts } from '../lib/productSearch';
 
 const CATEGORIES: ProductCategory[] = [
   'zaslony',
@@ -32,6 +34,67 @@ const CATEGORIES: ProductCategory[] = [
   'nici',
   'opcjeceny',
 ];
+
+interface EditableCellProps {
+  value: string | number;
+  type?: 'text' | 'number';
+  step?: string;
+  min?: number;
+  disabled?: boolean;
+  title?: string;
+  className: string;
+  onCommit: (rawValue: string) => Promise<boolean>;
+}
+
+function EditableCell({
+  value,
+  type = 'text',
+  step,
+  min,
+  disabled,
+  title,
+  className,
+  onCommit,
+}: EditableCellProps) {
+  const stringValue = String(value ?? '');
+  const [draft, setDraft] = useState(stringValue);
+
+  useEffect(() => {
+    setDraft(stringValue);
+  }, [stringValue]);
+
+  const handleBlur = async () => {
+    if (disabled) return;
+    if (draft === stringValue) return;
+    const ok = await onCommit(draft);
+    if (!ok) {
+      // Revert visual draft if Firestore rejected the update
+      setDraft(stringValue);
+    }
+  };
+
+  return (
+    <input
+      type={type}
+      step={step}
+      min={min}
+      value={draft}
+      disabled={disabled}
+      title={title}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          setDraft(stringValue);
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={() => void handleBlur()}
+      className={className}
+    />
+  );
+}
 
 interface ProductCatalogPanelProps {
   store: StoreRecord;
@@ -71,10 +134,28 @@ export function ProductCatalogPanel({
   });
   const [creating, setCreating] = useState(false);
 
-  // CSV Import state
+  // CSV Import & refresh state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importingCsv, setImportingCsv] = useState(false);
   const [seedingCatalog, setSeedingCatalog] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Defensive reset whenever store changes
+  useEffect(() => {
+    setSearch('');
+    setConfirmDeleteId(null);
+    setFeedback(null);
+    setAddModalOpen(false);
+  }, [store.id]);
+
+  useEffect(() => {
+    if (!addModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !creating) setAddModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [addModalOpen, creating]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<ProductCategory, number> = {
@@ -94,77 +175,23 @@ export function ProductCatalogPanel({
 
   const filteredProducts = useMemo(() => {
     const categoryItems = products.filter((p) => p.category === activeCategory);
-    const q = search.trim().toLowerCase();
-    if (!q) {
-      return [...categoryItems].sort((a, b) =>
-        a.referencja.localeCompare(b.referencja, 'pl', { numeric: true })
-      );
-    }
-
-    const isNumericOnly = /^\d+$/.test(q);
-    const tokens = q.split(/\s+/).filter(Boolean);
-    const scored: Array<{ item: StoreProduct; rank: number }> = [];
-
-    for (const p of categoryItems) {
-      const ref = (p.referencja || '').toLowerCase();
-      const ean = (p.ean || '').toLowerCase();
-      const opis = (p.opis || '').toLowerCase();
-      const nazwa = (p.nazwa || '').toLowerCase();
-      const kolor = (p.kolor || '').toLowerCase();
-
-      let rank = Infinity;
-
-      if (ref === q || (ean && ean === q)) {
-        rank = 0;
-      } else if (ref.startsWith(q)) {
-        rank = 1;
-      } else if (isNumericOnly) {
-        if (q.length >= 6 && ean.startsWith(q)) {
-          rank = 2;
-        } else if (ref.includes(q)) {
-          rank = 3;
-        } else if (q.length >= 6 && ean.includes(q)) {
-          rank = 4;
-        } else if (opis.includes(q) || nazwa.includes(q)) {
-          rank = 5;
-        }
-      } else {
-        if (opis.startsWith(q) || nazwa.startsWith(q) || kolor.startsWith(q)) {
-          rank = 2;
-        } else if (ref.includes(q)) {
-          rank = 3;
-        } else if (opis.includes(q) || nazwa.includes(q) || kolor.includes(q)) {
-          rank = 4;
-        } else if (ean && ean.includes(q)) {
-          rank = 5;
-        } else if (tokens.length > 1) {
-          const haystack = `${ref} ${opis} ${nazwa} ${kolor} ${ean}`;
-          if (tokens.every((t) => haystack.includes(t))) {
-            rank = 6;
-          }
-        }
-      }
-
-      if (rank < Infinity) {
-        scored.push({ item: p, rank });
-      }
-    }
-
-    scored.sort((a, b) => {
-      if (a.rank !== b.rank) return a.rank - b.rank;
-      return a.item.referencja.localeCompare(b.item.referencja, 'pl', { numeric: true });
-    });
-
-    return scored.map((entry) => entry.item);
+    return filterAndRankProducts(categoryItems, search, { sortByReference: true });
   }, [products, activeCategory, search]);
 
   const handleFieldBlur = async (
     product: StoreProduct,
     field: 'referencja' | 'ean' | 'opis' | 'nazwa' | 'cena' | 'rozmiar' | 'ilosc' | 'kolor' | 'marszczenie',
     rawValue: string
-  ) => {
-    if (!canEdit) return;
-    if (product.category === 'opcjeceny' && field === 'nazwa' && !isAdmin) return;
+  ): Promise<boolean> => {
+    if (!canEdit) return false;
+    if (product.storeId && product.storeId !== store.id) {
+      setFeedback({
+        kind: 'error',
+        text: 'Produkt należy do innego sklepu. Odśwież listę przed edycją.',
+      });
+      return false;
+    }
+    if (product.category === 'opcjeceny' && field === 'nazwa' && !isAdmin) return false;
 
     const currentVal = product[field];
     const isNumeric = field === 'cena' || field === 'ilosc' || field === 'marszczenie';
@@ -172,9 +199,9 @@ export function ProductCatalogPanel({
 
     // Skip no-op writes to conserve Firestore quota
     if (isNumeric) {
-      if (Number(currentVal ?? 0) === nextVal) return;
+      if (Number(currentVal ?? 0) === nextVal) return true;
     } else if (String(currentVal ?? '').trim() === nextVal) {
-      return;
+      return true;
     }
 
     setSavingId(product.id);
@@ -189,13 +216,31 @@ export function ProductCatalogPanel({
         updates: { [field]: nextVal },
       });
       await onRefreshProducts();
+      return true;
     } catch (err) {
       setFeedback({
         kind: 'error',
         text: err instanceof Error ? err.message : 'Nie udało się zapisać zmiany.',
       });
+      return false;
     } finally {
       setSavingId(null);
+    }
+  };
+
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    setFeedback(null);
+    try {
+      await onRefreshProducts();
+      setFeedback({ kind: 'success', text: `Odświeżono katalog sklepu ${store.numer} z bazy Firebase.` });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Nie udało się odświeżyć katalogu.',
+      });
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -348,6 +393,16 @@ export function ProductCatalogPanel({
         </div>
         {canEdit && (
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => void handleManualRefresh()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+              title="Pobierz najnowsze ceny bezpośrednio z bazy Firebase"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>{refreshing ? 'Odświeżanie...' : 'Odśwież z bazy'}</span>
+            </button>
             {products.length === 0 && (
               <button
                 type="button"
@@ -494,42 +549,42 @@ export function ProductCatalogPanel({
                   const isBusy = savingId === p.id;
                   const lockServiceName = activeCategory === 'opcjeceny' && !isAdmin;
                   return (
-                    <tr key={p.id} className={`hover:bg-slate-50/60 ${isBusy ? 'opacity-60' : ''}`}>
+                    <tr key={`${store.id}_${p.id}`} className={`hover:bg-slate-50/60 ${isBusy ? 'opacity-60' : ''}`}>
                       <td className="py-1.5 px-3">
-                        <input
+                        <EditableCell
                           type="text"
-                          defaultValue={p.referencja}
+                          value={p.referencja}
                           disabled={!canEdit}
-                          onBlur={(e) => void handleFieldBlur(p, 'referencja', e.target.value)}
+                          onCommit={(val) => handleFieldBlur(p, 'referencja', val)}
                           className="w-28 font-mono-num text-xs px-2 py-1 rounded border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent"
                         />
                       </td>
                       {activeCategory !== 'opcjeceny' && (
                         <td className="py-1.5 px-3">
-                          <input
+                          <EditableCell
                             type="text"
-                            defaultValue={p.ean || ''}
+                            value={p.ean || ''}
                             disabled={!canEdit}
-                            onBlur={(e) => void handleFieldBlur(p, 'ean', e.target.value)}
+                            onCommit={(val) => handleFieldBlur(p, 'ean', val)}
                             className="w-36 font-mono-num text-xs px-2 py-1 rounded border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent"
                           />
                         </td>
                       )}
                       <td className="py-1.5 px-3 min-w-[220px]">
-                        <input
+                        <EditableCell
                           type="text"
-                          defaultValue={activeCategory === 'opcjeceny' ? p.nazwa || '' : p.opis || ''}
+                          value={activeCategory === 'opcjeceny' ? p.nazwa || '' : p.opis || ''}
                           disabled={!canEdit || lockServiceName}
                           title={
                             lockServiceName
                               ? 'Nazwę usługi cennikowej może zmieniać wyłącznie administrator'
                               : undefined
                           }
-                          onBlur={(e) =>
-                            void handleFieldBlur(
+                          onCommit={(val) =>
+                            handleFieldBlur(
                               p,
                               activeCategory === 'opcjeceny' ? 'nazwa' : 'opis',
-                              e.target.value
+                              val
                             )
                           }
                           className={`w-full text-xs px-2 py-1 rounded border border-transparent ${
@@ -544,58 +599,58 @@ export function ProductCatalogPanel({
                         activeCategory === 'tasmykolka' ||
                         activeCategory === 'tasmymarszczace') && (
                         <td className="py-1.5 px-3">
-                          <input
+                          <EditableCell
                             type="text"
-                            defaultValue={p.rozmiar || ''}
+                            value={p.rozmiar || ''}
                             disabled={!canEdit}
-                            onBlur={(e) => void handleFieldBlur(p, 'rozmiar', e.target.value)}
+                            onCommit={(val) => handleFieldBlur(p, 'rozmiar', val)}
                             className="w-20 font-mono-num text-xs px-2 py-1 rounded border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent"
                           />
                         </td>
                       )}
                       {activeCategory === 'tasmymarszczace' && (
                         <td className="py-1.5 px-3">
-                          <input
+                          <EditableCell
                             type="number"
                             step="0.1"
-                            defaultValue={p.marszczenie ?? 2}
+                            value={p.marszczenie ?? 2}
                             disabled={!canEdit}
-                            onBlur={(e) => void handleFieldBlur(p, 'marszczenie', e.target.value)}
+                            onCommit={(val) => handleFieldBlur(p, 'marszczenie', val)}
                             className="w-20 font-mono-num text-xs px-2 py-1 rounded border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent"
                           />
                         </td>
                       )}
                       {activeCategory === 'kolkadozaslon' && (
                         <td className="py-1.5 px-3">
-                          <input
+                          <EditableCell
                             type="number"
                             step="1"
-                            defaultValue={p.ilosc ?? 8}
+                            value={p.ilosc ?? 8}
                             disabled={!canEdit}
-                            onBlur={(e) => void handleFieldBlur(p, 'ilosc', e.target.value)}
+                            onCommit={(val) => handleFieldBlur(p, 'ilosc', val)}
                             className="w-20 font-mono-num text-xs px-2 py-1 rounded border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent"
                           />
                         </td>
                       )}
                       {(activeCategory === 'kolkadozaslon' || activeCategory === 'nici') && (
                         <td className="py-1.5 px-3">
-                          <input
+                          <EditableCell
                             type="text"
-                            defaultValue={p.kolor || ''}
+                            value={p.kolor || ''}
                             disabled={!canEdit}
-                            onBlur={(e) => void handleFieldBlur(p, 'kolor', e.target.value)}
+                            onCommit={(val) => handleFieldBlur(p, 'kolor', val)}
                             className="w-28 text-xs px-2 py-1 rounded border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent"
                           />
                         </td>
                       )}
                       <td className="py-1.5 px-3 text-right">
-                        <input
+                        <EditableCell
                           type="number"
                           step="0.01"
                           min={0}
-                          defaultValue={p.cena}
+                          value={p.cena}
                           disabled={!canEdit}
-                          onBlur={(e) => void handleFieldBlur(p, 'cena', e.target.value)}
+                          onCommit={(val) => handleFieldBlur(p, 'cena', val)}
                           className="w-24 text-right font-mono-num text-xs font-semibold text-emerald-800 px-2 py-1 rounded border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent"
                         />
                       </td>
@@ -641,9 +696,15 @@ export function ProductCatalogPanel({
 
       {/* Add Product Modal */}
       {addModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => {
+            if (!creating) setAddModalOpen(false);
+          }}
+        >
           <form
             onSubmit={(e) => void handleCreateProduct(e)}
+            onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4"
           >
             <div className="flex items-center justify-between">

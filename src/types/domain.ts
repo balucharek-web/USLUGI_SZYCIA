@@ -110,7 +110,9 @@ export interface CalculatorFormState {
   wysokoscSzelki: NumericFormInput;
   wysokoscTunelu: NumericFormInput;
   zawieszenie: 'gora' | 'dol';
+  pomiarKolka: 'drazek' | 'gora';
   kryza: string;
+  uwagiKrawcowej: string;
   iloscZamowienia: NumericFormInput;
   selectedFabric: StoreProduct | null;
   selectedTasmaKolka: StoreProduct | null;
@@ -160,6 +162,7 @@ export const BLUEPRINT_LIMITS = {
   FORMULA_EXPR_MAX: 500,
   ORDER_NUMBER_REGEX: /^[0-9]{6}$/,
   LINE_ITEMS_MAX: 30,
+  UWAGI_MAX: 500,
   MAX_PRICE: 100000,
 } as const;
 

@@ -6,6 +6,7 @@ import type {
   StoreRecord,
 } from '../types/domain';
 import { formatLineItemQuantity, formatPln, odmianaSztuka } from '../lib/quoteEngine';
+import { EYELET_ROD_OFFSET_CM } from '../lib/tailorChecks';
 import { CurtainSvgPreview } from './CurtainSvgPreview';
 
 interface PrintableQuoteSheetProps {
@@ -45,6 +46,7 @@ export function PrintableQuoteSheet({
   const szerokoscSzelki = Number(form.szerokoscSzelki) || 0;
   const wysokoscSzelki = Number(form.wysokoscSzelki) || 0;
   const kryza = form.kryza?.trim() || '';
+  const uwagiKrawcowej = form.uwagiKrawcowej?.trim() || '';
   const exactRingsCount = Math.max(0, Math.ceil(ringsCount || 0));
   const exactSzelkiCount = Math.max(0, Math.ceil(szelkiCount || 0));
 
@@ -62,7 +64,10 @@ export function PrintableQuoteSheet({
           ? `Od dołu żabki / haczyka (+ kryza ${kryza} cm)`
           : 'Od dołu żabki / haczyka';
   } else if (style === 'Kółka') {
-    heightRefText = 'Od góry zasłony (nad kółkami)';
+    heightRefText =
+      form.pomiarKolka === 'drazek'
+        ? `Od góry drążka (+${EYELET_ROD_OFFSET_CM} cm nad rurką · całk. ${wysokosc + EYELET_ROD_OFFSET_CM} cm)`
+        : 'Od góry zasłony (nad kółkami)';
   } else if (style === 'Żabki') {
     heightRefText = 'Od dołu żabki (góra tkaniny)';
   } else if (style === 'Tunel') {
@@ -199,6 +204,17 @@ export function PrintableQuoteSheet({
               <span className="font-mono-num font-semibold text-emerald-800 shrink-0">
                 {formatPln(form.selectedFabric.cena)} / mb
               </span>
+            </div>
+          )}
+
+          {uwagiKrawcowej && (
+            <div className="pt-2 border-t border-slate-200/80 text-[11px]">
+              <div className="text-[9.5px] font-bold uppercase tracking-wider text-amber-900">
+                Uwagi dla krawcowej / do zlecenia
+              </div>
+              <p className="text-slate-900 font-medium whitespace-pre-wrap break-words mt-0.5 leading-snug">
+                {uwagiKrawcowej}
+              </p>
             </div>
           )}
         </section>

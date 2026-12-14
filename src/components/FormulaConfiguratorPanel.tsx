@@ -1,9 +1,10 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
   Play,
   Plus,
+  RefreshCw,
   Save,
   Trash2,
   X,
@@ -81,6 +82,7 @@ export function FormulaConfiguratorPanel({
   const [draftNazwa, setDraftNazwa] = useState('');
   const [saving, setSaving] = useState(false);
   const [cloning, setCloning] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
@@ -97,6 +99,25 @@ export function FormulaConfiguratorPanel({
   });
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Defensive reset whenever active store changes so a draft from Store A can never overwrite Store B
+  useEffect(() => {
+    setSelectedFormula(null);
+    setDraftWzor('');
+    setDraftNazwa('');
+    setConfirmDelete(false);
+    setFeedback(null);
+    setAddOpen(false);
+  }, [store.id]);
+
+  useEffect(() => {
+    if (!addOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) setAddOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [addOpen, saving]);
 
   const visibleFormulas = useMemo(() => {
     const source = scopeMode === 'global' ? globalFormulas : storeFormulas;
@@ -150,6 +171,14 @@ export function FormulaConfiguratorPanel({
     if (!selectedFormula) return;
     if (scopeMode === 'global' && !isAdmin) return;
     if (!canEdit) return;
+    if (scopeMode === 'store' && selectedFormula.storeId && selectedFormula.storeId !== store.id) {
+      setSelectedFormula(null);
+      setFeedback({
+        kind: 'error',
+        text: 'Wybrany wzór należy do innego sklepu. Wybierz wzór ponownie dla bieżącego sklepu.',
+      });
+      return;
+    }
 
     // Validate before saving
     const migrated = normalizeAndMigrateFormula(draftWzor);
@@ -206,6 +235,15 @@ export function FormulaConfiguratorPanel({
 
   const handleDeleteSelected = async () => {
     if (!selectedFormula) return;
+    if (scopeMode === 'store' && selectedFormula.storeId && selectedFormula.storeId !== store.id) {
+      setSelectedFormula(null);
+      setConfirmDelete(false);
+      setFeedback({
+        kind: 'error',
+        text: 'Wybrany wzór należy do innego sklepu. Odśwież widok przed usunięciem.',
+      });
+      return;
+    }
     try {
       if (scopeMode === 'global') {
         await deleteGlobalFormulaAdmin(selectedFormula.id);
@@ -305,6 +343,22 @@ export function FormulaConfiguratorPanel({
     }
   };
 
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    setFeedback(null);
+    try {
+      await onRefreshFormulas();
+      setFeedback({ kind: 'success', text: `Odświeżono wzory sklepu ${store.numer} z bazy Firebase.` });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Nie udało się odświeżyć wzorów.',
+      });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const suggestedVars = SUGGESTED_VARS_BY_STYLE[filterStyle] || [];
   const canEditCurrentScope = scopeMode === 'global' ? isAdmin : canEdit;
 
@@ -321,6 +375,16 @@ export function FormulaConfiguratorPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => void handleManualRefresh()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 border border-slate-200 rounded-lg whitespace-nowrap"
+            title="Pobierz najnowsze wzory bezpośrednio z bazy Firebase"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>{refreshing ? 'Odświeżanie...' : 'Odśwież z bazy'}</span>
+          </button>
           {canEdit && (
             <button
               type="button"
@@ -638,9 +702,15 @@ export function FormulaConfiguratorPanel({
 
       {/* Add Formula Modal */}
       {addOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => {
+            if (!saving) setAddOpen(false);
+          }}
+        >
           <form
             onSubmit={(e) => void handleCreateFormula(e)}
+            onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4"
           >
             <div className="flex items-center justify-between">

@@ -322,7 +322,11 @@ function AppShell() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col print:h-auto print:overflow-visible">
+    <div
+      className={`min-h-screen bg-slate-50 flex flex-col print:h-auto print:overflow-visible ${
+        isCalculatorWideLayout ? 'lg:h-screen lg:overflow-hidden' : ''
+      }`}
+    >
       <OfflineIndicator />
 
       {/* Top Bar */}
@@ -508,7 +512,7 @@ function AppShell() {
         <main
           className={`flex-1 min-w-0 w-full ${
             isCalculatorWideLayout
-              ? 'p-3 lg:p-4 print:p-0'
+              ? 'p-3 lg:px-4 lg:py-2.5 lg:h-[calc(100vh-3rem)] lg:overflow-hidden flex flex-col print:p-0 print:h-auto print:overflow-visible'
               : 'p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto'
           }`}
         >

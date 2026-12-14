@@ -1044,7 +1044,7 @@ export function CalculatorWorkspace({
   };
 
   return (
-    <div className="flex flex-col gap-3 print:block print:h-auto">
+    <div className="flex flex-col gap-2.5 lg:h-full lg:min-h-0 print:block print:h-auto">
       {/* Compact single-row header bar */}
       <div className="no-print flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -1154,21 +1154,21 @@ export function CalculatorWorkspace({
         szelkiCount={formulaResults.ilosc_szelek}
       />
 
-      {/* Main full-width 3-column desktop layout (Form + sticky Kosztorys + sticky Wizualizacja SVG) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(290px,1fr)_minmax(365px,1.25fr)_minmax(265px,1.05fr)] gap-3.5 items-start print:hidden">
-        {/* Column 1: Configuration Form */}
-        <section className="no-print bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col overflow-hidden">
+      {/* Main full-width 3-column desktop layout — locked to viewport on desktop with independent card scrolling */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(300px,1.02fr)_minmax(360px,1.22fr)_minmax(270px,1fr)] gap-3 lg:flex-1 lg:min-h-0 items-stretch print:hidden">
+        {/* Column 1: Configuration Form (pinned footer, internal scroll when many options appear) */}
+        <section className="no-print bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col overflow-hidden lg:h-full lg:min-h-0">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               handleCalculate();
             }}
             noValidate
-            className="flex flex-col"
+            className="flex flex-col lg:h-full lg:min-h-0"
           >
-            <div className="p-4 space-y-3">
+            <div className="p-3.5 lg:p-3 space-y-2.5 lg:space-y-2 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
               {/* Service-specific primary selectors */}
-              <div className="space-y-2.5">
+              <div className="space-y-2">
 
                 {!isShortening && (
                   <div>
@@ -1197,7 +1197,7 @@ export function CalculatorWorkspace({
                             }));
                             setFabricQuery('');
                           }}
-                          className={`min-h-[42px] px-3 py-2 text-sm font-semibold rounded-lg border transition-colors ${
+                          className={`min-h-[40px] lg:min-h-[36px] px-3 py-1.5 text-sm font-semibold rounded-lg border transition-colors ${
                             type === t
                               ? 'bg-emerald-700 text-white border-emerald-700'
                               : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -1223,7 +1223,7 @@ export function CalculatorWorkspace({
                           setMissingFields((prev) => ({ ...prev, style: false }));
                           setFormHint(null);
                         }}
-                        className={`min-h-[42px] px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg border transition-colors ${
+                        className={`min-h-[40px] lg:min-h-[36px] px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border transition-colors ${
                           form.kierunekSkracania === 'dol'
                             ? 'bg-slate-900 text-white border-slate-900'
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -1237,7 +1237,7 @@ export function CalculatorWorkspace({
                           setForm((prev) => ({ ...prev, kierunekSkracania: 'gora' }));
                           setFormHint(null);
                         }}
-                        className={`min-h-[42px] px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg border transition-colors ${
+                        className={`min-h-[40px] lg:min-h-[36px] px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border transition-colors ${
                           form.kierunekSkracania === 'gora'
                             ? 'bg-slate-900 text-white border-slate-900'
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -1276,7 +1276,7 @@ export function CalculatorWorkspace({
                             setStyle(s);
                             setMissingFields((prev) => ({ ...prev, style: false }));
                           }}
-                          className={`min-h-[40px] px-1.5 py-2 text-xs sm:text-[13px] font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                          className={`min-h-[38px] lg:min-h-[34px] px-1.5 py-1.5 text-xs sm:text-[13px] font-semibold rounded-lg border transition-colors whitespace-nowrap ${
                             style === s
                               ? 'bg-slate-900 text-white border-slate-900'
                               : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -1343,7 +1343,7 @@ export function CalculatorWorkspace({
                         ? 'Ładowanie katalogu sklepu...'
                         : 'Referencja, EAN lub nazwa tkaniny...'
                     }
-                    className="w-full min-h-[42px] pl-9 pr-10 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                    className="w-full min-h-[40px] lg:min-h-[36px] pl-9 pr-10 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                   />
                   {(fabricQuery || form.selectedFabric) && (
                     <button
@@ -1445,7 +1445,7 @@ export function CalculatorWorkspace({
                           ? 'Ładowanie katalogu sklepu...'
                           : 'Wpisz referencję, EAN lub nazwę gotowca...'
                       }
-                      className="w-full min-h-[42px] pl-9 pr-10 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                      className="w-full min-h-[40px] lg:min-h-[36px] pl-9 pr-10 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                     />
                     {(readyMadeQuery || form.selectedReadyMade) && (
                       <button
@@ -1527,113 +1527,120 @@ export function CalculatorWorkspace({
                 </div>
               )}
 
-              {/* Core Dimensions & Finishing — stacked one after another */}
-              <div className="space-y-2.5">
+              {/* Core Dimensions & Finishing — smart 2-column pairing for compact viewport fit */}
+              <div className="space-y-2">
+                {/* Width & Height side-by-side */}
                 <div>
-                  <label
-                    htmlFor="calc-szerokosc"
-                    className={`block text-xs font-medium mb-1 ${
-                      missingFields.szerokosc ? 'text-rose-700 font-semibold' : 'text-slate-600'
-                    }`}
-                  >
-                    {isShortening ? 'Szerokość gotowca (cm)' : 'Szerokość (cm)'}
-                  </label>
-                  <input
-                    ref={szerokoscInputRef}
-                    id="calc-szerokosc"
-                    type="number"
-                    inputMode="decimal"
-                    min={10}
-                    max={2000}
-                    step="any"
-                    value={form.szerokosc}
-                    placeholder="np. 140"
-                    onChange={(e) => {
-                      const val = parseNumericInput(e.target.value);
-                      setForm((p) => ({ ...p, szerokosc: val }));
-                      if (Number(val) > 0) {
-                        setMissingFields((prev) => ({ ...prev, szerokosc: false }));
-                      }
-                    }}
-                    className={`w-full min-h-[42px] px-3 py-2 text-sm font-mono-num border rounded-lg focus:outline-none focus:ring-2 ${
-                      missingFields.szerokosc
-                        ? 'border-rose-400 bg-rose-50/40 focus:ring-rose-500/20 focus:border-rose-500'
-                        : 'border-slate-300 focus:ring-emerald-600/20 focus:border-emerald-600'
-                    }`}
-                  />
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="calc-szerokosc"
+                        className={`block text-xs font-medium mb-1 ${
+                          missingFields.szerokosc ? 'text-rose-700 font-semibold' : 'text-slate-600'
+                        }`}
+                      >
+                        {isShortening ? 'Szerokość gotowca (cm)' : 'Szerokość (cm)'}
+                      </label>
+                      <input
+                        ref={szerokoscInputRef}
+                        id="calc-szerokosc"
+                        type="number"
+                        inputMode="decimal"
+                        min={10}
+                        max={2000}
+                        step="any"
+                        value={form.szerokosc}
+                        placeholder="np. 140"
+                        onChange={(e) => {
+                          const val = parseNumericInput(e.target.value);
+                          setForm((p) => ({ ...p, szerokosc: val }));
+                          if (Number(val) > 0) {
+                            setMissingFields((prev) => ({ ...prev, szerokosc: false }));
+                          }
+                        }}
+                        className={`w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm font-mono-num border rounded-lg focus:outline-none focus:ring-2 ${
+                          missingFields.szerokosc
+                            ? 'border-rose-400 bg-rose-50/40 focus:ring-rose-500/20 focus:border-rose-500'
+                            : 'border-slate-300 focus:ring-emerald-600/20 focus:border-emerald-600'
+                        }`}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="calc-wysokosc"
+                        className={`block text-xs font-medium mb-1 ${
+                          missingFields.wysokosc ? 'text-rose-700 font-semibold' : 'text-slate-600'
+                        }`}
+                      >
+                        {isShortening ? 'Wysokość docelowa (cm)' : 'Wysokość (cm)'}
+                      </label>
+                      <input
+                        ref={wysokoscInputRef}
+                        id="calc-wysokosc"
+                        type="number"
+                        inputMode="decimal"
+                        min={10}
+                        max={1000}
+                        step="any"
+                        value={form.wysokosc}
+                        placeholder="np. 250"
+                        onChange={(e) => {
+                          const val = parseNumericInput(e.target.value);
+                          setForm((p) => ({ ...p, wysokosc: val }));
+                          if (Number(val) > 0) {
+                            setMissingFields((prev) => ({ ...prev, wysokosc: false }));
+                          }
+                        }}
+                        className={`w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm font-mono-num border rounded-lg focus:outline-none focus:ring-2 ${
+                          missingFields.wysokosc
+                            ? 'border-rose-400 bg-rose-50/40 focus:ring-rose-500/20 focus:border-rose-500'
+                            : 'border-slate-300 focus:ring-emerald-600/20 focus:border-emerald-600'
+                        }`}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Full-width shortening dimension hints underneath the pair */}
                   {isShortening && (
-                    <div
-                      className={`mt-1 text-[11px] leading-snug ${
-                        liveShorteningTier?.exceedsMaxTier ? 'text-amber-800 font-medium' : 'text-slate-500'
-                      }`}
-                    >
-                      {liveShorteningTier ? (
-                        <>
-                          Próg cennika: <span className="font-semibold text-slate-700">{liveShorteningTier.rangeLabel}</span>{' '}
-                          · ref. <span className="font-mono-num">{liveShorteningTier.referencja}</span> ·{' '}
-                          <span className="font-mono-num font-semibold text-emerald-700">
-                            {formatPln(liveShorteningTier.cena)} / szt.
-                          </span>
-                        </>
-                      ) : (
-                        'Stawka z cennika sklepu dobiera się automatycznie: do 150 cm / 151–200 cm / 201–300 cm.'
-                      )}
+                    <div className="mt-1 space-y-0.5">
+                      <div
+                        className={`text-[11px] leading-snug ${
+                          liveShorteningTier?.exceedsMaxTier ? 'text-amber-800 font-medium' : 'text-slate-500'
+                        }`}
+                      >
+                        {liveShorteningTier ? (
+                          <>
+                            Próg cennika: <span className="font-semibold text-slate-700">{liveShorteningTier.rangeLabel}</span>{' '}
+                            · ref. <span className="font-mono-num">{liveShorteningTier.referencja}</span> ·{' '}
+                            <span className="font-mono-num font-semibold text-emerald-700">
+                              {formatPln(liveShorteningTier.cena)} / szt.
+                            </span>
+                          </>
+                        ) : (
+                          'Stawka z cennika sklepu dobiera się automatycznie: do 150 cm / 151–200 cm / 201–300 cm.'
+                        )}
+                      </div>
+                      {selectedReadyMadeDims.heightCm &&
+                        Number(form.wysokosc) > selectedReadyMadeDims.heightCm && (
+                          <div className="text-[11px] text-amber-800 font-medium leading-snug">
+                            Uwaga: wysokość docelowa ({form.wysokosc} cm) jest większa niż oryginalna wysokość gotowca (
+                            {selectedReadyMadeDims.heightCm} cm).
+                          </div>
+                        )}
+                      {selectedReadyMadeDims.heightCm &&
+                        Number(form.wysokosc) > 0 &&
+                        Number(form.wysokosc) < selectedReadyMadeDims.heightCm && (
+                          <div className="text-[11px] text-rose-700 font-medium leading-snug">
+                            Odcinamy:{' '}
+                            <span className="font-mono-num font-semibold">
+                              −{Math.round((selectedReadyMadeDims.heightCm - Number(form.wysokosc)) * 10) / 10} cm
+                            </span>{' '}
+                            (z {selectedReadyMadeDims.heightCm} cm na {form.wysokosc} cm)
+                          </div>
+                        )}
                     </div>
                   )}
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="calc-wysokosc"
-                    className={`block text-xs font-medium mb-1 ${
-                      missingFields.wysokosc ? 'text-rose-700 font-semibold' : 'text-slate-600'
-                    }`}
-                  >
-                    {isShortening ? 'Wysokość docelowa (cm)' : 'Wysokość (cm)'}
-                  </label>
-                  <input
-                    ref={wysokoscInputRef}
-                    id="calc-wysokosc"
-                    type="number"
-                    inputMode="decimal"
-                    min={10}
-                    max={1000}
-                    step="any"
-                    value={form.wysokosc}
-                    placeholder="np. 250"
-                    onChange={(e) => {
-                      const val = parseNumericInput(e.target.value);
-                      setForm((p) => ({ ...p, wysokosc: val }));
-                      if (Number(val) > 0) {
-                        setMissingFields((prev) => ({ ...prev, wysokosc: false }));
-                      }
-                    }}
-                    className={`w-full min-h-[42px] px-3 py-2 text-sm font-mono-num border rounded-lg focus:outline-none focus:ring-2 ${
-                      missingFields.wysokosc
-                        ? 'border-rose-400 bg-rose-50/40 focus:ring-rose-500/20 focus:border-rose-500'
-                        : 'border-slate-300 focus:ring-emerald-600/20 focus:border-emerald-600'
-                    }`}
-                  />
-                  {isShortening &&
-                    selectedReadyMadeDims.heightCm &&
-                    Number(form.wysokosc) > selectedReadyMadeDims.heightCm && (
-                      <div className="mt-1 text-[11px] text-amber-800 font-medium leading-snug">
-                        Uwaga: wysokość docelowa ({form.wysokosc} cm) jest większa niż oryginalna wysokość gotowca (
-                        {selectedReadyMadeDims.heightCm} cm).
-                      </div>
-                    )}
-                  {isShortening &&
-                    selectedReadyMadeDims.heightCm &&
-                    Number(form.wysokosc) > 0 &&
-                    Number(form.wysokosc) < selectedReadyMadeDims.heightCm && (
-                      <div className="mt-1 text-[11px] text-rose-700 font-medium leading-snug">
-                        Odcinamy:{' '}
-                        <span className="font-mono-num font-semibold">
-                          −{Math.round((selectedReadyMadeDims.heightCm - Number(form.wysokosc)) * 10) / 10} cm
-                        </span>{' '}
-                        (z {selectedReadyMadeDims.heightCm} cm na {form.wysokosc} cm)
-                      </div>
-                    )}
                 </div>
 
                 {!isShorteningBottom && style === 'Kółka' && (
@@ -1653,7 +1660,7 @@ export function CalculatorWorkspace({
                           pomiarKolka: e.target.value === 'gora' ? 'gora' : 'drazek',
                         }))
                       }
-                      className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                      className="w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                     >
                       <option value="drazek">
                         Od góry drążka / karnisza (+{EYELET_ROD_OFFSET_CM} cm nad rurką)
@@ -1679,7 +1686,7 @@ export function CalculatorWorkspace({
                       onChange={(e) =>
                         setForm((p) => ({ ...p, zawieszenie: e.target.value === 'dol' ? 'dol' : 'gora' }))
                       }
-                      className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                      className="w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                     >
                       {style === 'Szelki' ? (
                         <>
@@ -1696,97 +1703,115 @@ export function CalculatorWorkspace({
                   </div>
                 )}
 
-                {!isShorteningBottom && style === 'Taśma' && form.zawieszenie === 'dol' && (
-                  <div>
-                    <label
-                      htmlFor="calc-kryza"
-                      className="block text-xs font-medium text-slate-600 mb-1"
-                    >
-                      Kryza (cm, opcjonalnie)
-                    </label>
-                    <input
-                      id="calc-kryza"
-                      type="text"
-                      inputMode="decimal"
-                      value={form.kryza}
-                      onChange={(e) => setForm((p) => ({ ...p, kryza: e.target.value.slice(0, 12) }))}
-                      placeholder="np. 2"
-                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-                    />
-                  </div>
-                )}
+                {/* Paired finishing numeric options (automatically 2-column when 2 apply, 1-column when 1 applies) */}
+                {((!isShortening && type === 'Zasłony') ||
+                  (!isShorteningBottom &&
+                    ((style === 'Taśma' && form.zawieszenie === 'dol') ||
+                      style === 'Żabki' ||
+                      style === 'Tunel'))) && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {!isShortening && type === 'Zasłony' && (
+                      <div
+                        className={
+                          !isShorteningBottom &&
+                          ((style === 'Taśma' && form.zawieszenie === 'dol') ||
+                            style === 'Żabki' ||
+                            style === 'Tunel')
+                            ? ''
+                            : 'col-span-2'
+                        }
+                      >
+                        <label
+                          htmlFor="calc-obszycie"
+                          className="block text-xs font-medium text-slate-600 mb-1"
+                        >
+                          Obszycie dolne (cm)
+                        </label>
+                        <input
+                          id="calc-obszycie"
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          max={50}
+                          step="0.5"
+                          value={form.obszycie}
+                          placeholder="np. 5"
+                          onChange={(e) => setForm((p) => ({ ...p, obszycie: parseNumericInput(e.target.value) }))}
+                          className="w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                        />
+                      </div>
+                    )}
 
-                {!isShortening && type === 'Zasłony' && (
-                  <div>
-                    <label
-                      htmlFor="calc-obszycie"
-                      className="block text-xs font-medium text-slate-600 mb-1"
-                    >
-                      Obszycie dolne (cm)
-                    </label>
-                    <input
-                      id="calc-obszycie"
-                      type="number"
-                      inputMode="decimal"
-                      min={0}
-                      max={50}
-                      step="0.5"
-                      value={form.obszycie}
-                      placeholder="np. 5"
-                      onChange={(e) => setForm((p) => ({ ...p, obszycie: parseNumericInput(e.target.value) }))}
-                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-                    />
-                  </div>
-                )}
+                    {!isShorteningBottom && style === 'Taśma' && form.zawieszenie === 'dol' && (
+                      <div className={!isShortening && type === 'Zasłony' ? '' : 'col-span-2'}>
+                        <label
+                          htmlFor="calc-kryza"
+                          className="block text-xs font-medium text-slate-600 mb-1"
+                        >
+                          Kryza (cm, opcjonalnie)
+                        </label>
+                        <input
+                          id="calc-kryza"
+                          type="text"
+                          inputMode="decimal"
+                          value={form.kryza}
+                          onChange={(e) => setForm((p) => ({ ...p, kryza: e.target.value.slice(0, 12) }))}
+                          placeholder="np. 2"
+                          className="w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                        />
+                      </div>
+                    )}
 
-                {!isShorteningBottom && style === 'Żabki' && (
-                  <div>
-                    <label
-                      htmlFor="calc-obszycie-gora"
-                      className="block text-xs font-medium text-slate-600 mb-1"
-                    >
-                      Obszycie górne (cm)
-                    </label>
-                    <input
-                      id="calc-obszycie-gora"
-                      type="number"
-                      inputMode="decimal"
-                      min={0}
-                      max={30}
-                      step="0.5"
-                      value={form.obszycieGora}
-                      placeholder="np. 5"
-                      onChange={(e) => setForm((p) => ({ ...p, obszycieGora: parseNumericInput(e.target.value) }))}
-                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-                    />
-                  </div>
-                )}
+                    {!isShorteningBottom && style === 'Żabki' && (
+                      <div className={!isShortening && type === 'Zasłony' ? '' : 'col-span-2'}>
+                        <label
+                          htmlFor="calc-obszycie-gora"
+                          className="block text-xs font-medium text-slate-600 mb-1"
+                        >
+                          Obszycie górne (cm)
+                        </label>
+                        <input
+                          id="calc-obszycie-gora"
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          max={30}
+                          step="0.5"
+                          value={form.obszycieGora}
+                          placeholder="np. 5"
+                          onChange={(e) => setForm((p) => ({ ...p, obszycieGora: parseNumericInput(e.target.value) }))}
+                          className="w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                        />
+                      </div>
+                    )}
 
-                {!isShorteningBottom && style === 'Tunel' && (
-                  <div>
-                    <label
-                      htmlFor="calc-tunel"
-                      className="block text-xs font-medium text-slate-600 mb-1"
-                    >
-                      Wysokość tunelu (cm)
-                    </label>
-                    <input
-                      id="calc-tunel"
-                      type="number"
-                      inputMode="decimal"
-                      min={2}
-                      max={30}
-                      step="0.5"
-                      value={form.wysokoscTunelu}
-                      placeholder="np. 8"
-                      onChange={(e) => setForm((p) => ({ ...p, wysokoscTunelu: parseNumericInput(e.target.value) }))}
-                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-                    />
+                    {!isShorteningBottom && style === 'Tunel' && (
+                      <div className={!isShortening && type === 'Zasłony' ? '' : 'col-span-2'}>
+                        <label
+                          htmlFor="calc-tunel"
+                          className="block text-xs font-medium text-slate-600 mb-1"
+                        >
+                          Wysokość tunelu (cm)
+                        </label>
+                        <input
+                          id="calc-tunel"
+                          type="number"
+                          inputMode="decimal"
+                          min={2}
+                          max={30}
+                          step="0.5"
+                          value={form.wysokoscTunelu}
+                          placeholder="np. 8"
+                          onChange={(e) => setForm((p) => ({ ...p, wysokoscTunelu: parseNumericInput(e.target.value) }))}
+                          className="w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {!isShorteningBottom && style === 'Szelki' && (
-                  <>
+                  <div className="grid grid-cols-2 gap-2.5">
                     <div>
                       <label
                         htmlFor="calc-szer-szelki"
@@ -1804,7 +1829,7 @@ export function CalculatorWorkspace({
                         value={form.szerokoscSzelki}
                         placeholder="np. 8"
                         onChange={(e) => setForm((p) => ({ ...p, szerokoscSzelki: parseNumericInput(e.target.value) }))}
-                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                        className="w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                       />
                     </div>
                     <div>
@@ -1824,10 +1849,10 @@ export function CalculatorWorkspace({
                         value={form.wysokoscSzelki}
                         placeholder="np. 10"
                         onChange={(e) => setForm((p) => ({ ...p, wysokoscSzelki: parseNumericInput(e.target.value) }))}
-                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                        className="w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                       />
                     </div>
-                  </>
+                  </div>
                 )}
               </div>
 
@@ -1835,7 +1860,7 @@ export function CalculatorWorkspace({
               {liveBoltWarning && (
                 <div
                   role="alert"
-                  className={`rounded-lg border px-3 py-2.5 text-xs flex items-start gap-2 ${
+                  className={`rounded-lg border px-2.5 py-2 text-xs flex items-start gap-2 ${
                     liveBoltWarning.severity === 'error'
                       ? 'bg-rose-50 border-rose-200 text-rose-900'
                       : 'bg-amber-50 border-amber-200 text-amber-900'
@@ -1855,7 +1880,7 @@ export function CalculatorWorkspace({
 
               {/* Style-specific accessories (hidden when shortening from bottom only) */}
               {!isShorteningBottom && style === 'Kółka' && (
-                <div className="space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label
                       htmlFor="calc-kolka"
@@ -1870,9 +1895,9 @@ export function CalculatorWorkspace({
                         const found = kolkaList.find((k) => k.id === e.target.value) || null;
                         setForm((p) => ({ ...p, selectedKolka: found }));
                       }}
-                      className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                      className="w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                     >
-                      <option value="">— Wybierz kolor kółek —</option>
+                      <option value="">— Kolor kółek —</option>
                       {kolkaList.map((k) => (
                         <option key={k.id} value={k.id}>
                           {getKolkaColorLabel(k)}
@@ -1885,7 +1910,7 @@ export function CalculatorWorkspace({
                       htmlFor="calc-tasma-kolka"
                       className="block text-xs font-medium text-slate-600 mb-1"
                     >
-                      Taśma usztywniająca do kółek
+                      Taśma do kółek
                     </label>
                     <select
                       id="calc-tasma-kolka"
@@ -1894,9 +1919,9 @@ export function CalculatorWorkspace({
                         const found = tasmyKolkaList.find((t) => t.id === e.target.value) || null;
                         setForm((p) => ({ ...p, selectedTasmaKolka: found }));
                       }}
-                      className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                      className="w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                     >
-                      <option value="">— Wybierz taśmę do kółek —</option>
+                      <option value="">— Taśma usztywn. —</option>
                       {tasmyKolkaList.map((t) => (
                         <option key={t.id} value={t.id}>
                           {getTasmaKolkaShortLabel(t)}
@@ -1953,7 +1978,7 @@ export function CalculatorWorkspace({
                           ? 'Ładowanie taśm...'
                           : 'Wyszukaj taśmę marszczącą po ref. lub nazwie...'
                       }
-                      className="w-full min-h-[42px] pl-9 pr-10 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                      className="w-full min-h-[40px] lg:min-h-[36px] pl-9 pr-10 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                     />
                     {(tasmaQuery || form.selectedTasmaMarszczaca) && (
                       <button
@@ -2009,7 +2034,7 @@ export function CalculatorWorkspace({
               )}
 
               {/* Optional Threads (Nici) */}
-              <div className="space-y-2 pt-1">
+              <div className="space-y-1.5 pt-0.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-500">
                     Nici (opcjonalnie)
@@ -2017,7 +2042,7 @@ export function CalculatorWorkspace({
                   <button
                     type="button"
                     onClick={() => setThreadModalOpen(true)}
-                    className="min-h-[36px] inline-flex items-center gap-1 px-2 text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 rounded-md transition-colors"
+                    className="min-h-[32px] inline-flex items-center gap-1 px-2 text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 rounded-md transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Dodaj nici</span>
@@ -2066,23 +2091,23 @@ export function CalculatorWorkspace({
                 )}
               </div>
 
-              {/* Quantity */}
-              <div className="pt-1">
+              {/* Quantity — compact inline row */}
+              <div className="flex items-center justify-between gap-3 pt-0.5">
                 <label
                   htmlFor="calc-ilosc"
-                  className="block text-xs font-semibold text-slate-600 mb-1"
+                  className="text-xs font-semibold text-slate-600 shrink-0"
                 >
                   Ilość sztuk
                 </label>
-                <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden bg-white focus-within:ring-2 focus-within:ring-emerald-600/20 focus-within:border-emerald-600 transition-colors">
+                <div className="flex items-center w-36 border border-slate-300 rounded-lg overflow-hidden bg-white focus-within:ring-2 focus-within:ring-emerald-600/20 focus-within:border-emerald-600 transition-colors">
                   <button
                     type="button"
                     onClick={() => adjustOrderQuantity(-1)}
                     disabled={currentOrderQty <= 1}
-                    className="w-12 h-[42px] flex items-center justify-center bg-slate-50 hover:bg-emerald-50 hover:text-emerald-700 text-slate-600 border-r border-slate-200 disabled:opacity-40 disabled:hover:bg-slate-50 disabled:hover:text-slate-600 disabled:cursor-not-allowed transition-colors shrink-0"
+                    className="w-10 h-9 sm:h-8 flex items-center justify-center bg-slate-50 hover:bg-emerald-50 hover:text-emerald-700 text-slate-600 border-r border-slate-200 disabled:opacity-40 disabled:hover:bg-slate-50 disabled:hover:text-slate-600 disabled:cursor-not-allowed transition-colors shrink-0"
                     aria-label="Zmniejsz ilość sztuk"
                   >
-                    <Minus className="w-4 h-4" />
+                    <Minus className="w-3.5 h-3.5" />
                   </button>
                   <input
                     id="calc-ilosc"
@@ -2095,28 +2120,28 @@ export function CalculatorWorkspace({
                     onChange={(e) => handleOrderQuantityInput(e.target.value, false)}
                     onBlur={() => handleOrderQuantityBlur(false)}
                     aria-label="Ilość sztuk"
-                    className="w-full min-w-0 h-[42px] px-2 text-center text-sm font-mono-num font-semibold text-slate-900 bg-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className="w-full min-w-0 h-9 sm:h-8 px-1.5 text-center text-sm font-mono-num font-semibold text-slate-900 bg-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                   <button
                     type="button"
                     onClick={() => adjustOrderQuantity(1)}
                     disabled={currentOrderQty >= 50}
-                    className="w-12 h-[42px] flex items-center justify-center bg-slate-50 hover:bg-emerald-50 hover:text-emerald-700 text-slate-600 border-l border-slate-200 disabled:opacity-40 disabled:hover:bg-slate-50 disabled:hover:text-slate-600 disabled:cursor-not-allowed transition-colors shrink-0"
+                    className="w-10 h-9 sm:h-8 flex items-center justify-center bg-slate-50 hover:bg-emerald-50 hover:text-emerald-700 text-slate-600 border-l border-slate-200 disabled:opacity-40 disabled:hover:bg-slate-50 disabled:hover:text-slate-600 disabled:cursor-not-allowed transition-colors shrink-0"
                     aria-label="Zwiększ ilość sztuk"
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
 
-              {/* Seamstress / Order Notes — right below quantity */}
-              <div className="space-y-1 pt-1">
+              {/* Seamstress / Order Notes — compact expandable textarea right below quantity */}
+              <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="calc-uwagi"
                     className="block text-xs font-semibold text-slate-500"
                   >
-                    Uwagi dla krawcowej / zlecenia (opcjonalnie)
+                    Uwagi dla krawcowej (opcjonalnie)
                   </label>
                   {form.uwagiKrawcowej.length > 350 && (
                     <span className="text-[11px] font-mono-num text-slate-400">
@@ -2126,7 +2151,7 @@ export function CalculatorWorkspace({
                 </div>
                 <textarea
                   id="calc-uwagi"
-                  rows={2}
+                  rows={1}
                   maxLength={BLUEPRINT_LIMITS.UWAGI_MAX}
                   value={form.uwagiKrawcowej}
                   onChange={(e) =>
@@ -2135,23 +2160,23 @@ export function CalculatorWorkspace({
                       uwagiKrawcowej: e.target.value.slice(0, BLUEPRINT_LIMITS.UWAGI_MAX),
                     }))
                   }
-                  placeholder="np. dopasować wzór (para), lewa/prawa strona, tkanina klienta, termin odbioru..."
-                  className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white resize-y min-h-[60px] focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                  placeholder="np. dopasować wzór (para), lewa/prawa strona, termin odbioru..."
+                  className="w-full px-2.5 py-1.5 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white resize-y min-h-[38px] lg:min-h-[36px] focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
               </div>
             </div>
 
-            {/* Pinned Calculate CTA at bottom of Form card */}
-            <div className="p-3.5 border-t border-slate-100 bg-slate-50/70 shrink-0 space-y-2">
+            {/* Pinned Calculate CTA at bottom of Form card — always visible on desktop */}
+            <div className="p-3 lg:p-2.5 border-t border-slate-100 bg-slate-50/70 shrink-0 space-y-1.5">
               {formHint && (
-                <div className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-2 flex items-start gap-1.5">
+                <div className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5">
                   <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
                   <span>{formHint}</span>
                 </div>
               )}
               <button
                 type="submit"
-                className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white rounded-lg shadow-xs transition-colors ${
+                className={`w-full min-h-[42px] lg:min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white rounded-lg shadow-xs transition-colors ${
                   isQuoteStale
                     ? 'bg-amber-600 hover:bg-amber-700'
                     : 'bg-emerald-700 hover:bg-emerald-800'
@@ -2175,7 +2200,7 @@ export function CalculatorWorkspace({
           ref={quoteSectionRef}
           className={`${
             !hasCalculated ? 'hidden lg:flex' : 'flex'
-          } flex-col gap-2.5 lg:sticky lg:top-16 scroll-mt-14`}
+          } flex-col gap-2.5 lg:h-full lg:min-h-0 scroll-mt-14`}
         >
           {/* Fabric Bolt Limit Warning on Calculated Quote */}
           {calculatedBoltWarning && (
@@ -2519,7 +2544,7 @@ export function CalculatorWorkspace({
 
         {/* Column 3: Technical SVG Visualization — hidden on mobile before first calculation */}
         <section
-          className={`${!hasCalculated ? 'hidden lg:block' : 'block'} lg:sticky lg:top-16`}
+          className={`${!hasCalculated ? 'hidden lg:flex' : 'flex'} flex-col lg:h-full lg:min-h-0`}
         >
           <CurtainSvgPreview
             svgRef={svgRef}

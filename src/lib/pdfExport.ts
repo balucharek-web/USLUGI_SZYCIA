@@ -1,6 +1,12 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import type { CurtainStyle, CurtainType, QuoteLineItem } from '../types/domain';
+import type {
+  CalculatorMode,
+  CurtainStyle,
+  CurtainType,
+  QuoteLineItem,
+  ShorteningSide,
+} from '../types/domain';
 import { formatLineItemQuantity } from './quoteEngine';
 
 // Safe ASCII transliteration fallback used only if custom UTF-8 TTF fonts fail to load
@@ -111,6 +117,8 @@ export async function exportQuoteToPdf(params: {
   orderNumber?: string;
   type: CurtainType;
   style: CurtainStyle;
+  mode?: CalculatorMode;
+  shorteningSide?: ShorteningSide;
   dimensionsSummary: string;
   seamstressNotes?: string;
   items: QuoteLineItem[];
@@ -123,12 +131,15 @@ export async function exportQuoteToPdf(params: {
     orderNumber,
     type,
     style,
+    mode = 'szycie',
+    shorteningSide = 'dol',
     dimensionsSummary,
     seamstressNotes,
     items,
     totalAmount,
     svgElement,
   } = params;
+  const isShortening = mode === 'skracanie';
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const hasUtf8Font = await ensurePolishFonts(doc);
@@ -152,7 +163,11 @@ export async function exportQuoteToPdf(params: {
 
   doc.setTextColor(4, 120, 87);
   doc.setFontSize(8.5);
-  doc.text(txt('USŁUGA SZYCIA NA WYMIAR'), marginX + 27, 20);
+  doc.text(
+    txt(isShortening ? 'USŁUGA SKRACANIA GOTOWCA' : 'USŁUGA SZYCIA NA WYMIAR'),
+    marginX + 27,
+    20
+  );
 
   doc.setTextColor(71, 85, 105);
   doc.setFont(fontFamily, 'normal');
@@ -197,7 +212,12 @@ export async function exportQuoteToPdf(params: {
   doc.setTextColor(15, 23, 42);
   doc.setFont(fontFamily, 'bold');
   doc.setFontSize(10);
-  doc.text(txt(`Konfiguracja: ${type} · ${style}`), marginX + 3.5, 40);
+  const configTitle = isShortening
+    ? shorteningSide === 'gora'
+      ? `Konfiguracja: ${type} · Skracanie od góry (${style})`
+      : `Konfiguracja: ${type} · Skracanie od dołu`
+    : `Konfiguracja: ${type} · ${style}`;
+  doc.text(txt(configTitle), marginX + 3.5, 40);
 
   doc.setFont(fontFamily, 'normal');
   doc.setFontSize(8.8);
@@ -366,7 +386,9 @@ export async function exportQuoteToPdf(params: {
 
   const fileName = orderNumber
     ? `zlecenie_${orderNumber}.pdf`
-    : `wycena_${toAsciiFallback(type)}_${toAsciiFallback(style)}_${today.replace(/\./g, '-')}.pdf`;
+    : isShortening
+      ? `skracanie_${toAsciiFallback(type)}_${shorteningSide}_${today.replace(/\./g, '-')}.pdf`
+      : `wycena_${toAsciiFallback(type)}_${toAsciiFallback(style)}_${today.replace(/\./g, '-')}.pdf`;
   doc.save(fileName);
 }
 

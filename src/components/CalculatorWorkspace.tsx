@@ -11,6 +11,7 @@ import {
   Printer,
   RotateCcw,
   Save,
+  Scissors,
   Search,
   Sparkles,
   Trash2,
@@ -53,6 +54,7 @@ import { restoreSavedLineItem } from '../lib/savedProjectRestore';
 import {
   checkFabricBoltLimits,
   EYELET_ROD_OFFSET_CM,
+  resolveShorteningTier,
 } from '../lib/tailorChecks';
 import { CurtainSvgPreview } from './CurtainSvgPreview';
 import { PrintableQuoteSheet } from './PrintableQuoteSheet';
@@ -100,8 +102,10 @@ function serializeQuoteInput(
   f: CalculatorFormState
 ): string {
   return JSON.stringify({
+    tr: f.tryb,
+    ks: f.kierunekSkracania,
     t,
-    s,
+    s: f.tryb === 'skracanie' && f.kierunekSkracania === 'dol' ? null : s,
     sz: Number(f.szerokosc) || 0,
     wy: Number(f.wysokosc) || 0,
     ob: Number(f.obszycie) || 0,
@@ -123,6 +127,8 @@ function serializeQuoteInput(
 
 function createDefaultFormState(): CalculatorFormState {
   return {
+    tryb: 'szycie',
+    kierunekSkracania: 'dol',
     szerokosc: '',
     wysokosc: '',
     obszycie: '',
@@ -300,6 +306,8 @@ export function CalculatorWorkspace({
     setUndoSnapshot(null);
     const fd = loadedProject.formData || {};
     const nextForm: CalculatorFormState = {
+      tryb: fd.tryb === 'skracanie' ? 'skracanie' : 'szycie',
+      kierunekSkracania: fd.kierunekSkracania === 'gora' ? 'gora' : 'dol',
       szerokosc: Number(fd.szerokosc) || '',
       wysokosc: Number(fd.wysokosc) || '',
       obszycie: fd.obszycie !== undefined && fd.obszycie !== '' ? Number(fd.obszycie) : '',
@@ -393,6 +401,15 @@ export function CalculatorWorkspace({
 
   const hasManualEdits = Object.keys(editedCells).length > 0;
 
+  const isShortening = form.tryb === 'skracanie';
+  const isShorteningBottom = isShortening && form.kierunekSkracania === 'dol';
+  const isShorteningTop = isShortening && form.kierunekSkracania === 'gora';
+
+  const liveShorteningTier = useMemo(() => {
+    if (!isShortening || Number(form.szerokosc) <= 0) return null;
+    return resolveShorteningTier(Number(form.szerokosc), products);
+  }, [isShortening, form.szerokosc, products]);
+
   const liveBoltWarning = useMemo(
     () => checkFabricBoltLimits({ type, style, form }),
     [type, style, form]
@@ -469,20 +486,22 @@ export function CalculatorWorkspace({
       nextMissing.type = true;
       missingLabels.push('rodzaj dekoracji');
     }
-    if (!style) {
+    if (!isShorteningBottom && !style) {
       nextMissing.style = true;
-      missingLabels.push('styl zawieszenia');
+      missingLabels.push(isShorteningTop ? 'nowe zawieszenie u góry' : 'styl zawieszenia');
     }
     if (Number(form.szerokosc) <= 0) {
       nextMissing.szerokosc = true;
-      missingLabels.push('szerokość');
+      missingLabels.push(isShortening ? 'szerokość gotowca' : 'szerokość');
     }
     if (Number(form.wysokosc) <= 0) {
       nextMissing.wysokosc = true;
-      missingLabels.push('wysokość');
+      missingLabels.push(isShortening ? 'wysokość docelowa' : 'wysokość');
     }
 
-    if (missingLabels.length > 0 || !type || !style) {
+    const effectiveStyle: CurtainStyle | null = isShorteningBottom ? (style ?? 'Żabki') : style;
+
+    if (missingLabels.length > 0 || !type || !effectiveStyle) {
       setMissingFields(nextMissing);
       setFormHint(`Uzupełnij wymagane pola: ${missingLabels.join(', ')}.`);
       if (nextMissing.szerokosc) {
@@ -495,7 +514,7 @@ export function CalculatorWorkspace({
 
     setSaveFeedback(null);
     setUndoSnapshot(null);
-    runCalculation(type, style, form, true);
+    runCalculation(type, effectiveStyle, form, true);
   };
 
   const handleRestoreCalculated = () => {
@@ -641,6 +660,7 @@ export function CalculatorWorkspace({
       type ||
         style ||
         hasCalculated ||
+        form.tryb === 'skracanie' ||
         form.szerokosc !== '' ||
         form.wysokosc !== '' ||
         form.selectedFabric ||
@@ -703,36 +723,52 @@ export function CalculatorWorkspace({
     const snapForm = calculatedSnapshot?.form ?? form;
     const snapType = calculatedSnapshot?.type ?? type;
     const snapStyle = calculatedSnapshot?.style ?? style;
+    const snapIsShortening = snapForm.tryb === 'skracanie';
+    const snapIsShorteningBottom = snapIsShortening && snapForm.kierunekSkracania === 'dol';
     const qty = Math.max(1, Math.round(Number(snapForm.iloscZamowienia) || 1));
-    const parts = [
-      `Szerokość: ${Number(snapForm.szerokosc) || 0} cm`,
-      `Wysokość: ${Number(snapForm.wysokosc) || 0} cm`,
-      `Ilość: ${qty} ${odmianaSztuka(qty)}`,
-    ];
-    if (snapType === 'Zasłony' && Number(snapForm.obszycie) > 0) parts.push(`Obszycie dolne: ${snapForm.obszycie} cm`);
-    if (snapStyle === 'Żabki' && Number(snapForm.obszycieGora) > 0) parts.push(`Obszycie górne: ${snapForm.obszycieGora} cm`);
-    if (snapStyle === 'Szelki') {
-      parts.push(`Szelki: ${Number(snapForm.szerokoscSzelki) || 0}×${Number(snapForm.wysokoscSzelki) || 0} cm`);
-      parts.push(`Zawieszenie: ${snapForm.zawieszenie === 'gora' ? 'od góry' : 'od dołu'}`);
-    }
-    if (snapStyle === 'Taśma') {
-      parts.push(`Zawieszenie: ${snapForm.zawieszenie === 'gora' ? 'od góry' : 'od dołu'}`);
-      if (snapForm.zawieszenie === 'dol' && snapForm.kryza) parts.push(`Kryza: ${snapForm.kryza} cm`);
-    }
-    if (snapStyle === 'Kółka') {
+    const parts: string[] = [];
+
+    if (snapIsShortening) {
       parts.push(
-        snapForm.pomiarKolka === 'drazek'
-          ? `Pomiar: od góry drążka (+${EYELET_ROD_OFFSET_CM} cm nad rurką · całk. ${(Number(snapForm.wysokosc) || 0) + EYELET_ROD_OFFSET_CM} cm)`
-          : 'Pomiar: od góry zasłony (ponad kółkami)'
+        `Skracanie gotowca: ${snapForm.kierunekSkracania === 'gora' ? 'od góry (nowe zawieszenie)' : 'od dołu'}`
       );
     }
-    if (snapStyle === 'Tunel' && Number(snapForm.wysokoscTunelu) > 0) parts.push(`Tunel: ${snapForm.wysokoscTunelu} cm`);
+
+    parts.push(
+      `Szerokość: ${Number(snapForm.szerokosc) || 0} cm`,
+      `${snapIsShortening ? 'Wysokość docelowa' : 'Wysokość'}: ${Number(snapForm.wysokosc) || 0} cm`,
+      `Ilość: ${qty} ${odmianaSztuka(qty)}`
+    );
+
+    if (snapType === 'Zasłony' && Number(snapForm.obszycie) > 0 && !(snapIsShortening && snapForm.kierunekSkracania === 'gora')) {
+      parts.push(`Obszycie dolne: ${snapForm.obszycie} cm`);
+    }
+    if (!snapIsShorteningBottom) {
+      if (snapStyle === 'Żabki' && Number(snapForm.obszycieGora) > 0) parts.push(`Obszycie górne: ${snapForm.obszycieGora} cm`);
+      if (snapStyle === 'Szelki') {
+        parts.push(`Szelki: ${Number(snapForm.szerokoscSzelki) || 0}×${Number(snapForm.wysokoscSzelki) || 0} cm`);
+        parts.push(`Zawieszenie: ${snapForm.zawieszenie === 'gora' ? 'od góry' : 'od dołu'}`);
+      }
+      if (snapStyle === 'Taśma') {
+        parts.push(`Zawieszenie: ${snapForm.zawieszenie === 'gora' ? 'od góry' : 'od dołu'}`);
+        if (snapForm.zawieszenie === 'dol' && snapForm.kryza) parts.push(`Kryza: ${snapForm.kryza} cm`);
+      }
+      if (snapStyle === 'Kółka') {
+        parts.push(
+          snapForm.pomiarKolka === 'drazek'
+            ? `Pomiar: od góry drążka (+${EYELET_ROD_OFFSET_CM} cm nad rurką · całk. ${(Number(snapForm.wysokosc) || 0) + EYELET_ROD_OFFSET_CM} cm)`
+            : 'Pomiar: od góry zasłony (ponad kółkami)'
+        );
+      }
+      if (snapStyle === 'Tunel' && Number(snapForm.wysokoscTunelu) > 0) parts.push(`Tunel: ${snapForm.wysokoscTunelu} cm`);
+    }
     return parts.join(' · ');
   };
 
   const handleExportPdf = async () => {
     const snapType = calculatedSnapshot?.type ?? type;
     const snapStyle = calculatedSnapshot?.style ?? style;
+    const snapForm = calculatedSnapshot?.form ?? form;
     if (quoteItems.length === 0 || !snapType || !snapStyle || exportingPdf) return;
     setExportingPdf(true);
     try {
@@ -744,6 +780,8 @@ export function CalculatorWorkspace({
         orderNumber: activeOrderNumber,
         type: snapType,
         style: snapStyle,
+        mode: snapForm.tryb,
+        shorteningSide: snapForm.kierunekSkracania,
         dimensionsSummary: buildDimensionsSummary(),
         seamstressNotes: notes || undefined,
         items: quoteItems,
@@ -811,6 +849,8 @@ export function CalculatorWorkspace({
         type: snapType,
         style: snapStyle,
         formData: {
+          tryb: snapForm.tryb,
+          kierunekSkracania: snapForm.kierunekSkracania,
           szerokosc: Number(snapForm.szerokosc) || 0,
           wysokosc: Number(snapForm.wysokosc) || 0,
           obszycie: Number(snapForm.obszycie) || 0,
@@ -969,8 +1009,48 @@ export function CalculatorWorkspace({
             className="flex flex-col"
           >
             <div className="p-4 space-y-3">
-              {/* Type & Style Segmented Selectors */}
+              {/* Service Mode Switch: Szycie na wymiar vs Skracanie gotowca */}
               <div className="space-y-2.5">
+                <div>
+                  <span className="block text-xs font-semibold text-slate-600 mb-1">
+                    Rodzaj usługi
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200/80">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm((prev) => ({ ...prev, tryb: 'szycie' }));
+                        setMissingFields((prev) => ({ ...prev, style: false }));
+                        setFormHint(null);
+                      }}
+                      className={`min-h-[38px] px-2.5 py-1.5 text-xs sm:text-[13px] font-semibold rounded-md transition-colors flex items-center justify-center gap-1.5 ${
+                        !isShortening
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Calculator className="w-3.5 h-3.5 shrink-0" />
+                      <span>Szycie na wymiar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm((prev) => ({ ...prev, tryb: 'skracanie' }));
+                        setMissingFields((prev) => ({ ...prev, style: false }));
+                        setFormHint(null);
+                      }}
+                      className={`min-h-[38px] px-2.5 py-1.5 text-xs sm:text-[13px] font-semibold rounded-md transition-colors flex items-center justify-center gap-1.5 ${
+                        isShortening
+                          ? 'bg-emerald-700 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Scissors className="w-3.5 h-3.5 shrink-0" />
+                      <span>Skracanie gotowca</span>
+                    </button>
+                  </div>
+                </div>
+
                 <div>
                   <span
                     className={`block text-xs font-semibold mb-1 ${
@@ -1006,54 +1086,101 @@ export function CalculatorWorkspace({
                   </div>
                 </div>
 
-                <div>
-                  <span
-                    className={`block text-xs font-semibold mb-1 ${
-                      missingFields.style ? 'text-rose-700' : 'text-slate-600'
-                    }`}
-                  >
-                    Styl zawieszenia
-                  </span>
-                  <div
-                    className={`grid grid-cols-5 gap-1.5 rounded-lg transition-colors ${
-                      missingFields.style ? 'ring-2 ring-rose-500/40 p-0.5 -m-0.5' : ''
-                    }`}
-                  >
-                    {CURTAIN_STYLES.map((s) => (
+                {isShortening && (
+                  <div>
+                    <span className="block text-xs font-semibold text-slate-600 mb-1">
+                      Skąd skracamy gotowiec?
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
                       <button
-                        key={s}
                         type="button"
                         onClick={() => {
-                          setStyle(s);
+                          setForm((prev) => ({ ...prev, kierunekSkracania: 'dol' }));
                           setMissingFields((prev) => ({ ...prev, style: false }));
+                          setFormHint(null);
                         }}
-                        className={`min-h-[40px] px-1.5 py-2 text-xs sm:text-[13px] font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-                          style === s
+                        className={`min-h-[42px] px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg border transition-colors ${
+                          form.kierunekSkracania === 'dol'
                             ? 'bg-slate-900 text-white border-slate-900'
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                         }`}
                       >
-                        {s}
+                        Od dołu
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm((prev) => ({ ...prev, kierunekSkracania: 'gora' }));
+                          setFormHint(null);
+                        }}
+                        className={`min-h-[42px] px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg border transition-colors ${
+                          form.kierunekSkracania === 'gora'
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        Od góry
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                      {form.kierunekSkracania === 'dol'
+                        ? 'Samo skracanie gotowca od dołu — cena zależy wyłącznie od szerokości.'
+                        : 'Skracanie od góry wymaga ponownego wykończenia góry — wybierz docelowe zawieszenie poniżej.'}
+                    </p>
                   </div>
-                </div>
+                )}
+
+                {!isShorteningBottom && (
+                  <div>
+                    <span
+                      className={`block text-xs font-semibold mb-1 ${
+                        missingFields.style ? 'text-rose-700' : 'text-slate-600'
+                      }`}
+                    >
+                      {isShorteningTop ? 'Nowe zawieszenie u góry' : 'Styl zawieszenia'}
+                    </span>
+                    <div
+                      className={`grid grid-cols-5 gap-1.5 rounded-lg transition-colors ${
+                        missingFields.style ? 'ring-2 ring-rose-500/40 p-0.5 -m-0.5' : ''
+                      }`}
+                    >
+                      {CURTAIN_STYLES.map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            setStyle(s);
+                            setMissingFields((prev) => ({ ...prev, style: false }));
+                          }}
+                          className={`min-h-[40px] px-1.5 py-2 text-xs sm:text-[13px] font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                            style === s
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <hr className="border-slate-100" />
 
-              {/* Fabric Autocomplete */}
-              <div className="relative">
-                <label
-                  htmlFor="calc-fabric-search"
-                  className="block text-xs font-semibold text-slate-600 mb-1"
-                >
-                  {type === 'Firany'
-                    ? 'Firana z katalogu'
-                    : type === 'Zasłony'
-                      ? 'Tkanina zasłonowa'
-                      : 'Tkanina / firana z katalogu'}
-                </label>
+              {/* Fabric Autocomplete (hidden in Skracanie gotowca mode) */}
+              {!isShortening && (
+                <div className="relative">
+                  <label
+                    htmlFor="calc-fabric-search"
+                    className="block text-xs font-semibold text-slate-600 mb-1"
+                  >
+                    {type === 'Firany'
+                      ? 'Firana z katalogu'
+                      : type === 'Zasłony'
+                        ? 'Tkanina zasłonowa'
+                        : 'Tkanina / firana z katalogu'}
+                  </label>
                 <div className="relative">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -1144,7 +1271,8 @@ export function CalculatorWorkspace({
                     )}
                   </div>
                 )}
-              </div>
+                </div>
+              )}
 
               {/* Core Dimensions & Finishing — stacked one after another */}
               <div className="space-y-2.5">
@@ -1155,7 +1283,7 @@ export function CalculatorWorkspace({
                       missingFields.szerokosc ? 'text-rose-700 font-semibold' : 'text-slate-600'
                     }`}
                   >
-                    Szerokość (cm)
+                    {isShortening ? 'Szerokość gotowca (cm)' : 'Szerokość (cm)'}
                   </label>
                   <input
                     ref={szerokoscInputRef}
@@ -1180,6 +1308,25 @@ export function CalculatorWorkspace({
                         : 'border-slate-300 focus:ring-emerald-600/20 focus:border-emerald-600'
                     }`}
                   />
+                  {isShortening && (
+                    <div
+                      className={`mt-1 text-[11px] leading-snug ${
+                        liveShorteningTier?.exceedsMaxTier ? 'text-amber-800 font-medium' : 'text-slate-500'
+                      }`}
+                    >
+                      {liveShorteningTier ? (
+                        <>
+                          Próg cennika: <span className="font-semibold text-slate-700">{liveShorteningTier.rangeLabel}</span>{' '}
+                          · ref. <span className="font-mono-num">{liveShorteningTier.referencja}</span> ·{' '}
+                          <span className="font-mono-num font-semibold text-emerald-700">
+                            {formatPln(liveShorteningTier.cena)} / szt.
+                          </span>
+                        </>
+                      ) : (
+                        'Stawka z cennika sklepu dobiera się automatycznie: do 150 cm / 151–200 cm / 201–300 cm.'
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1189,7 +1336,7 @@ export function CalculatorWorkspace({
                       missingFields.wysokosc ? 'text-rose-700 font-semibold' : 'text-slate-600'
                     }`}
                   >
-                    Wysokość (cm)
+                    {isShortening ? 'Wysokość docelowa (cm)' : 'Wysokość (cm)'}
                   </label>
                   <input
                     ref={wysokoscInputRef}
@@ -1216,7 +1363,7 @@ export function CalculatorWorkspace({
                   />
                 </div>
 
-                {style === 'Kółka' && (
+                {!isShorteningBottom && style === 'Kółka' && (
                   <div>
                     <label
                       htmlFor="calc-pomiar-kolka"
@@ -1245,7 +1392,7 @@ export function CalculatorWorkspace({
                   </div>
                 )}
 
-                {(style === 'Szelki' || style === 'Taśma') && (
+                {!isShorteningBottom && (style === 'Szelki' || style === 'Taśma') && (
                   <div>
                     <label
                       htmlFor="calc-zawieszenie"
@@ -1276,7 +1423,7 @@ export function CalculatorWorkspace({
                   </div>
                 )}
 
-                {style === 'Taśma' && form.zawieszenie === 'dol' && (
+                {!isShorteningBottom && style === 'Taśma' && form.zawieszenie === 'dol' && (
                   <div>
                     <label
                       htmlFor="calc-kryza"
@@ -1296,13 +1443,13 @@ export function CalculatorWorkspace({
                   </div>
                 )}
 
-                {type === 'Zasłony' && (
+                {type === 'Zasłony' && !isShorteningTop && (
                   <div>
                     <label
                       htmlFor="calc-obszycie"
                       className="block text-xs font-medium text-slate-600 mb-1"
                     >
-                      Obszycie dolne (cm)
+                      {isShorteningBottom ? 'Obszycie dolne (cm, opcjonalnie)' : 'Obszycie dolne (cm)'}
                     </label>
                     <input
                       id="calc-obszycie"
@@ -1319,7 +1466,7 @@ export function CalculatorWorkspace({
                   </div>
                 )}
 
-                {style === 'Żabki' && (
+                {!isShorteningBottom && style === 'Żabki' && (
                   <div>
                     <label
                       htmlFor="calc-obszycie-gora"
@@ -1342,7 +1489,7 @@ export function CalculatorWorkspace({
                   </div>
                 )}
 
-                {style === 'Tunel' && (
+                {!isShorteningBottom && style === 'Tunel' && (
                   <div>
                     <label
                       htmlFor="calc-tunel"
@@ -1365,7 +1512,7 @@ export function CalculatorWorkspace({
                   </div>
                 )}
 
-                {style === 'Szelki' && (
+                {!isShorteningBottom && style === 'Szelki' && (
                   <>
                     <div>
                       <label
@@ -1433,8 +1580,8 @@ export function CalculatorWorkspace({
                 </div>
               )}
 
-              {/* Style-specific accessories */}
-              {style === 'Kółka' && (
+              {/* Style-specific accessories (hidden when shortening from bottom only) */}
+              {!isShorteningBottom && style === 'Kółka' && (
                 <div className="space-y-2.5">
                   <div>
                     <label
@@ -1487,7 +1634,7 @@ export function CalculatorWorkspace({
                 </div>
               )}
 
-              {style === 'Taśma' && (
+              {!isShorteningBottom && style === 'Taśma' && (
                 <div className="relative">
                   <label
                     htmlFor="calc-tasma-marsz"

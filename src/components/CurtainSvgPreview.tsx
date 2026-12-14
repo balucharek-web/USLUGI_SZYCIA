@@ -38,10 +38,13 @@ export function CurtainSvgPreview({
   const ilosc = Math.max(1, Math.round(Number(form.iloscZamowienia) || 1));
   const kryza = form.kryza?.trim() || '';
   const kryzaNum = parseFloat(kryza.replace(',', '.')) || 0;
+  const isShortening = form.tryb === 'skracanie';
+  const isShorteningBottom = isShortening && form.kierunekSkracania === 'dol';
+  const isShorteningTop = isShortening && form.kierunekSkracania === 'gora';
 
-  const hasPreviewData = Boolean(visible && type && style && szerokosc > 0 && wysokosc > 0);
+  const hasPreviewData = Boolean(visible && type && (style || isShorteningBottom) && szerokosc > 0 && wysokosc > 0);
 
-  if (!hasPreviewData || !type || !style) {
+  if (!hasPreviewData || !type || (!style && !isShorteningBottom)) {
     if (bare) return null;
     return (
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs p-3.5 flex flex-col lg:h-full lg:min-h-0">
@@ -75,30 +78,35 @@ export function CurtainSvgPreview({
   const fabricW = 280;
   const fabricBottomY = 328;
 
+  const activeStyle: CurtainStyle | null = isShorteningBottom ? null : style;
+
   // Consistent rod & top-edge geometry per style
-  const hasKryza = style === 'Taśma' && form.zawieszenie === 'dol' && kryzaNum > 0;
+  const hasKryza = activeStyle === 'Taśma' && form.zawieszenie === 'dol' && kryzaNum > 0;
   const kryzaPx = hasKryza ? Math.min(22, Math.max(12, Math.round(kryzaNum * 5))) : 0;
   const loopHeightPx =
-    style === 'Szelki'
+    activeStyle === 'Szelki'
       ? Math.min(44, Math.max(26, Math.round((wysokoscSzelki || 10) * 3.2)))
       : 0;
 
   let rodY = 60;
   let fabricY = 78;
 
-  if (style === 'Kółka') {
+  if (isShorteningBottom) {
+    rodY = 58;
+    fabricY = 72;
+  } else if (activeStyle === 'Kółka') {
     fabricY = 66;
     rodY = fabricY + 18; // Rod passes straight through the eyelet centers
-  } else if (style === 'Szelki') {
+  } else if (activeStyle === 'Szelki') {
     rodY = 64;
     fabricY = rodY + loopHeightPx; // Loops hang from rod down to top of curtain panel
-  } else if (style === 'Tunel') {
+  } else if (activeStyle === 'Tunel') {
     fabricY = 70;
     rodY = fabricY + 16; // Rod passes through the center of the top tunnel pocket
-  } else if (style === 'Żabki') {
+  } else if (activeStyle === 'Żabki') {
     rodY = 58;
     fabricY = 80; // Rod -> rings -> clips holding top edge of fabric
-  } else if (style === 'Taśma') {
+  } else if (activeStyle === 'Taśma') {
     rodY = 58;
     // Hook hangs down to y = 78; if kryza is active, top of fabric rises above the hook point
     fabricY = hasKryza ? Math.max(60, 78 - kryzaPx) : 78;
@@ -113,7 +121,11 @@ export function CurtainSvgPreview({
   let heightMeasureLabel = 'od góry tkaniny';
   let heightMeasureShort = 'od góry tkaniny';
 
-  if (style === 'Szelki') {
+  if (isShorteningBottom) {
+    dimTopY = fabricY;
+    heightMeasureLabel = 'wysokość docelowa po skróceniu od dołu';
+    heightMeasureShort = 'skracanie od dołu';
+  } else if (activeStyle === 'Szelki') {
     if (form.zawieszenie === 'gora') {
       dimTopY = rodY - 4; // Top of szelki / karnisz
       heightMeasureLabel = 'od góry szelki / drążka (z szelkami)';
@@ -123,7 +135,7 @@ export function CurtainSvgPreview({
       heightMeasureLabel = 'od dołu szelki (sama tkanina)';
       heightMeasureShort = 'od dołu szelki';
     }
-  } else if (style === 'Taśma') {
+  } else if (activeStyle === 'Taśma') {
     if (form.zawieszenie === 'gora') {
       dimTopY = rodY - 3; // Top of karnisz
       heightMeasureLabel = 'od góry drążka / karnisza';
@@ -135,7 +147,7 @@ export function CurtainSvgPreview({
         : 'od dołu żabki / haczyka';
       heightMeasureShort = 'od dołu żabki';
     }
-  } else if (style === 'Kółka') {
+  } else if (activeStyle === 'Kółka') {
     if (form.pomiarKolka === 'drazek') {
       dimTopY = rodY - 3; // Top edge of the curtain rod inside eyelets
       heightMeasureLabel = `od góry drążka (+${EYELET_ROD_OFFSET_CM} cm nad rurką · całk. ${wysokosc + EYELET_ROD_OFFSET_CM} cm)`;
@@ -145,11 +157,11 @@ export function CurtainSvgPreview({
       heightMeasureLabel = 'od góry zasłony (ponad kółkami)';
       heightMeasureShort = 'od góry (kółka)';
     }
-  } else if (style === 'Żabki') {
+  } else if (activeStyle === 'Żabki') {
     dimTopY = fabricY; // Clip grip point at top edge of curtain
     heightMeasureLabel = 'od dołu żabki (góra tkaniny)';
     heightMeasureShort = 'od dołu żabki';
-  } else if (style === 'Tunel') {
+  } else if (activeStyle === 'Tunel') {
     dimTopY = fabricY; // Top edge of tunnel
     heightMeasureLabel = 'od góry tunelu';
     heightMeasureShort = 'od góry tunelu';
@@ -195,22 +207,27 @@ export function CurtainSvgPreview({
 
   // Top title callout above the rod
   let topHeaderText = '';
-  if (style === 'Kółka') {
+  if (isShorteningBottom) {
+    topHeaderText = `SKRACANIE GOTOWCA OD DOŁU · ${type.toUpperCase()}`;
+  } else if (activeStyle === 'Kółka') {
     topHeaderText = `KÓŁKA: ${exactRingsCount} szt. · TAŚMA USZTYWNIAJĄCA ${form.selectedTasmaKolka?.rozmiar || '10'} cm`;
-  } else if (style === 'Szelki') {
+  } else if (activeStyle === 'Szelki') {
     const szDims =
       szerokoscSzelki > 0 || wysokoscSzelki > 0
         ? ` · ${szerokoscSzelki || '?'}×${wysokoscSzelki || '?'} cm`
         : '';
     topHeaderText = `SZELKI: ${exactSzelkiCount} szt.${szDims}`;
-  } else if (style === 'Taśma') {
+  } else if (activeStyle === 'Taśma') {
     const tapeSize = form.selectedTasmaMarszczaca?.rozmiar || '5';
     const tapeRatio = form.selectedTasmaMarszczaca?.marszczenie || 2;
     topHeaderText = `TAŚMA MARSZCZĄCA ${tapeSize} cm (1:${tapeRatio})${hasKryza ? ` · KRYZA ${kryza} cm` : ''}`;
-  } else if (style === 'Żabki') {
+  } else if (activeStyle === 'Żabki') {
     topHeaderText = obszycieGora > 0 ? `ŻABKI · OBSZYCIE GÓRNE: ${obszycieGora} cm` : 'ZAWIESZENIE NA ŻABKACH';
-  } else if (style === 'Tunel') {
+  } else if (activeStyle === 'Tunel') {
     topHeaderText = wysokoscTunelu > 0 ? `TUNEL NA KARNISZ: ${wysokoscTunelu} cm` : 'TUNEL NA KARNISZ';
+  }
+  if (isShorteningTop) {
+    topHeaderText = `SKRACANIE OD GÓRY · ${topHeaderText}`;
   }
 
   const svgNode = (
@@ -313,7 +330,7 @@ export function CurtainSvgPreview({
           </g>
 
           {/* === SZELKI: Exact calculated count of loops hanging from rod === */}
-          {style === 'Szelki' && (
+          {activeStyle === 'Szelki' && (
             <g>
               {loopLeftPositions.map((lx, i) => (
                 <g key={i}>
@@ -386,7 +403,7 @@ export function CurtainSvgPreview({
           )}
 
           {/* === ŻABKI: Rings + alligator clips hanging from karnisz to fabric === */}
-          {style === 'Żabki' && (
+          {activeStyle === 'Żabki' && (
             <g>
               {clipPositions.map((cx, i) => (
                 <g key={i}>
@@ -421,7 +438,7 @@ export function CurtainSvgPreview({
           )}
 
           {/* === TAŚMA: Rings + hooks hanging from karnisz (behind kryza if present) === */}
-          {style === 'Taśma' && (
+          {activeStyle === 'Taśma' && (
             <g>
               {clipPositions.map((cx, i) => (
                 <g key={i}>
@@ -476,7 +493,7 @@ export function CurtainSvgPreview({
           })}
 
           {/* === KÓŁKA: Stiffening band + EXACT count of eyelets with rod visible inside === */}
-          {style === 'Kółka' && (
+          {activeStyle === 'Kółka' && (
             <g>
               <rect
                 x={fabricX}
@@ -556,7 +573,7 @@ export function CurtainSvgPreview({
           )}
 
           {/* === TAŚMA MARSZCZĄCA + KRYZA (when od dołu + kryza) === */}
-          {style === 'Taśma' && (
+          {activeStyle === 'Taśma' && (
             <g>
               {/* Highlighted kryza ruffle band above tape when active */}
               {hasKryza && (
@@ -625,7 +642,7 @@ export function CurtainSvgPreview({
           )}
 
           {/* === ŻABKI: Top hem line === */}
-          {style === 'Żabki' && obszycieGora > 0 && (
+          {activeStyle === 'Żabki' && obszycieGora > 0 && (
             <g>
               <line
                 x1={fabricX}
@@ -650,7 +667,7 @@ export function CurtainSvgPreview({
           )}
 
           {/* === TUNEL: Top fabric sleeve with dashed karnisz running inside === */}
-          {style === 'Tunel' && (
+          {activeStyle === 'Tunel' && (
             <g>
               <rect
                 x={fabricX}
@@ -687,8 +704,96 @@ export function CurtainSvgPreview({
             </g>
           )}
 
-          {/* === BOTTOM HEM (Zasłony only) === */}
-          {type === 'Zasłony' && obszycie > 0 && (
+          {/* === SHORTENING: Ready-made top/bottom cut indicators === */}
+          {isShorteningBottom && (
+            <g>
+              <rect
+                x={fabricX + 1}
+                y={fabricY + 1}
+                width={fabricW - 2}
+                height={24}
+                fill="#f1f5f9"
+                fillOpacity="0.85"
+              />
+              <text
+                x="240"
+                y={fabricY + 16}
+                textAnchor="middle"
+                fontSize="9.5"
+                fill="#475569"
+                fontWeight="600"
+              >
+                GÓRA GOTOWCA (BEZ ZMIAN)
+              </text>
+              {/* Dashed red/amber cut line at bottom */}
+              <line
+                x1={fabricX - 10}
+                y1={fabricBottomY}
+                x2={fabricX + fabricW + 10}
+                y2={fabricBottomY}
+                stroke="#b45309"
+                strokeWidth="2"
+                strokeDasharray="6 4"
+              />
+              <rect
+                x={fabricX + 58}
+                y={fabricBottomY - (type === 'Zasłony' && obszycie > 0 ? 44 : 24)}
+                width={fabricW - 116}
+                height={18}
+                rx="4"
+                fill="#fef3c7"
+                stroke="#d97706"
+                strokeWidth="1"
+              />
+              <text
+                x="240"
+                y={fabricBottomY - (type === 'Zasłony' && obszycie > 0 ? 32 : 12)}
+                textAnchor="middle"
+                fontSize="9.5"
+                fill="#92400e"
+                fontWeight="700"
+              >
+                LINIA SKRACANIA (OD DOŁU)
+              </text>
+            </g>
+          )}
+
+          {isShorteningTop && (
+            <g>
+              <line
+                x1={fabricX - 10}
+                y1={fabricY}
+                x2={fabricX + fabricW + 10}
+                y2={fabricY}
+                stroke="#b45309"
+                strokeWidth="2"
+                strokeDasharray="6 4"
+              />
+              <rect
+                x={fabricX + 46}
+                y={fabricBottomY - 24}
+                width={fabricW - 92}
+                height={18}
+                rx="4"
+                fill="#f1f5f9"
+                stroke="#94a3b8"
+                strokeWidth="0.9"
+              />
+              <text
+                x="240"
+                y={fabricBottomY - 12}
+                textAnchor="middle"
+                fontSize="9"
+                fill="#475569"
+                fontWeight="600"
+              >
+                DÓŁ GOTOWCA (BEZ ZMIAN)
+              </text>
+            </g>
+          )}
+
+          {/* === BOTTOM HEM (Zasłony only — not shown when shortening from top) === */}
+          {type === 'Zasłony' && obszycie > 0 && !isShorteningTop && (
             <g>
               <line
                 x1={fabricX}
@@ -825,7 +930,11 @@ export function CurtainSvgPreview({
           Wizualizacja produktu
         </span>
         <span className="text-xs font-medium text-slate-500 truncate">
-          {type} · {style} ({ilosc} {odmianaSztuka(ilosc)})
+          {isShorteningBottom
+            ? `Skracanie od dołu · ${type} (${ilosc} ${odmianaSztuka(ilosc)})`
+            : isShorteningTop
+              ? `Skracanie od góry · ${type} · ${activeStyle} (${ilosc} ${odmianaSztuka(ilosc)})`
+              : `${type} · ${activeStyle} (${ilosc} ${odmianaSztuka(ilosc)})`}
         </span>
       </div>
 
@@ -843,30 +952,30 @@ export function CurtainSvgPreview({
           <span className="text-slate-500">Wysokość:</span>
           <span className="font-mono-num font-semibold text-slate-900">
             {wysokosc} cm
-            {style === 'Kółka' && form.pomiarKolka === 'drazek'
+            {activeStyle === 'Kółka' && form.pomiarKolka === 'drazek'
               ? ` (całk. ${wysokosc + EYELET_ROD_OFFSET_CM})`
               : ''}
           </span>
         </div>
-        {type === 'Zasłony' && obszycie > 0 && (
+        {type === 'Zasłony' && obszycie > 0 && !isShorteningTop && (
           <div className="flex items-center justify-between">
             <span className="text-slate-500">Obszycie dół:</span>
             <span className="font-mono-num font-semibold text-slate-900">{obszycie} cm</span>
           </div>
         )}
-        {style === 'Żabki' && obszycieGora > 0 && (
+        {activeStyle === 'Żabki' && obszycieGora > 0 && (
           <div className="flex items-center justify-between">
             <span className="text-slate-500">Obszycie góra:</span>
             <span className="font-mono-num font-semibold text-slate-900">{obszycieGora} cm</span>
           </div>
         )}
-        {style === 'Tunel' && wysokoscTunelu > 0 && (
+        {activeStyle === 'Tunel' && wysokoscTunelu > 0 && (
           <div className="flex items-center justify-between">
             <span className="text-slate-500">Tunel:</span>
             <span className="font-mono-num font-semibold text-slate-900">{wysokoscTunelu} cm</span>
           </div>
         )}
-        {style === 'Kółka' && (
+        {activeStyle === 'Kółka' && (
           <div className="flex items-center justify-between">
             <span className="text-slate-500">Kółka:</span>
             <span className="font-mono-num font-semibold text-slate-900">
@@ -874,7 +983,7 @@ export function CurtainSvgPreview({
             </span>
           </div>
         )}
-        {style === 'Szelki' && (
+        {activeStyle === 'Szelki' && (
           <div className="flex items-center justify-between">
             <span className="text-slate-500">Szelki:</span>
             <span className="font-mono-num font-semibold text-slate-900">
@@ -889,10 +998,10 @@ export function CurtainSvgPreview({
           </div>
         )}
         <div className="flex items-center justify-between gap-1">
-          <span className="text-slate-500 shrink-0">Pomiar:</span>
+          <span className="text-slate-500 shrink-0">{isShorteningBottom ? 'Zakres:' : 'Pomiar:'}</span>
           <span className="font-semibold text-emerald-800 truncate">{heightMeasureShort}</span>
         </div>
-        {form.selectedFabric && (
+        {!isShortening && form.selectedFabric && (
           <div className="col-span-2 flex items-center justify-between gap-2 pt-0.5 text-slate-500">
             <span className="shrink-0">Tkanina:</span>
             <span className="font-mono-num font-semibold text-slate-800 truncate">

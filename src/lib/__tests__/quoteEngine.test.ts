@@ -12,8 +12,10 @@ import {
   checkFabricBoltLimits,
   EYELET_ROD_OFFSET_CM,
   extractBoltSizeCm,
+  resolveShorteningTier,
   roundToEvenRings,
 } from '../tailorChecks';
+import { restoreSavedLineItem } from '../savedProjectRestore';
 import {
   filterAndRankProducts,
   getKolkaColorLabel,
@@ -122,6 +124,8 @@ const STORE_PRODUCTS: StoreProduct[] = [
 
 function makeBaseForm(overrides: Partial<CalculatorFormState> = {}): CalculatorFormState {
   return {
+    tryb: 'szycie',
+    kierunekSkracania: 'dol',
     selectedFabric: STORE_PRODUCTS.find((p) => p.id === 'prod_fabric_1') || null,
     szerokosc: 200,
     wysokosc: 250,
@@ -441,6 +445,165 @@ describe('calculateSewingQuote', () => {
       }),
     });
     expect(allowanceWarn?.severity).toBe('warning');
+  });
+
+  it('prices ready-made shortening by width tiers (<=150, <=200, <=300, >300) and bills only shortening + threads when od dołu', () => {
+    expect(resolveShorteningTier(140, STORE_PRODUCTS)).toMatchObject({
+      tierKey: 'skracanie150',
+      referencja: '49321132',
+      cena: 25,
+      exceedsMaxTier: false,
+    });
+    expect(resolveShorteningTier(200, STORE_PRODUCTS)).toMatchObject({
+      tierKey: 'skrac200',
+      referencja: '49994047',
+      cena: 30,
+      exceedsMaxTier: false,
+    });
+    expect(resolveShorteningTier(280, STORE_PRODUCTS)).toMatchObject({
+      tierKey: 'skrac300',
+      referencja: '49321181',
+      cena: 35,
+      exceedsMaxTier: false,
+    });
+    expect(resolveShorteningTier(360, STORE_PRODUCTS).exceedsMaxTier).toBe(true);
+
+    // Bottom shortening: even if style='Kółka' and fabric/accessories exist in form, ONLY shortening + threads are billed
+    const outBottom = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Kółka',
+      form: makeBaseForm({
+        tryb: 'skracanie',
+        kierunekSkracania: 'dol',
+        szerokosc: 140,
+        wysokosc: 235,
+        iloscZamowienia: 2,
+        selectedNici: [
+          {
+            id: 'prod_nici_1',
+            referencja: '49000111',
+            opis: 'NICI ARENA BRĄZOWE',
+            kolor: 'Brązowy',
+            cena: 6.99,
+            qty: 1,
+          },
+        ],
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+
+    expect(outBottom.warnings).toEqual([]);
+    expect(outBottom.items.map((i) => i.rowType)).toEqual(['skracanie', 'nici']);
+    expect(outBottom.items[0]).toMatchObject({
+      referencja: '49321132',
+      cenaJednostkowa: 25,
+      ilosc: 2,
+      jednostka: 'szt',
+      suma: 50,
+    });
+    expect(outBottom.totalAmount).toBe(56.99);
+
+    // Bolt check is bypassed in shortening mode
+    expect(
+      checkFabricBoltLimits({
+        type: 'Zasłony',
+        style: 'Żabki',
+        form: makeBaseForm({ tryb: 'skracanie', szerokosc: 280, wysokosc: 240 }),
+      })
+    ).toBeNull();
+
+    // Restoring saved shortening line item preserves skracanie rowType and szt unit
+    const restored = restoreSavedLineItem(
+      {
+        referencja: '49321132',
+        opis: 'SKRACANIE GOTOWCA — OD DOŁU (do 150 cm)',
+        cena: 25,
+        ilosc: '2 szt',
+        suma: 50,
+      },
+      0,
+      'loaded',
+      true
+    );
+    expect(restored.rowType).toBe('skracanie');
+    expect(restored.jednostka).toBe('szt');
+    expect(restored.ilosc).toBe(2);
+  });
+
+  it('prices ready-made shortening from top (od góry) with chosen hanging style without fabric or szycie proste', () => {
+    const outTopKolka = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Kółka',
+      form: makeBaseForm({
+        tryb: 'skracanie',
+        kierunekSkracania: 'gora',
+        szerokosc: 140,
+        wysokosc: 240,
+        iloscZamowienia: 1,
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+
+    const rowTypesKolka = outTopKolka.items.map((i) => i.rowType);
+    expect(rowTypesKolka).not.toContain('tkanina');
+    expect(rowTypesKolka).not.toContain('szycie');
+    expect(rowTypesKolka).toContain('skracanie');
+    expect(rowTypesKolka).toContain('wszycie_tasmy');
+    expect(rowTypesKolka).toContain('tasma');
+    expect(rowTypesKolka).toContain('kolka');
+    expect(rowTypesKolka).toContain('wbijanie_kolek');
+    expect(outTopKolka.items[0]).toMatchObject({
+      rowType: 'skracanie',
+      referencja: '49321132',
+      cenaJednostkowa: 25,
+      ilosc: 1,
+      suma: 25,
+    });
+    expect(outTopKolka.items.find((i) => i.rowType === 'kolka')?.ilosc).toBe(8);
+
+    const outTopTasma = calculateSewingQuote({
+      type: 'Firany',
+      style: 'Taśma',
+      form: makeBaseForm({
+        tryb: 'skracanie',
+        kierunekSkracania: 'gora',
+        szerokosc: 260,
+        wysokosc: 240,
+        iloscZamowienia: 1,
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    const rowTypesTasma = outTopTasma.items.map((i) => i.rowType);
+    expect(rowTypesTasma).toEqual(['skracanie', 'wszycie_tasmy', 'tasma']);
+    expect(outTopTasma.items[0]).toMatchObject({
+      referencja: '49321181',
+      cenaJednostkowa: 35,
+      suma: 35,
+    });
+
+    // Width > 300 cm emits a helpful warning and uses the 300 cm tier
+    const outWide = calculateSewingQuote({
+      type: 'Firany',
+      style: 'Żabki',
+      form: makeBaseForm({
+        tryb: 'skracanie',
+        kierunekSkracania: 'dol',
+        szerokosc: 360,
+        wysokosc: 240,
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(outWide.items.map((i) => i.rowType)).toEqual(['skracanie']);
+    expect(outWide.warnings.length).toBe(1);
+    expect(outWide.warnings[0]).toContain('300 cm');
   });
 });
 

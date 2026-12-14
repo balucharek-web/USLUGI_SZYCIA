@@ -1,6 +1,7 @@
 import { SafeMathParser } from './safeMathParser';
 import {
   getEffectiveEyeletHeightCm,
+  resolveShorteningTier,
   roundToEvenRings,
 } from './tailorChecks';
 import {
@@ -108,72 +109,101 @@ export function calculateSewingQuote(params: {
     IloscKolek: 0,
   };
 
+  const isShortening = form.tryb === 'skracanie';
+  const isShorteningBottom = isShortening && form.kierunekSkracania !== 'gora';
+  const isShorteningTop = isShortening && form.kierunekSkracania === 'gora';
+
   const effectiveMap = getEffectiveFormulas(type, style, globalFormulas, storeFormulas);
   const formulaResults: Record<string, number> = {};
 
-  // Evaluate ilosc_kolek first if present so dependent formulas (koszt_kolek) have IloscKolek
-  const orderedEntries = Array.from(effectiveMap.entries()).sort(([a], [b]) => {
-    if (a === 'ilosc_kolek') return -1;
-    if (b === 'ilosc_kolek') return 1;
-    return a.localeCompare(b);
-  });
+  if (!isShorteningBottom) {
+    // Evaluate ilosc_kolek first if present so dependent formulas (koszt_kolek) have IloscKolek
+    const orderedEntries = Array.from(effectiveMap.entries()).sort(([a], [b]) => {
+      if (a === 'ilosc_kolek') return -1;
+      if (b === 'ilosc_kolek') return 1;
+      return a.localeCompare(b);
+    });
 
-  for (const [name, formula] of orderedEntries) {
-    try {
-      const parser = new SafeMathParser(vars);
-      const val = parser.evaluate(formula.wzor);
-      const nonNeg = Math.max(0, val);
-      if (name === 'ilosc_kolek') {
-        const evenRings = roundToEvenRings(nonNeg);
-        formulaResults[name] = evenRings;
-        vars.IloscKolek = evenRings;
-      } else {
-        formulaResults[name] = nonNeg;
+    for (const [name, formula] of orderedEntries) {
+      try {
+        const parser = new SafeMathParser(vars);
+        const val = parser.evaluate(formula.wzor);
+        const nonNeg = Math.max(0, val);
+        if (name === 'ilosc_kolek') {
+          const evenRings = roundToEvenRings(nonNeg);
+          formulaResults[name] = evenRings;
+          vars.IloscKolek = evenRings;
+        } else {
+          formulaResults[name] = nonNeg;
+        }
+      } catch (err) {
+        warnings.push(
+          `Wzór „${name}” zgłosił błąd: ${err instanceof Error ? err.message : String(err)}`
+        );
+        formulaResults[name] = 0;
       }
-    } catch (err) {
-      warnings.push(
-        `Wzór „${name}” zgłosił błąd: ${err instanceof Error ? err.message : String(err)}`
-      );
-      formulaResults[name] = 0;
     }
   }
 
   const items: QuoteLineItem[] = [];
 
-  // 1. Tkanina
-  const fabricMetersPerPiece = formulaResults.ilosc_tkaniny ?? 0;
-  const fabricTotalQty = Number((fabricMetersPerPiece * qtyOrder).toFixed(2));
-  const fabricPrice = Number(form.selectedFabric?.cena) || 0;
-  items.push({
-    id: 'row_tkanina',
-    rowType: 'tkanina',
-    referencja: form.selectedFabric?.referencja || '—',
-    opis: form.selectedFabric?.opis || (type === 'Firany' ? 'Firana (wybierz z katalogu)' : 'Tkanina zasłonowa'),
-    cenaJednostkowa: fabricPrice,
-    ilosc: fabricTotalQty,
-    jednostka: 'mb',
-    editableQty: true,
-    suma: roundCurrency(fabricPrice * fabricTotalQty),
-  });
+  if (isShortening) {
+    // Ready-made shortening: flat tier from opcjeceny by width (no fabric purchase, no szycie proste)
+    const tier = resolveShorteningTier(szerokosc, products);
+    const sideLabel = isShorteningTop ? 'OD GÓRY' : 'OD DOŁU';
+    items.push({
+      id: 'row_skracanie',
+      rowType: 'skracanie',
+      referencja: tier.referencja,
+      opis: `SKRACANIE GOTOWCA — ${sideLabel} (${tier.rangeLabel})`,
+      cenaJednostkowa: tier.cena,
+      ilosc: qtyOrder,
+      jednostka: 'szt',
+      editableQty: true,
+      suma: roundCurrency(tier.cena * qtyOrder),
+    });
 
-  // 2. Szycie proste
-  const szycieOpt = findServiceOption(products, 'SZYCIE PROSTE');
-  const szycieQty = Number(((formulaResults.szycie_proste ?? 0) * qtyOrder).toFixed(2));
-  const szyciePrice = Number(szycieOpt?.cena) || 8.0;
-  items.push({
-    id: 'row_szycie',
-    rowType: 'szycie',
-    referencja: szycieOpt?.referencja || '49316015',
-    opis: 'SZYCIE PROSTE',
-    cenaJednostkowa: szyciePrice,
-    ilosc: szycieQty,
-    jednostka: 'mb',
-    editableQty: true,
-    suma: roundCurrency(szyciePrice * szycieQty),
-  });
+    if (tier.exceedsMaxTier) {
+      warnings.push(
+        `Szerokość gotowca (${szerokosc} cm) przekracza próg 300 cm — zastosowano stawkę dla progu 300 cm (w razie potrzeby zmień ilość lub cenę w kosztorysie).`
+      );
+    }
+  } else {
+    // 1. Tkanina
+    const fabricMetersPerPiece = formulaResults.ilosc_tkaniny ?? 0;
+    const fabricTotalQty = Number((fabricMetersPerPiece * qtyOrder).toFixed(2));
+    const fabricPrice = Number(form.selectedFabric?.cena) || 0;
+    items.push({
+      id: 'row_tkanina',
+      rowType: 'tkanina',
+      referencja: form.selectedFabric?.referencja || '—',
+      opis: form.selectedFabric?.opis || (type === 'Firany' ? 'Firana (wybierz z katalogu)' : 'Tkanina zasłonowa'),
+      cenaJednostkowa: fabricPrice,
+      ilosc: fabricTotalQty,
+      jednostka: 'mb',
+      editableQty: true,
+      suma: roundCurrency(fabricPrice * fabricTotalQty),
+    });
 
-  // 3. Wszycie taśmy (only for Kółka & Taśma — faithful to original script.js)
-  if (style === 'Kółka' || style === 'Taśma') {
+    // 2. Szycie proste
+    const szycieOpt = findServiceOption(products, 'SZYCIE PROSTE');
+    const szycieQty = Number(((formulaResults.szycie_proste ?? 0) * qtyOrder).toFixed(2));
+    const szyciePrice = Number(szycieOpt?.cena) || 8.0;
+    items.push({
+      id: 'row_szycie',
+      rowType: 'szycie',
+      referencja: szycieOpt?.referencja || '49316015',
+      opis: 'SZYCIE PROSTE',
+      cenaJednostkowa: szyciePrice,
+      ilosc: szycieQty,
+      jednostka: 'mb',
+      editableQty: true,
+      suma: roundCurrency(szyciePrice * szycieQty),
+    });
+  }
+
+  // 3. Wszycie taśmy (only for Kółka & Taśma — skipped for bottom-only shortening)
+  if (!isShorteningBottom && (style === 'Kółka' || style === 'Taśma')) {
     const wszycieOpt = findServiceOption(products, 'WSZYCIE TASMY');
     const wszycieQty = Number(((formulaResults.wszycie_tasmy ?? 0) * qtyOrder).toFixed(2));
     const wszyciePrice = Number(wszycieOpt?.cena) || 6.5;
@@ -190,8 +220,8 @@ export function calculateSewingQuote(params: {
     });
   }
 
-  // 4. Taśma marszcząca (Taśma style)
-  if (style === 'Taśma' && form.selectedTasmaMarszczaca) {
+  // 4. Taśma marszcząca (Taśma style — skipped for bottom-only shortening)
+  if (!isShorteningBottom && style === 'Taśma' && form.selectedTasmaMarszczaca) {
     const tasmaQty = Number(((formulaResults.tasma_marszczaca ?? 0) * qtyOrder).toFixed(2));
     const tasmaPrice = Number(form.selectedTasmaMarszczaca.cena) || 0;
     items.push({
@@ -207,8 +237,8 @@ export function calculateSewingQuote(params: {
     });
   }
 
-  // 5. Taśma do kółek + Kółka + Wbijanie kółek (Kółka style)
-  if (style === 'Kółka') {
+  // 5. Taśma do kółek + Kółka + Wbijanie kółek (Kółka style — skipped for bottom-only shortening)
+  if (!isShorteningBottom && style === 'Kółka') {
     if (form.selectedTasmaKolka) {
       const tasmaQty = Number(((formulaResults.tasma_marszczaca ?? 0) * qtyOrder).toFixed(2));
       const tasmaPrice = Number(form.selectedTasmaKolka.cena) || 0;
@@ -263,8 +293,8 @@ export function calculateSewingQuote(params: {
     });
   }
 
-  // 6. Szycie szelek (Szelki style)
-  if (style === 'Szelki') {
+  // 6. Szycie szelek (Szelki style — skipped for bottom-only shortening)
+  if (!isShorteningBottom && style === 'Szelki') {
     const szelkiOpt = findServiceOption(products, 'SZYCIE SZELEK');
     const szelkiPerPiece = Math.ceil(formulaResults.ilosc_szelek ?? 0);
     const totalSzelki = szelkiPerPiece * qtyOrder;

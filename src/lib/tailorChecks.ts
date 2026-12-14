@@ -22,6 +22,78 @@ export interface FabricBoltWarning {
   suggestedWidths?: number;
 }
 
+export interface ShorteningTierInfo {
+  tierKey: 'skracanie150' | 'skrac200' | 'skrac300';
+  rangeLabel: string;
+  referencja: string;
+  cena: number;
+  maxWidthCm: number;
+  exceedsMaxTier: boolean;
+}
+
+function findShorteningOption(
+  products: StoreProduct[],
+  targetName: string,
+  fallbackRef: string
+): StoreProduct | undefined {
+  const norm = targetName.trim().toLowerCase();
+  return products.find(
+    (p) =>
+      p.category === 'opcjeceny' &&
+      (p.nazwa?.trim().toLowerCase() === norm ||
+        p.opis?.trim().toLowerCase() === norm ||
+        p.referencja?.trim() === fallbackRef)
+  );
+}
+
+/**
+ * Resolves the store's ready-made curtain shortening service tier (opcjeceny)
+ * based on the ready-made panel width in cm:
+ * - <= 150 cm -> skracanie150 (ref 49321132, default 25 zł)
+ * - 151..200 cm -> skrac200 (ref 49994047, default 30 zł)
+ * - > 200 cm -> skrac300 (ref 49321181, default 35 zł; flags exceedsMaxTier when > 300 cm)
+ */
+export function resolveShorteningTier(
+  szerokoscCm: number,
+  products: StoreProduct[]
+): ShorteningTierInfo {
+  const width = Number.isFinite(szerokoscCm) && szerokoscCm > 0 ? szerokoscCm : 0;
+
+  if (width <= 150) {
+    const opt = findShorteningOption(products, 'skracanie150', '49321132');
+    return {
+      tierKey: 'skracanie150',
+      rangeLabel: 'do 150 cm',
+      referencja: opt?.referencja || '49321132',
+      cena: Number(opt?.cena) > 0 ? Number(opt?.cena) : 25.0,
+      maxWidthCm: 150,
+      exceedsMaxTier: false,
+    };
+  }
+
+  if (width <= 200) {
+    const opt = findShorteningOption(products, 'skrac200', '49994047');
+    return {
+      tierKey: 'skrac200',
+      rangeLabel: '151–200 cm',
+      referencja: opt?.referencja || '49994047',
+      cena: Number(opt?.cena) > 0 ? Number(opt?.cena) : 30.0,
+      maxWidthCm: 200,
+      exceedsMaxTier: false,
+    };
+  }
+
+  const opt = findShorteningOption(products, 'skrac300', '49321181');
+  return {
+    tierKey: 'skrac300',
+    rangeLabel: width > 300 ? 'pow. 300 cm (próg 300 cm)' : '201–300 cm',
+    referencja: opt?.referencja || '49321181',
+    cena: Number(opt?.cena) > 0 ? Number(opt?.cena) : 35.0,
+    maxWidthCm: 300,
+    exceedsMaxTier: width > 300,
+  };
+}
+
 /**
  * Rounds calculated eyelet count to the nearest even integer (minimum 2 when > 0).
  * Curtain eyelets must always be an even number so both vertical edges turn
@@ -87,6 +159,7 @@ export function checkFabricBoltLimits(params: {
   form: CalculatorFormState;
 }): FabricBoltWarning | null {
   const { type, style, form } = params;
+  if (form.tryb === 'skracanie') return null;
   const fabric = form.selectedFabric;
   if (!type || !fabric) return null;
 

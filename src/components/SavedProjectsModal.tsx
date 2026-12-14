@@ -69,13 +69,22 @@ export function SavedProjectsModal({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return projects;
-    return projects.filter(
-      (p) =>
+    return projects.filter((p) => {
+      const isShortening = p.formData?.tryb === 'skracanie';
+      const sideText =
+        isShortening
+          ? p.formData?.kierunekSkracania === 'gora'
+            ? 'skracanie od góry'
+            : 'skracanie od dołu'
+          : '';
+      return (
         p.orderNumber.includes(q) ||
         p.type.toLowerCase().includes(q) ||
         p.style.toLowerCase().includes(q) ||
+        sideText.includes(q) ||
         String(p.formData?.uwagiKrawcowej ?? '').toLowerCase().includes(q)
-    );
+      );
+    });
   }, [projects, search]);
 
   const handleArchive = async (p: SavedProjectRecord) => {
@@ -101,11 +110,19 @@ export function SavedProjectsModal({
 
   const handleExportPdf = async (p: SavedProjectRecord) => {
     const { exportQuoteToPdf } = await import('../lib/pdfExport');
-    const summaryParts = [
+    const isShortening = p.formData?.tryb === 'skracanie';
+    const shorteningSide = p.formData?.kierunekSkracania === 'gora' ? 'gora' : 'dol';
+    const summaryParts: string[] = [];
+    if (isShortening) {
+      summaryParts.push(
+        `Skracanie gotowca: ${shorteningSide === 'gora' ? 'od góry (nowe zawieszenie)' : 'od dołu'}`
+      );
+    }
+    summaryParts.push(
       `Szerokość: ${String(p.formData?.szerokosc ?? '—')} cm`,
-      `Wysokość: ${String(p.formData?.wysokosc ?? '—')} cm`,
-    ];
-    if (p.style === 'Kółka' && p.formData?.pomiarKolka === 'drazek') {
+      `${isShortening ? 'Wysokość docelowa' : 'Wysokość'}: ${String(p.formData?.wysokosc ?? '—')} cm`
+    );
+    if ((!isShortening || shorteningSide === 'gora') && p.style === 'Kółka' && p.formData?.pomiarKolka === 'drazek') {
       summaryParts.push('Pomiar: od góry drążka (+3 cm nad rurką)');
     }
     const notes = String(p.formData?.uwagiKrawcowej ?? '').trim();
@@ -115,6 +132,8 @@ export function SavedProjectsModal({
       orderNumber: p.orderNumber,
       type: p.type,
       style: p.style,
+      mode: isShortening ? 'skracanie' : 'szycie',
+      shorteningSide,
       dimensionsSummary: summaryParts.join(' · '),
       seamstressNotes: notes || undefined,
       items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'pdf', false)),
@@ -198,18 +217,25 @@ export function SavedProjectsModal({
               const canDelete =
                 isAdmin || (p.createdBy === uid && p.status !== 'archived');
 
+              const isShortening = p.formData?.tryb === 'skracanie';
+              const shorteningSide = p.formData?.kierunekSkracania === 'gora' ? 'gora' : 'dol';
+
               return (
                 <div
                   key={p.id}
                   className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50"
                 >
                   <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono-num text-sm font-bold text-slate-900">
                         #{p.orderNumber}
                       </span>
                       <span className="text-xs font-medium text-slate-700">
-                        {p.type} · {p.style}
+                        {isShortening
+                          ? shorteningSide === 'gora'
+                            ? `${p.type} · Skracanie od góry (${p.style})`
+                            : `${p.type} · Skracanie od dołu`
+                          : `${p.type} · ${p.style}`}
                       </span>
                       {p.status === 'archived' && (
                         <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">

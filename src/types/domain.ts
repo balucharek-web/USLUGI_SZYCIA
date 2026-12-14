@@ -1,5 +1,7 @@
 export type CurtainType = 'Firany' | 'Zasłony';
 export type CurtainStyle = 'Kółka' | 'Żabki' | 'Szelki' | 'Taśma' | 'Tunel';
+export type CalculatorMode = 'szycie' | 'skracanie';
+export type ShorteningSide = 'dol' | 'gora';
 
 export type FormulaType = 'zasłony' | 'firany';
 export type FormulaStyle = 'kółka' | 'taśma' | 'szelki' | 'zabki' | 'tunel';
@@ -87,7 +89,16 @@ export interface SelectedThreadItem {
 
 export interface QuoteLineItem {
   id: string;
-  rowType: 'tkanina' | 'szycie' | 'wszycie_tasmy' | 'tasma' | 'kolka' | 'wbijanie_kolek' | 'szelki' | 'nici';
+  rowType:
+    | 'tkanina'
+    | 'szycie'
+    | 'skracanie'
+    | 'wszycie_tasmy'
+    | 'tasma'
+    | 'kolka'
+    | 'wbijanie_kolek'
+    | 'szelki'
+    | 'nici';
   referencja: string;
   opis: string;
   cenaJednostkowa: number;
@@ -102,6 +113,8 @@ export interface QuoteLineItem {
 export type NumericFormInput = number | '';
 
 export interface CalculatorFormState {
+  tryb: CalculatorMode;
+  kierunekSkracania: ShorteningSide;
   szerokosc: NumericFormInput;
   wysokosc: NumericFormInput;
   obszycie: NumericFormInput;

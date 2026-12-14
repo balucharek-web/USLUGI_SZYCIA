@@ -49,9 +49,14 @@ export function PrintableQuoteSheet({
   const uwagiKrawcowej = form.uwagiKrawcowej?.trim() || '';
   const exactRingsCount = Math.max(0, Math.ceil(ringsCount || 0));
   const exactSzelkiCount = Math.max(0, Math.ceil(szelkiCount || 0));
+  const isShortening = form.tryb === 'skracanie';
+  const isShorteningBottom = isShortening && form.kierunekSkracania === 'dol';
+  const isShorteningTop = isShortening && form.kierunekSkracania === 'gora';
 
   let heightRefText = 'Od góry tkaniny';
-  if (style === 'Szelki') {
+  if (isShorteningBottom) {
+    heightRefText = 'Skracanie od dołu (góra gotowca bez zmian)';
+  } else if (style === 'Szelki') {
     heightRefText =
       form.zawieszenie === 'gora'
         ? 'Od góry szelki / drążka (z szelkami)'
@@ -75,27 +80,30 @@ export function PrintableQuoteSheet({
   }
 
   const detailParts: string[] = [];
-  if (type === 'Zasłony' && obszycie > 0) detailParts.push(`Obszycie dół: ${obszycie} cm`);
-  if (style === 'Żabki' && obszycieGora > 0) detailParts.push(`Obszycie góra: ${obszycieGora} cm`);
-  if (style === 'Kółka') {
-    detailParts.push(`Kółka: ${exactRingsCount} szt.`);
-    if (form.selectedTasmaKolka?.rozmiar) {
-      detailParts.push(`Taśma uszt.: ${form.selectedTasmaKolka.rozmiar} cm`);
+  if (isShorteningTop) detailParts.push('Skracanie od góry');
+  if (type === 'Zasłony' && obszycie > 0 && !isShorteningTop) detailParts.push(`Obszycie dół: ${obszycie} cm`);
+  if (!isShorteningBottom) {
+    if (style === 'Żabki' && obszycieGora > 0) detailParts.push(`Obszycie góra: ${obszycieGora} cm`);
+    if (style === 'Kółka') {
+      detailParts.push(`Kółka: ${exactRingsCount} szt.`);
+      if (form.selectedTasmaKolka?.rozmiar) {
+        detailParts.push(`Taśma uszt.: ${form.selectedTasmaKolka.rozmiar} cm`);
+      }
     }
-  }
-  if (style === 'Szelki') {
-    detailParts.push(`Szelki: ${exactSzelkiCount} szt.`);
-    if (szerokoscSzelki > 0 || wysokoscSzelki > 0) {
-      detailParts.push(`Wym. szelki: ${szerokoscSzelki || '?'}×${wysokoscSzelki || '?'} cm`);
+    if (style === 'Szelki') {
+      detailParts.push(`Szelki: ${exactSzelkiCount} szt.`);
+      if (szerokoscSzelki > 0 || wysokoscSzelki > 0) {
+        detailParts.push(`Wym. szelki: ${szerokoscSzelki || '?'}×${wysokoscSzelki || '?'} cm`);
+      }
     }
+    if (style === 'Taśma') {
+      const tapeSize = form.selectedTasmaMarszczaca?.rozmiar || '5';
+      const tapeRatio = form.selectedTasmaMarszczaca?.marszczenie || 2;
+      detailParts.push(`Taśma ${tapeSize} cm (1:${tapeRatio})`);
+      if (form.zawieszenie === 'dol' && kryza) detailParts.push(`Kryza: ${kryza} cm`);
+    }
+    if (style === 'Tunel' && wysokoscTunelu > 0) detailParts.push(`Tunel: ${wysokoscTunelu} cm`);
   }
-  if (style === 'Taśma') {
-    const tapeSize = form.selectedTasmaMarszczaca?.rozmiar || '5';
-    const tapeRatio = form.selectedTasmaMarszczaca?.marszczenie || 2;
-    detailParts.push(`Taśma ${tapeSize} cm (1:${tapeRatio})`);
-    if (form.zawieszenie === 'dol' && kryza) detailParts.push(`Kryza: ${kryza} cm`);
-  }
-  if (style === 'Tunel' && wysokoscTunelu > 0) detailParts.push(`Tunel: ${wysokoscTunelu} cm`);
 
   return (
     <article className="hidden print:flex print:flex-col print:justify-between print:min-h-[275mm] print:w-full print:bg-white print:text-slate-900">
@@ -117,7 +125,7 @@ export function PrintableQuoteSheet({
                   Szycie+
                 </h1>
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
-                  Usługa szycia na wymiar
+                  {isShortening ? 'Usługa skracania gotowca' : 'Usługa szycia na wymiar'}
                 </span>
               </div>
               <p className="text-xs font-medium text-slate-600 mt-0.5">
@@ -151,10 +159,14 @@ export function PrintableQuoteSheet({
           <div className="grid grid-cols-4 gap-3 text-[11px]">
             <div>
               <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
-                Dekoracja i styl
+                {isShortening ? 'Zakres usługi' : 'Dekoracja i styl'}
               </div>
               <div className="font-bold text-slate-900 mt-0.5">
-                {type} · {style}
+                {isShorteningBottom
+                  ? `${type} · Skracanie od dołu`
+                  : isShorteningTop
+                    ? `${type} · Skracanie od góry (${style})`
+                    : `${type} · ${style}`}
               </div>
               <div className="text-slate-600">
                 Ilość: <span className="font-mono-num font-semibold">{ilosc}</span> {odmianaSztuka(ilosc)}
@@ -185,12 +197,16 @@ export function PrintableQuoteSheet({
                 Wykończenie
               </div>
               <div className="font-medium text-slate-800 mt-0.5 leading-snug">
-                {detailParts.length > 0 ? detailParts.join(' · ') : 'Standardowe'}
+                {detailParts.length > 0
+                  ? detailParts.join(' · ')
+                  : isShorteningBottom
+                    ? 'Samo skracanie od dołu'
+                    : 'Standardowe'}
               </div>
             </div>
           </div>
 
-          {form.selectedFabric && (
+          {!isShortening && form.selectedFabric && (
             <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-4 text-[11px]">
               <div className="min-w-0 truncate">
                 <span className="text-slate-500 font-medium">Wybrana tkanina: </span>

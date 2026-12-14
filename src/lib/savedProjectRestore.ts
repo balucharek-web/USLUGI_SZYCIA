@@ -63,7 +63,9 @@ export function restoreSavedLineItem(
   const lowerOpis = (li.opis || '').toLowerCase();
 
   let rowType: QuoteLineItem['rowType'] = 'szycie';
-  if (idx === 0) {
+  if (lowerOpis.includes('skracan')) {
+    rowType = 'skracanie';
+  } else if (idx === 0) {
     rowType = 'tkanina';
   } else if (lowerOpis.includes('nić') || lowerOpis.includes('nici')) {
     rowType = 'nici';

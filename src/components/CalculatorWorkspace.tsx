@@ -54,8 +54,10 @@ import { restoreSavedLineItem } from '../lib/savedProjectRestore';
 import {
   checkFabricBoltLimits,
   EYELET_ROD_OFFSET_CM,
+  parseReadyMadeDimensions,
   resolveShorteningTier,
 } from '../lib/tailorChecks';
+import { SEED_READY_MADE_PRODUCTS } from '../data/readyMadeSeed';
 import { CurtainSvgPreview } from './CurtainSvgPreview';
 import { PrintableQuoteSheet } from './PrintableQuoteSheet';
 import { ThreadPickerModal } from './ThreadPickerModal';
@@ -76,6 +78,7 @@ interface WorkspaceUndoSnapshot {
   style: CurtainStyle | null;
   form: CalculatorFormState;
   fabricQuery: string;
+  readyMadeQuery: string;
   tasmaQuery: string;
   quoteItems: QuoteLineItem[];
   formulaResults: Record<string, number>;
@@ -118,6 +121,7 @@ function serializeQuoteInput(
     kr: f.kryza.trim(),
     il: Math.max(1, Math.round(Number(f.iloscZamowienia) || 1)),
     fb: f.selectedFabric?.id ?? '',
+    rm: f.selectedReadyMade?.id ?? '',
     kl: f.selectedKolka?.id ?? '',
     tk: f.selectedTasmaKolka?.id ?? '',
     tm: f.selectedTasmaMarszczaca?.id ?? '',
@@ -142,6 +146,7 @@ function createDefaultFormState(): CalculatorFormState {
     uwagiKrawcowej: '',
     iloscZamowienia: 1,
     selectedFabric: null,
+    selectedReadyMade: null,
     selectedTasmaKolka: null,
     selectedKolka: null,
     selectedTasmaMarszczaca: null,
@@ -188,6 +193,9 @@ export function CalculatorWorkspace({
   const [fabricQuery, setFabricQuery] = useState('');
   const [fabricOpen, setFabricOpen] = useState(false);
   const [fabricHighlightIdx, setFabricHighlightIdx] = useState(0);
+  const [readyMadeQuery, setReadyMadeQuery] = useState('');
+  const [readyMadeOpen, setReadyMadeOpen] = useState(false);
+  const [readyMadeHighlightIdx, setReadyMadeHighlightIdx] = useState(0);
   const [tasmaQuery, setTasmaQuery] = useState('');
   const [tasmaOpen, setTasmaOpen] = useState(false);
   const [tasmaHighlightIdx, setTasmaHighlightIdx] = useState(0);
@@ -240,6 +248,44 @@ export function CalculatorWorkspace({
     [products, type]
   );
 
+  // Ready-made catalog: prefer store's Firestore entries, fall back to bundled CSV catalog if store hasn't loaded a category yet
+  const readyMadeAll = useMemo<StoreProduct[]>(() => {
+    const storeZaslony = products.filter((p) => p.category === 'zaslonygotowe');
+    const storeFirany = products.filter((p) => p.category === 'firanygotowe');
+
+    const fallbackZaslony: StoreProduct[] =
+      storeZaslony.length > 0
+        ? storeZaslony
+        : SEED_READY_MADE_PRODUCTS.filter((p) => p.category === 'zaslonygotowe').map((p) => ({
+            ...p,
+            storeId: store.id,
+            updatedBy: 'seed',
+          }));
+
+    const fallbackFirany: StoreProduct[] =
+      storeFirany.length > 0
+        ? storeFirany
+        : SEED_READY_MADE_PRODUCTS.filter((p) => p.category === 'firanygotowe').map((p) => ({
+            ...p,
+            storeId: store.id,
+            updatedBy: 'seed',
+          }));
+
+    return [...fallbackZaslony, ...fallbackFirany];
+  }, [products, store.id]);
+
+  const readyMadeList = useMemo(
+    () =>
+      readyMadeAll
+        .filter((p) => {
+          if (type === 'Firany') return p.category === 'firanygotowe';
+          if (type === 'Zasłony') return p.category === 'zaslonygotowe';
+          return true;
+        })
+        .sort((a, b) => (a.opis || a.referencja).localeCompare(b.opis || b.referencja, 'pl')),
+    [readyMadeAll, type]
+  );
+
   const kolkaList = useMemo(
     () => products.filter((p) => p.category === 'kolkadozaslon'),
     [products]
@@ -273,6 +319,7 @@ export function CalculatorWorkspace({
     setStyle(null);
     setForm(createDefaultFormState());
     setFabricQuery('');
+    setReadyMadeQuery('');
     setTasmaQuery('');
     setQuoteItems([]);
     setFormulaResults({});
@@ -321,7 +368,11 @@ export function CalculatorWorkspace({
       uwagiKrawcowej: clampString(fd.uwagiKrawcowej, BLUEPRINT_LIMITS.UWAGI_MAX),
       iloscZamowienia: Number(fd.iloscZamowienia) > 0 ? Number(fd.iloscZamowienia) : 1,
       selectedFabric:
-        products.find((p) => p.referencja === String(fd.fabricRef || '')) || null,
+        products.find((p) => (p.category === 'zaslony' || p.category === 'firany') && p.referencja === String(fd.fabricRef || '')) ||
+        products.find((p) => p.referencja === String(fd.fabricRef || '')) ||
+        null,
+      selectedReadyMade:
+        readyMadeAll.find((p) => p.referencja === String(fd.readyMadeRef || '')) || null,
       selectedKolka:
         products.find((p) => p.category === 'kolkadozaslon' && p.referencja === String(fd.kolkaRef || '')) || null,
       selectedTasmaKolka:
@@ -332,6 +383,11 @@ export function CalculatorWorkspace({
     };
     setForm(nextForm);
     setFabricQuery(nextForm.selectedFabric ? `${nextForm.selectedFabric.referencja} — ${nextForm.selectedFabric.opis || ''}` : '');
+    setReadyMadeQuery(
+      nextForm.selectedReadyMade
+        ? `${nextForm.selectedReadyMade.referencja} — ${nextForm.selectedReadyMade.opis || ''}`
+        : ''
+    );
     setTasmaQuery(
       nextForm.selectedTasmaMarszczaca
         ? `${nextForm.selectedTasmaMarszczaca.referencja} — ${nextForm.selectedTasmaMarszczaca.opis || ''} (1:${nextForm.selectedTasmaMarszczaca.marszczenie || 2})`
@@ -361,12 +417,17 @@ export function CalculatorWorkspace({
     });
     setEditedCells({});
     onClearLoadedProject();
-  }, [loadedProject, store.id, products, globalFormulas, storeFormulas, onClearLoadedProject]);
+  }, [loadedProject, store.id, products, readyMadeAll, globalFormulas, storeFormulas, onClearLoadedProject]);
 
   // Filtered & relevance-ranked autocompletes
   const filteredFabrics = useMemo(
     () => filterAndRankProducts(fabrics, fabricQuery, { limit: 20 }),
     [fabrics, fabricQuery]
+  );
+
+  const filteredReadyMade = useMemo(
+    () => filterAndRankProducts(readyMadeList, readyMadeQuery, { limit: 25 }),
+    [readyMadeList, readyMadeQuery]
   );
 
   const filteredTasmy = useMemo(
@@ -382,6 +443,10 @@ export function CalculatorWorkspace({
   useEffect(() => {
     setFabricHighlightIdx(0);
   }, [fabricQuery, type]);
+
+  useEffect(() => {
+    setReadyMadeHighlightIdx(0);
+  }, [readyMadeQuery, type]);
 
   useEffect(() => {
     setTasmaHighlightIdx(0);
@@ -424,6 +489,11 @@ export function CalculatorWorkspace({
     });
   }, [hasCalculated, calculatedSnapshot]);
 
+  const selectedReadyMadeDims = useMemo(
+    () => parseReadyMadeDimensions(form.selectedReadyMade),
+    [form.selectedReadyMade]
+  );
+
   const selectFabricProduct = (p: StoreProduct) => {
     const resolvedType: CurtainType = p.category === 'firany' ? 'Firany' : 'Zasłony';
     if (!type) {
@@ -436,6 +506,25 @@ export function CalculatorWorkspace({
     }));
     setFabricQuery(`${p.referencja} — ${p.opis || ''}`);
     setFabricOpen(false);
+  };
+
+  const selectReadyMadeProduct = (p: StoreProduct) => {
+    const resolvedType: CurtainType = p.category === 'firanygotowe' ? 'Firany' : 'Zasłony';
+    if (!type) {
+      setType(resolvedType);
+      setMissingFields((prev) => ({ ...prev, type: false }));
+    }
+    const dims = parseReadyMadeDimensions(p);
+    setForm((prev) => ({
+      ...prev,
+      selectedReadyMade: p,
+      szerokosc: dims.widthCm ?? prev.szerokosc,
+    }));
+    if (dims.widthCm) {
+      setMissingFields((prev) => ({ ...prev, szerokosc: false }));
+    }
+    setReadyMadeQuery(`${p.referencja} — ${p.opis || ''}`);
+    setReadyMadeOpen(false);
   };
 
   const selectTasmaProduct = (t: StoreProduct) => {
@@ -664,6 +753,7 @@ export function CalculatorWorkspace({
         form.szerokosc !== '' ||
         form.wysokosc !== '' ||
         form.selectedFabric ||
+        form.selectedReadyMade ||
         form.selectedNici.length > 0 ||
         form.uwagiKrawcowej.trim() !== ''
     );
@@ -674,6 +764,7 @@ export function CalculatorWorkspace({
         style,
         form,
         fabricQuery,
+        readyMadeQuery,
         tasmaQuery,
         quoteItems,
         formulaResults,
@@ -689,6 +780,7 @@ export function CalculatorWorkspace({
     setStyle(null);
     setForm(createDefaultFormState());
     setFabricQuery('');
+    setReadyMadeQuery('');
     setTasmaQuery('');
     setQuoteItems([]);
     setFormulaResults({});
@@ -708,6 +800,7 @@ export function CalculatorWorkspace({
     setStyle(undoSnapshot.style);
     setForm(undoSnapshot.form);
     setFabricQuery(undoSnapshot.fabricQuery);
+    setReadyMadeQuery(undoSnapshot.readyMadeQuery);
     setTasmaQuery(undoSnapshot.tasmaQuery);
     setQuoteItems(undoSnapshot.quoteItems);
     setFormulaResults(undoSnapshot.formulaResults);
@@ -864,6 +957,7 @@ export function CalculatorWorkspace({
           uwagiKrawcowej: clampString(form.uwagiKrawcowej, BLUEPRINT_LIMITS.UWAGI_MAX),
           iloscZamowienia: Math.max(1, Math.round(Number(snapForm.iloscZamowienia) || 1)),
           fabricRef: snapForm.selectedFabric?.referencja || '',
+          readyMadeRef: snapForm.selectedReadyMade?.referencja || '',
           kolkaRef: snapForm.selectedKolka?.referencja || '',
           tasmaKolkaRef: snapForm.selectedTasmaKolka?.referencja || '',
           tasmaMarszczacaRef: snapForm.selectedTasmaMarszczaca?.referencja || '',
@@ -1071,8 +1165,13 @@ export function CalculatorWorkspace({
                         onClick={() => {
                           setType(t);
                           setMissingFields((prev) => ({ ...prev, type: false }));
-                          setForm((prev) => ({ ...prev, selectedFabric: null }));
+                          setForm((prev) => ({
+                            ...prev,
+                            selectedFabric: null,
+                            selectedReadyMade: null,
+                          }));
                           setFabricQuery('');
+                          setReadyMadeQuery('');
                         }}
                         className={`min-h-[42px] px-3 py-2 text-sm font-semibold rounded-lg border transition-colors ${
                           type === t
@@ -1274,6 +1373,130 @@ export function CalculatorWorkspace({
                 </div>
               )}
 
+              {/* Ready-Made Autocomplete (shown in Skracanie gotowca mode) */}
+              {isShortening && (
+                <div className="relative">
+                  <label
+                    htmlFor="calc-readymade-search"
+                    className="block text-xs font-semibold text-slate-600 mb-1"
+                  >
+                    {type === 'Firany'
+                      ? 'Firana gotowa z katalogu'
+                      : type === 'Zasłony'
+                        ? 'Zasłona gotowa z katalogu'
+                        : 'Gotowiec z katalogu (firana / zasłona)'}
+                  </label>
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="calc-readymade-search"
+                      type="text"
+                      value={readyMadeQuery}
+                      onFocus={() => setReadyMadeOpen(true)}
+                      onBlur={() => setTimeout(() => setReadyMadeOpen(false), 180)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setReadyMadeQuery(val);
+                        if (val.trim() === '') {
+                          setForm((prev) => ({ ...prev, selectedReadyMade: null }));
+                        }
+                        setReadyMadeOpen(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (!readyMadeOpen || filteredReadyMade.length === 0) return;
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          setReadyMadeHighlightIdx((i) => Math.min(filteredReadyMade.length - 1, i + 1));
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          setReadyMadeHighlightIdx((i) => Math.max(0, i - 1));
+                        } else if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const picked = filteredReadyMade[readyMadeHighlightIdx];
+                          if (picked) selectReadyMadeProduct(picked);
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          setReadyMadeOpen(false);
+                        }
+                      }}
+                      placeholder={
+                        catalogLoading
+                          ? 'Ładowanie katalogu sklepu...'
+                          : 'Wpisz referencję, EAN lub nazwę gotowca...'
+                      }
+                      className="w-full min-h-[42px] pl-9 pr-10 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                    />
+                    {(readyMadeQuery || form.selectedReadyMade) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm((prev) => ({ ...prev, selectedReadyMade: null }));
+                          setReadyMadeQuery('');
+                        }}
+                        className="absolute right-0.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-md"
+                        aria-label="Wyczyść wybrany gotowiec"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                  {form.selectedReadyMade && (
+                    <div className="mt-1 text-[11px] text-slate-500 leading-snug">
+                      {selectedReadyMadeDims.widthCm && selectedReadyMadeDims.heightCm ? (
+                        <>
+                          Rozmiar gotowca:{' '}
+                          <span className="font-mono-num font-semibold text-slate-700">
+                            {selectedReadyMadeDims.widthCm}×{selectedReadyMadeDims.heightCm} cm
+                          </span>{' '}
+                          · cena:{' '}
+                        </>
+                      ) : (
+                        'Cena produktu: '
+                      )}
+                      <span className="font-mono-num font-semibold text-emerald-700">
+                        {formatPln(form.selectedReadyMade.cena)} / szt.
+                      </span>
+                    </div>
+                  )}
+                  {readyMadeOpen && (
+                    <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                      {catalogLoading ? (
+                        <div className="px-3 py-3 text-xs text-slate-500 flex items-center gap-2">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
+                          <span>Ładowanie katalogu sklepu...</span>
+                        </div>
+                      ) : filteredReadyMade.length === 0 ? (
+                        <div className="px-3 py-2.5 text-xs text-slate-500">
+                          Brak pasujących gotowców{type ? ` w kategorii ${type} gotowe` : ''}.
+                        </div>
+                      ) : (
+                        filteredReadyMade.map((p, idx) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onMouseDown={() => selectReadyMadeProduct(p)}
+                            onMouseEnter={() => setReadyMadeHighlightIdx(idx)}
+                            className={`w-full text-left px-3 py-2.5 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 transition-colors ${
+                              idx === readyMadeHighlightIdx ? 'bg-emerald-50' : 'hover:bg-emerald-50/60'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-mono-num font-semibold text-slate-900">
+                                {p.referencja} {p.rozmiar ? `· ${p.rozmiar} cm` : ''}
+                              </div>
+                              <div className="text-xs text-slate-600 truncate">{p.opis}</div>
+                            </div>
+                            <span className="text-xs font-mono-num font-semibold text-emerald-700 shrink-0">
+                              {formatPln(p.cena)}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Core Dimensions & Finishing — stacked one after another */}
               <div className="space-y-2.5">
                 <div>
@@ -1361,6 +1584,14 @@ export function CalculatorWorkspace({
                         : 'border-slate-300 focus:ring-emerald-600/20 focus:border-emerald-600'
                     }`}
                   />
+                  {isShortening &&
+                    selectedReadyMadeDims.heightCm &&
+                    Number(form.wysokosc) > selectedReadyMadeDims.heightCm && (
+                      <div className="mt-1 text-[11px] text-amber-800 font-medium leading-snug">
+                        Uwaga: wysokość docelowa ({form.wysokosc} cm) jest większa niż oryginalna wysokość gotowca (
+                        {selectedReadyMadeDims.heightCm} cm).
+                      </div>
+                    )}
                 </div>
 
                 {!isShorteningBottom && style === 'Kółka' && (

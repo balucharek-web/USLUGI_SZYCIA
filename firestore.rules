@@ -150,7 +150,7 @@ service cloud.firestore {
           'updatedBy', 'createdAt', 'updatedAt'
         ]) &&
         data.storeId is string && data.storeId == storeId && isValidId(data.storeId) &&
-        data.category in ['zaslony', 'firany', 'kolkadozaslon', 'tasmykolka', 'tasmymarszczace', 'nici', 'opcjeceny'] &&
+        data.category in ['zaslony', 'firany', 'zaslonygotowe', 'firanygotowe', 'kolkadozaslon', 'tasmykolka', 'tasmymarszczace', 'nici', 'opcjeceny'] &&
         data.referencja is string && data.referencja.size() <= 64 &&
         isOptionalString(data, 'ean', 64) &&
         isOptionalString(data, 'opis', 300) &&

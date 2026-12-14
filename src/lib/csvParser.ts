@@ -42,6 +42,23 @@ function extractCurtainSize(opis: string): string {
   return '0';
 }
 
+export function extractReadyMadeSize(opis: string): string {
+  const s = opis.trim().toUpperCase();
+  if (!s) return '';
+  // Manufacturer pattern code followed by /W/H (e.g. "238560/300/160")
+  const mTriple = s.match(/\d{4,}\/(\d{2,3})\/(\d{2,3})(?!\d)/);
+  if (mTriple) return `${parseInt(mTriple[1], 10)}x${parseInt(mTriple[2], 10)}`;
+  // Standard WxH or W/H (with optional "2X" pack prefix, not preceded by another digit)
+  const mPair = s.match(/(?:^|[^0-9])(?:2\s*[X*]\s*)?(\d{2,3})\s*(?:CM)?\s*[X*/]\s*(\d{2,3})(?!\d)/);
+  if (mPair) {
+    const a = parseInt(mPair[1], 10);
+    let b = parseInt(mPair[2], 10);
+    if (a === 60 && b === 15 && /ZAZDRO/i.test(s)) b = 150;
+    return `${a}x${b}`;
+  }
+  return '';
+}
+
 function extractTapeSize(opis: string): string {
   const m = opis.match(/(\d+(?:[.,]\d+)?)\s*cm/i);
   if (m) return m[1].replace(',', '.');
@@ -164,6 +181,9 @@ export function parseStoreReportCsv(
 
     if (category === 'zaslony' || category === 'firany') {
       item.rozmiar = clampString(getVal('Rozmiar') || extractCurtainSize(opis), BLUEPRINT_LIMITS.ROZMIAR_MAX);
+    } else if (category === 'zaslonygotowe' || category === 'firanygotowe') {
+      const parsedSize = clampString(getVal('Rozmiar') || extractReadyMadeSize(opis), BLUEPRINT_LIMITS.ROZMIAR_MAX);
+      if (parsedSize) item.rozmiar = parsedSize;
     } else if (category === 'tasmymarszczace') {
       item.rozmiar = clampString(getVal('Rozmiar') || extractTapeSize(opis), BLUEPRINT_LIMITS.ROZMIAR_MAX);
       const rawMarsz = getVal('Marszczenie');

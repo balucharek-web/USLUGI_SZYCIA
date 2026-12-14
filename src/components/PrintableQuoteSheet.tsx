@@ -223,6 +223,23 @@ export function PrintableQuoteSheet({
             </div>
           )}
 
+          {isShortening && form.selectedReadyMade && (
+            <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-4 text-[11px]">
+              <div className="min-w-0 truncate">
+                <span className="text-slate-500 font-medium">Wybrany gotowiec: </span>
+                <span className="font-mono-num font-bold text-slate-900">
+                  {form.selectedReadyMade.referencja}
+                </span>
+                {form.selectedReadyMade.opis && (
+                  <span className="text-slate-700"> — {form.selectedReadyMade.opis}</span>
+                )}
+              </div>
+              <span className="font-mono-num font-semibold text-emerald-800 shrink-0">
+                {formatPln(form.selectedReadyMade.cena)} / szt.
+              </span>
+            </div>
+          )}
+
           {uwagiKrawcowej && (
             <div className="pt-2 border-t border-slate-200/80 text-[11px]">
               <div className="text-[9.5px] font-bold uppercase tracking-wider text-amber-900">

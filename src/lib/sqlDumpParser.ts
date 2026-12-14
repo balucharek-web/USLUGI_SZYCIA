@@ -205,6 +205,8 @@ export function parseSewingSqlDump(sqlText: string): SqlMigrationData {
       counts: {
         zaslony: 0,
         firany: 0,
+        zaslonygotowe: 0,
+        firanygotowe: 0,
         tasmymarszczace: 0,
         kolkadozaslon: 0,
         tasmykolka: 0,

@@ -44,6 +44,7 @@ import {
   SEED_STORE_PRODUCTS,
   SEED_STORES,
 } from '../data/seedData';
+import { SEED_READY_MADE_PRODUCTS } from '../data/readyMadeSeed';
 import { normalizeAndMigrateFormula } from '../lib/safeMathParser';
 import {
   getCachedStoreFormulas,
@@ -1346,19 +1347,78 @@ export async function seedStoreCatalogAdmin(storeId: string, uid: string): Promi
     const existingIds = new Set(existing.map((p) => p.id));
     const servicePrices = getStoreServicePricesSeed(storeId);
     const catalog = SEED_STORE_PRODUCTS.filter((p) => p.category !== 'opcjeceny');
-    const toSeed = [...servicePrices, ...catalog].filter((p) => !existingIds.has(p.id));
+    const toSeed = [...servicePrices, ...catalog, ...SEED_READY_MADE_PRODUCTS].filter(
+      (p) => !existingIds.has(p.id)
+    );
     if (toSeed.length === 0) return 0;
 
-    const batch = writeBatch(db);
-    for (const p of toSeed) {
-      batch.set(
-        doc(db, 'stores', storeId, 'products', p.id),
-        buildProductCreatePayload(storeId, uid, p)
-      );
+    const CHUNK_SIZE = 350;
+    for (let i = 0; i < toSeed.length; i += CHUNK_SIZE) {
+      const chunk = toSeed.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const p of chunk) {
+        batch.set(
+          doc(db, 'stores', storeId, 'products', p.id),
+          buildProductCreatePayload(storeId, uid, p)
+        );
+      }
+      await batch.commit();
     }
-    await batch.commit();
     invalidateStoreProductsCache(storeId);
     return toSeed.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `stores/${storeId}/products`);
+  }
+}
+
+export async function seedReadyMadeProductsForStore(params: {
+  storeId: string;
+  uid: string;
+  existingProducts: StoreProduct[];
+  category?: 'zaslonygotowe' | 'firanygotowe';
+}): Promise<{ inserted: number; skippedExisting: number }> {
+  const { storeId, uid, existingProducts, category } = params;
+  const sourceItems = category
+    ? SEED_READY_MADE_PRODUCTS.filter((p) => p.category === category)
+    : SEED_READY_MADE_PRODUCTS;
+
+  const existingKeys = new Set<string>();
+  const existingIds = new Set<string>();
+  for (const p of existingProducts) {
+    existingIds.add(p.id);
+    if (p.category === 'zaslonygotowe' || p.category === 'firanygotowe') {
+      existingKeys.add(`${p.category}|${p.referencja.trim().toLowerCase()}`);
+    }
+  }
+
+  const toInsert = sourceItems.filter(
+    (item) =>
+      !existingIds.has(item.id) &&
+      !existingKeys.has(`${item.category}|${item.referencja.trim().toLowerCase()}`)
+  );
+
+  if (toInsert.length === 0) {
+    return { inserted: 0, skippedExisting: sourceItems.length };
+  }
+
+  const CHUNK_SIZE = 350;
+  try {
+    for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
+      const chunk = toInsert.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const p of chunk) {
+        batch.set(
+          doc(db, 'stores', storeId, 'products', p.id),
+          buildProductCreatePayload(storeId, uid, p)
+        );
+      }
+      await batch.commit();
+    }
+    invalidateStoreProductsCache(storeId);
+    return {
+      inserted: toInsert.length,
+      skippedExisting: sourceItems.length - toInsert.length,
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `stores/${storeId}/products`);
   }

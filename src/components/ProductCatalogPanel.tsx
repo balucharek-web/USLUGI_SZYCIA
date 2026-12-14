@@ -19,15 +19,19 @@ import {
   batchImportCsvProducts,
   createStoreProduct,
   deleteStoreProduct,
+  seedReadyMadeProductsForStore,
   seedStoreCatalogAdmin,
   updateStoreProduct,
 } from '../services/firestoreService';
+import { SEED_READY_MADE_PRODUCTS } from '../data/readyMadeSeed';
 import { parseStoreReportCsv } from '../lib/csvParser';
 import { filterAndRankProducts } from '../lib/productSearch';
 
 const CATEGORIES: ProductCategory[] = [
   'zaslony',
   'firany',
+  'zaslonygotowe',
+  'firanygotowe',
   'tasmymarszczace',
   'kolkadozaslon',
   'tasmykolka',
@@ -161,6 +165,8 @@ export function ProductCatalogPanel({
     const counts: Record<ProductCategory, number> = {
       zaslony: 0,
       firany: 0,
+      zaslonygotowe: 0,
+      firanygotowe: 0,
       tasmymarszczace: 0,
       kolkadozaslon: 0,
       tasmykolka: 0,
@@ -172,6 +178,18 @@ export function ProductCatalogPanel({
     }
     return counts;
   }, [products]);
+
+  const missingReadyMadeCount = useMemo(() => {
+    if (activeCategory !== 'zaslonygotowe' && activeCategory !== 'firanygotowe') return 0;
+    const existingRefs = new Set(
+      products
+        .filter((p) => p.category === activeCategory)
+        .map((p) => p.referencja.trim().toLowerCase())
+    );
+    return SEED_READY_MADE_PRODUCTS.filter(
+      (item) => item.category === activeCategory && !existingRefs.has(item.referencja.trim().toLowerCase())
+    ).length;
+  }, [products, activeCategory]);
 
   const filteredProducts = useMemo(() => {
     const categoryItems = products.filter((p) => p.category === activeCategory);
@@ -260,7 +278,14 @@ export function ProductCatalogPanel({
         if (newProd.ean.trim()) payload.ean = newProd.ean.trim();
         if (newProd.opis.trim()) payload.opis = newProd.opis.trim();
       }
-      if (activeCategory === 'zaslony' || activeCategory === 'firany' || activeCategory === 'tasmykolka' || activeCategory === 'tasmymarszczace') {
+      if (
+        activeCategory === 'zaslony' ||
+        activeCategory === 'firany' ||
+        activeCategory === 'zaslonygotowe' ||
+        activeCategory === 'firanygotowe' ||
+        activeCategory === 'tasmykolka' ||
+        activeCategory === 'tasmymarszczace'
+      ) {
         if (newProd.rozmiar.trim()) payload.rozmiar = newProd.rozmiar.trim();
       }
       if (activeCategory === 'tasmymarszczace') {
@@ -377,6 +402,35 @@ export function ProductCatalogPanel({
     }
   };
 
+  const handleSeedReadyMade = async () => {
+    if (activeCategory !== 'zaslonygotowe' && activeCategory !== 'firanygotowe') return;
+    setSeedingCatalog(true);
+    setFeedback(null);
+    try {
+      const res = await seedReadyMadeProductsForStore({
+        storeId: store.id,
+        uid,
+        existingProducts: products,
+        category: activeCategory,
+      });
+      await onRefreshProducts();
+      setFeedback({
+        kind: 'success',
+        text:
+          res.inserted > 0
+            ? `Załadowano ${res.inserted} pozycji do kategorii „${CATEGORY_META[activeCategory].label}” w bazie sklepu ${store.numer}.`
+            : `Wszystkie gotowce z listy „${CATEGORY_META[activeCategory].label}” są już w bazie tego sklepu.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Błąd ładowania bazy gotowców.',
+      });
+    } finally {
+      setSeedingCatalog(false);
+    }
+  };
+
   const meta = CATEGORY_META[activeCategory];
 
   return (
@@ -414,6 +468,22 @@ export function ProductCatalogPanel({
                 <span>{seedingCatalog ? 'Ładowanie...' : 'Załaduj przykładowy katalog'}</span>
               </button>
             )}
+            {missingReadyMadeCount > 0 &&
+              (activeCategory === 'zaslonygotowe' || activeCategory === 'firanygotowe') && (
+                <button
+                  type="button"
+                  disabled={seedingCatalog}
+                  onClick={() => void handleSeedReadyMade()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Database className="w-4 h-4" />
+                  <span>
+                    {seedingCatalog
+                      ? 'Zapisywanie do bazy...'
+                      : `Załaduj bazę gotowców (+${missingReadyMadeCount})`}
+                  </span>
+                </button>
+              )}
             {meta.supportsCsv && (
               <>
                 <input
@@ -522,6 +592,8 @@ export function ProductCatalogPanel({
                 </th>
                 {(activeCategory === 'zaslony' ||
                   activeCategory === 'firany' ||
+                  activeCategory === 'zaslonygotowe' ||
+                  activeCategory === 'firanygotowe' ||
                   activeCategory === 'tasmykolka' ||
                   activeCategory === 'tasmymarszczace') && (
                   <th className="py-2.5 px-3">Rozmiar (cm)</th>
@@ -541,7 +613,28 @@ export function ProductCatalogPanel({
               {filteredProducts.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
-                    Brak pozycji w tej kategorii. Dodaj pierwszą pozycję lub zaimportuj raport CSV.
+                    <div className="space-y-3">
+                      <p>
+                        Brak pozycji w kategorii „{meta.label}”. Dodaj pierwszą pozycję lub zaimportuj raport CSV.
+                      </p>
+                      {canEdit &&
+                        missingReadyMadeCount > 0 &&
+                        (activeCategory === 'zaslonygotowe' || activeCategory === 'firanygotowe') && (
+                          <button
+                            type="button"
+                            disabled={seedingCatalog}
+                            onClick={() => void handleSeedReadyMade()}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg transition-colors"
+                          >
+                            <Database className="w-4 h-4" />
+                            <span>
+                              {seedingCatalog
+                                ? 'Zapisywanie do bazy...'
+                                : `Załaduj ${missingReadyMadeCount} pozycji „${meta.label}” do bazy sklepu`}
+                            </span>
+                          </button>
+                        )}
+                    </div>
                   </td>
                 </tr>
               ) : (
@@ -596,6 +689,8 @@ export function ProductCatalogPanel({
                       </td>
                       {(activeCategory === 'zaslony' ||
                         activeCategory === 'firany' ||
+                        activeCategory === 'zaslonygotowe' ||
+                        activeCategory === 'firanygotowe' ||
                         activeCategory === 'tasmykolka' ||
                         activeCategory === 'tasmymarszczace') && (
                         <td className="py-1.5 px-3">
@@ -604,7 +699,7 @@ export function ProductCatalogPanel({
                             value={p.rozmiar || ''}
                             disabled={!canEdit}
                             onCommit={(val) => handleFieldBlur(p, 'rozmiar', val)}
-                            className="w-20 font-mono-num text-xs px-2 py-1 rounded border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent"
+                            className="w-24 font-mono-num text-xs px-2 py-1 rounded border border-transparent hover:border-slate-300 focus:border-emerald-600 focus:bg-white bg-transparent"
                           />
                         </td>
                       )}
@@ -783,6 +878,8 @@ export function ProductCatalogPanel({
 
             {(activeCategory === 'zaslony' ||
               activeCategory === 'firany' ||
+              activeCategory === 'zaslonygotowe' ||
+              activeCategory === 'firanygotowe' ||
               activeCategory === 'tasmykolka' ||
               activeCategory === 'tasmymarszczace') && (
               <div className="grid grid-cols-2 gap-3">
@@ -792,7 +889,11 @@ export function ProductCatalogPanel({
                     type="text"
                     value={newProd.rozmiar}
                     onChange={(e) => setNewProd((p) => ({ ...p, rozmiar: e.target.value }))}
-                    placeholder="np. 140 lub 5"
+                    placeholder={
+                      activeCategory === 'zaslonygotowe' || activeCategory === 'firanygotowe'
+                        ? 'np. 140x280'
+                        : 'np. 140 lub 5'
+                    }
                     className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
                   />
                 </div>

@@ -165,6 +165,8 @@
           "enum": [
             "zaslony",
             "firany",
+            "zaslonygotowe",
+            "firanygotowe",
             "kolkadozaslon",
             "tasmykolka",
             "tasmymarszczace",

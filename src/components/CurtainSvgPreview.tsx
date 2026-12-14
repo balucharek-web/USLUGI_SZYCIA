@@ -1009,6 +1009,15 @@ export function CurtainSvgPreview({
             </span>
           </div>
         )}
+        {isShortening && form.selectedReadyMade && (
+          <div className="col-span-2 flex items-center justify-between gap-2 pt-0.5 text-slate-500">
+            <span className="shrink-0">Gotowiec:</span>
+            <span className="font-mono-num font-semibold text-slate-800 truncate">
+              {form.selectedReadyMade.referencja}
+              {form.selectedReadyMade.rozmiar ? ` (${form.selectedReadyMade.rozmiar} cm)` : ''}
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );

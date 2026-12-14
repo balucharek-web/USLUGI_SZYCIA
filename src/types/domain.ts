@@ -9,6 +9,8 @@ export type FormulaStyle = 'kółka' | 'taśma' | 'szelki' | 'zabki' | 'tunel';
 export type ProductCategory =
   | 'zaslony'
   | 'firany'
+  | 'zaslonygotowe'
+  | 'firanygotowe'
   | 'kolkadozaslon'
   | 'tasmykolka'
   | 'tasmymarszczace'
@@ -91,6 +93,7 @@ export interface QuoteLineItem {
   id: string;
   rowType:
     | 'tkanina'
+    | 'gotowiec'
     | 'szycie'
     | 'skracanie'
     | 'wszycie_tasmy'
@@ -128,6 +131,7 @@ export interface CalculatorFormState {
   uwagiKrawcowej: string;
   iloscZamowienia: NumericFormInput;
   selectedFabric: StoreProduct | null;
+  selectedReadyMade?: StoreProduct | null;
   selectedTasmaKolka: StoreProduct | null;
   selectedKolka: StoreProduct | null;
   selectedTasmaMarszczaca: StoreProduct | null;
@@ -185,6 +189,8 @@ export const CATEGORY_META: Record<
 > = {
   zaslony: { label: 'Zasłony', shortLabel: 'Zasłony', supportsCsv: true },
   firany: { label: 'Firany', shortLabel: 'Firany', supportsCsv: true },
+  zaslonygotowe: { label: 'Zasłony gotowe', shortLabel: 'Zasłony got.', supportsCsv: true },
+  firanygotowe: { label: 'Firany gotowe', shortLabel: 'Firany got.', supportsCsv: true },
   tasmymarszczace: { label: 'Taśmy marszczące', shortLabel: 'Taśmy', supportsCsv: true },
   nici: { label: 'Nici', shortLabel: 'Nici', supportsCsv: true },
   kolkadozaslon: { label: 'Kółka do zasłon', shortLabel: 'Kółka', supportsCsv: true },

@@ -66,7 +66,7 @@ export function restoreSavedLineItem(
   if (lowerOpis.includes('skracan')) {
     rowType = 'skracanie';
   } else if (idx === 0) {
-    rowType = 'tkanina';
+    rowType = isSzt ? 'gotowiec' : 'tkanina';
   } else if (lowerOpis.includes('nić') || lowerOpis.includes('nici')) {
     rowType = 'nici';
   } else if (lowerOpis.includes('taśm') || lowerOpis.includes('tasm')) {

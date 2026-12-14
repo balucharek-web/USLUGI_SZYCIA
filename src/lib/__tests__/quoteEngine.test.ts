@@ -12,6 +12,7 @@ import {
   checkFabricBoltLimits,
   EYELET_ROD_OFFSET_CM,
   extractBoltSizeCm,
+  parseReadyMadeDimensions,
   resolveShorteningTier,
   roundToEvenRings,
 } from '../tailorChecks';
@@ -21,7 +22,8 @@ import {
   getKolkaColorLabel,
   getTasmaKolkaShortLabel,
 } from '../productSearch';
-import { parseStoreReportCsv } from '../csvParser';
+import { extractReadyMadeSize, parseStoreReportCsv } from '../csvParser';
+import { SEED_READY_MADE_PRODUCTS } from '../../data/readyMadeSeed';
 import {
   getCachedStoreFormulas,
   getCachedStoreProducts,
@@ -771,3 +773,139 @@ describe('storeDataCache', () => {
     expect(getCachedStoreProducts('store_038')).toBeNull();
   });
 });
+
+describe('Ready-Made Curtains Catalog & Shortening Integration', () => {
+  it('bundles all 130 firanygotowe and 394 zaslonygotowe items with unique references and valid IDs', () => {
+    const firany = SEED_READY_MADE_PRODUCTS.filter((p) => p.category === 'firanygotowe');
+    const zaslony = SEED_READY_MADE_PRODUCTS.filter((p) => p.category === 'zaslonygotowe');
+    expect(firany).toHaveLength(130);
+    expect(zaslony).toHaveLength(394);
+
+    const idSet = new Set(SEED_READY_MADE_PRODUCTS.map((p) => p.id));
+    expect(idSet.size).toBe(SEED_READY_MADE_PRODUCTS.length);
+
+    for (const p of SEED_READY_MADE_PRODUCTS) {
+      expect(p.id).toMatch(/^[a-zA-Z0-9_-]+$/);
+      expect(p.referencja.length).toBeGreaterThan(0);
+      expect(p.cena).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('extracts ready-made dimensions cleanly including triple-code and zazdrostka formats', () => {
+    expect(extractReadyMadeSize('FIR/TAŚMA 300/280 POLYONE BIAŁA')).toBe('300x280');
+    expect(extractReadyMadeSize('FIR/TAŚMA 238560/300/160 JOLEX BIAŁA')).toBe('300x160');
+    expect(extractReadyMadeSize('FIR/TUNEL DOBLE 2X200X280 BIAŁA INSPIRE')).toBe('200x280');
+    expect(extractReadyMadeSize('ZAZDROSTKA Z OTWORAMI MIRI60X15 CMBIAŁY')).toBe('60x150');
+
+    expect(
+      parseReadyMadeDimensions({
+        id: 'zg_45807902',
+        storeId: 'store_038',
+        category: 'zaslonygotowe',
+        referencja: '45807902',
+        opis: 'ZAS/KÓŁ 140/260 CELIO ECRU',
+        rozmiar: '140x260',
+        cena: 69.88,
+        updatedBy: 'seed',
+      })
+    ).toEqual({ widthCm: 140, heightCm: 260 });
+
+    expect(
+      parseReadyMadeDimensions({
+        id: 'fg_73484417',
+        storeId: 'store_038',
+        category: 'firanygotowe',
+        referencja: '73484417',
+        opis: 'ZAZDROSTKA Z OTWORAMI, CAFE, 60X150BIAŁY',
+        rozmiar: '60x150',
+        cena: 24.99,
+        updatedBy: 'seed',
+      })
+    ).toEqual({ widthCm: 150, heightCm: 60 });
+  });
+
+  it('parses ready-made CSV reports for firanygotowe and zaslonygotowe', () => {
+    const csv = [
+      'Nomenklatura,Referencja,kod EAN,Opis,CS zł',
+      '012-040-010-050,17995649,3276000221685,FIR/TAŚMA 300/280 POLYONE BIAŁA,"52,99"',
+      '012-040-010-055,85127750,5906363829829,FIR/TAŚMA 238560/300/160 JOLEX BIAŁA,"97,49"',
+    ].join('\n');
+    const parsed = parseStoreReportCsv(csv, 'firanygotowe');
+    expect(parsed.items).toHaveLength(2);
+    expect(parsed.items[0]).toMatchObject({
+      referencja: '17995649',
+      rozmiar: '300x280',
+      cena: 52.99,
+    });
+    expect(parsed.items[1]).toMatchObject({
+      referencja: '85127750',
+      rozmiar: '300x160',
+      cena: 97.49,
+    });
+  });
+
+  it('includes selected ready-made curtain in shortening quote and warns if target height exceeds original', () => {
+    const readyMade: StoreProduct = {
+      id: 'zg_45807902',
+      storeId: 'store_038',
+      category: 'zaslonygotowe',
+      referencja: '45807902',
+      opis: 'ZAS/KÓŁ 140/260 CELIO ECRU',
+      rozmiar: '140x260',
+      cena: 69.88,
+      updatedBy: 'seed',
+    };
+
+    const quote = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Żabki',
+      form: {
+        ...makeBaseForm(),
+        tryb: 'skracanie',
+        kierunekSkracania: 'dol',
+        szerokosc: 140,
+        wysokosc: 240,
+        iloscZamowienia: 2,
+        selectedReadyMade: readyMade,
+      },
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+
+    expect(quote.items.map((i) => i.rowType)).toEqual(['gotowiec', 'skracanie']);
+    expect(quote.items[0]).toMatchObject({
+      referencja: '45807902',
+      cenaJednostkowa: 69.88,
+      ilosc: 2,
+      jednostka: 'szt',
+      suma: 139.76,
+    });
+    expect(quote.items[1]).toMatchObject({
+      referencja: '49321132',
+      ilosc: 2,
+      suma: 50,
+    });
+    expect(quote.totalAmount).toBe(189.76);
+    expect(quote.warnings).toHaveLength(0);
+
+    const tooTall = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Żabki',
+      form: {
+        ...makeBaseForm(),
+        tryb: 'skracanie',
+        kierunekSkracania: 'dol',
+        szerokosc: 140,
+        wysokosc: 280,
+        iloscZamowienia: 1,
+        selectedReadyMade: readyMade,
+      },
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(tooTall.warnings.some((w) => w.includes('260 cm'))).toBe(true);
+  });
+});
+

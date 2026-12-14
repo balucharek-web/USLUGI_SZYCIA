@@ -1,6 +1,7 @@
 import { SafeMathParser } from './safeMathParser';
 import {
   getEffectiveEyeletHeightCm,
+  parseReadyMadeDimensions,
   resolveShorteningTier,
   roundToEvenRings,
 } from './tailorChecks';
@@ -148,7 +149,32 @@ export function calculateSewingQuote(params: {
   const items: QuoteLineItem[] = [];
 
   if (isShortening) {
-    // Ready-made shortening: flat tier from opcjeceny by width (no fabric purchase, no szycie proste)
+    // Optional ready-made curtain product selected from catalog (firanygotowe / zaslonygotowe)
+    if (form.selectedReadyMade) {
+      const readyMadePrice = Number(form.selectedReadyMade.cena) || 0;
+      items.push({
+        id: 'row_gotowiec',
+        rowType: 'gotowiec',
+        referencja: form.selectedReadyMade.referencja,
+        opis:
+          form.selectedReadyMade.opis ||
+          (type === 'Firany' ? 'Firana gotowa' : 'Zasłona gotowa'),
+        cenaJednostkowa: readyMadePrice,
+        ilosc: qtyOrder,
+        jednostka: 'szt',
+        editableQty: true,
+        suma: roundCurrency(readyMadePrice * qtyOrder),
+      });
+
+      const dims = parseReadyMadeDimensions(form.selectedReadyMade);
+      if (dims.heightCm && wysokosc > dims.heightCm) {
+        warnings.push(
+          `Wysokość docelowa (${wysokosc} cm) przekracza oryginalną wysokość wybranego gotowca (${dims.heightCm} cm).`
+        );
+      }
+    }
+
+    // Ready-made shortening: flat tier from opcjeceny by width (no szycie proste)
     const tier = resolveShorteningTier(szerokosc, products);
     const sideLabel = isShorteningTop ? 'OD GÓRY' : 'OD DOŁU';
     items.push({

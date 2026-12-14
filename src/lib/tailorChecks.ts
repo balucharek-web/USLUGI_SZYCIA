@@ -94,6 +94,49 @@ export function resolveShorteningTier(
   };
 }
 
+export interface ReadyMadeDimensions {
+  widthCm: number | null;
+  heightCm: number | null;
+}
+
+/**
+ * Extracts width and height (in cm) from a ready-made curtain's `rozmiar` (e.g. "140x280")
+ * or `opis` (e.g. "FIR/TAŚMA 300/280", "ZAZDROSTKA 60X150").
+ * For zazdrostki (height 45–60 cm × width 140–150 cm), swaps axes so widthCm=140/150 and heightCm=45/60.
+ */
+export function parseReadyMadeDimensions(
+  product: StoreProduct | null | undefined
+): ReadyMadeDimensions {
+  if (!product) return { widthCm: null, heightCm: null };
+
+  const sourceText = `${product.rozmiar || ''} ${product.opis || ''}`.trim().toUpperCase();
+  const isZazdrostka = /ZAZDRO/i.test(product.opis || '');
+
+  const tryExtract = (text: string): [number, number] | null => {
+    const s = text.trim().toUpperCase();
+    if (!s) return null;
+    const mTriple = s.match(/\d{4,}\/(\d{2,3})\/(\d{2,3})(?!\d)/);
+    if (mTriple) return [parseInt(mTriple[1], 10), parseInt(mTriple[2], 10)];
+    const mPair = s.match(/(?:^|[^0-9])(?:2\s*[X*]\s*)?(\d{2,3})\s*(?:CM)?\s*[X*/]\s*(\d{2,3})(?!\d)/);
+    if (mPair) {
+      const a = parseInt(mPair[1], 10);
+      let b = parseInt(mPair[2], 10);
+      if (a === 60 && b === 15 && isZazdrostka) b = 150;
+      return [a, b];
+    }
+    return null;
+  };
+
+  const pair = tryExtract(product.rozmiar || '') ?? tryExtract(sourceText);
+  if (!pair) return { widthCm: null, heightCm: null };
+
+  const [first, second] = pair;
+  if (isZazdrostka && first <= 80 && second >= 100) {
+    return { widthCm: second, heightCm: first };
+  }
+  return { widthCm: first, heightCm: second };
+}
+
 /**
  * Rounds calculated eyelet count to the nearest even integer (minimum 2 when > 0).
  * Curtain eyelets must always be an even number so both vertical edges turn

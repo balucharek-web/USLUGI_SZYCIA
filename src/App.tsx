@@ -54,7 +54,6 @@ import type {
 } from './types/domain';
 
 const SELECTED_STORE_STORAGE_KEY = 'szycie_selected_store_id';
-const SIDEBAR_COLLAPSED_STORAGE_KEY = 'szycie_sidebar_collapsed';
 
 function readSavedStoreId(): string {
   try {
@@ -69,22 +68,6 @@ function persistSelectedStoreId(storeId: string): void {
     if (storeId) {
       window.localStorage.setItem(SELECTED_STORE_STORAGE_KEY, storeId);
     }
-  } catch {
-    // Ignore storage quota / private mode errors
-  }
-}
-
-function readSidebarCollapsed(): boolean {
-  try {
-    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function persistSidebarCollapsed(collapsed: boolean): void {
-  try {
-    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
   } catch {
     // Ignore storage quota / private mode errors
   }
@@ -107,8 +90,7 @@ function AppShell() {
 
   const [activeTab, setActiveTab] = useState<AppSectionTab>('home');
   const [activeService, setActiveService] = useState<TailoringServiceId>('szycie_zaslon');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => readSidebarCollapsed());
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Store & workspace data
   const [stores, setStores] = useState<StoreRecord[]>([]);
@@ -316,7 +298,7 @@ function AppShell() {
   const handleLogout = async () => {
     await logout();
     setActiveTab('home');
-    setMobileMenuOpen(false);
+    setDrawerOpen(false);
   };
 
   // Initial auth splash
@@ -334,14 +316,6 @@ function AppShell() {
   const canManageActiveStore = Boolean(firebaseUser && (isAdmin || canEditActiveStore));
   const isCalculatorWideLayout = activeTab === 'calculator' && Boolean(activeStore);
 
-  const handleToggleSidebarCollapse = () => {
-    setSidebarCollapsed((prev) => {
-      const next = !prev;
-      persistSidebarCollapsed(next);
-      return next;
-    });
-  };
-
   const handleSelectService = (serviceId: TailoringServiceId) => {
     setActiveService(serviceId);
     setActiveTab('calculator');
@@ -356,11 +330,12 @@ function AppShell() {
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <button
             type="button"
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            className="lg:hidden min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-600 hover:bg-slate-100 rounded-lg shrink-0"
+            onClick={() => setDrawerOpen((v) => !v)}
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-600 hover:bg-slate-100 rounded-lg shrink-0 transition-colors"
+            title="Otwórz menu nawigacji"
             aria-label="Otwórz menu usług"
           >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            {drawerOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
           <button
             type="button"
@@ -514,7 +489,7 @@ function AppShell() {
       )}
 
       <div className="flex-1 flex min-h-0">
-        {/* Unified Scalable Sidebar (Desktop rail hidden on clean Start Hub + Mobile slide-over drawer) */}
+        {/* On-demand slide-over navigation drawer (never takes permanent screen width) */}
         <AppSidebar
           activeTab={activeTab}
           activeService={activeService}
@@ -522,11 +497,8 @@ function AppShell() {
           canManageActiveStore={canManageActiveStore}
           isStoreAccount={isStoreAccount}
           isAdmin={isAdmin}
-          showDesktopSidebar={activeTab !== 'home'}
-          collapsed={sidebarCollapsed}
-          mobileOpen={mobileMenuOpen}
-          onToggleCollapse={handleToggleSidebarCollapse}
-          onCloseMobile={() => setMobileMenuOpen(false)}
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
           onSelectService={handleSelectService}
           onSelectTab={setActiveTab}
           onOpenProjects={() => setProjectsModalOpen(true)}

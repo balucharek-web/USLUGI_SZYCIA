@@ -1154,8 +1154,8 @@ export function CalculatorWorkspace({
         szelkiCount={formulaResults.ilosc_szelek}
       />
 
-      {/* Main responsive desktop layout (Form + sticky Kosztorys + sticky Wizualizacja SVG) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(285px,1fr)_minmax(345px,1.25fr)] xl:grid-cols-[minmax(280px,1fr)_minmax(350px,1.25fr)_minmax(260px,1.05fr)] gap-3.5 items-start print:hidden">
+      {/* Main full-width 3-column desktop layout (Form + sticky Kosztorys + sticky Wizualizacja SVG) */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(290px,1fr)_minmax(365px,1.25fr)_minmax(265px,1.05fr)] gap-3.5 items-start print:hidden">
         {/* Column 1: Configuration Form */}
         <section className="no-print bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col overflow-hidden">
           <form

@@ -34,7 +34,7 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 10mm 12mm;
+    margin: 8mm 10mm;
   }
   * {
     -webkit-print-color-adjust: exact !important;
@@ -43,10 +43,13 @@
   .no-print {
     display: none !important;
   }
+  html,
   body {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #000000 !important;
     margin: 0 !important;
     padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
   }
 }

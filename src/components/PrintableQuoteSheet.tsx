@@ -32,7 +32,11 @@ export function PrintableQuoteSheet({
   ringsCount = 0,
   szelkiCount = 0,
 }: PrintableQuoteSheetProps) {
-  if (!type || !style || items.length === 0) {
+  const isShortening = form.tryb === 'skracanie';
+  const isShorteningBottom = isShortening && form.kierunekSkracania === 'dol';
+  const isShorteningTop = isShortening && form.kierunekSkracania === 'gora';
+
+  if (!type || (!style && !isShorteningBottom) || items.length === 0) {
     return null;
   }
 
@@ -49,13 +53,10 @@ export function PrintableQuoteSheet({
   const uwagiKrawcowej = form.uwagiKrawcowej?.trim() || '';
   const exactRingsCount = Math.max(0, Math.ceil(ringsCount || 0));
   const exactSzelkiCount = Math.max(0, Math.ceil(szelkiCount || 0));
-  const isShortening = form.tryb === 'skracanie';
-  const isShorteningBottom = isShortening && form.kierunekSkracania === 'dol';
-  const isShorteningTop = isShortening && form.kierunekSkracania === 'gora';
 
   let heightRefText = 'Od góry tkaniny';
   if (isShorteningBottom) {
-    heightRefText = 'Skracanie od dołu (góra gotowca bez zmian)';
+    heightRefText = 'Skracanie od dołu (góra bez zmian)';
   } else if (style === 'Szelki') {
     heightRefText =
       form.zawieszenie === 'gora'
@@ -105,98 +106,94 @@ export function PrintableQuoteSheet({
     if (style === 'Tunel' && wysokoscTunelu > 0) detailParts.push(`Tunel: ${wysokoscTunelu} cm`);
   }
 
+  const isCompactTable = items.length > 6;
+
   return (
-    <article className="hidden print:flex print:flex-col print:justify-between print:min-h-[275mm] print:w-full print:bg-white print:text-slate-900">
-      <div className="space-y-4">
-        {/* Top emerald accent bar */}
-        <div className="h-1.5 w-full bg-emerald-700 rounded-full" />
-
-        {/* Executive Document Header */}
-        <header className="flex items-start justify-between gap-4 pb-3 border-b border-slate-200">
-          <div className="flex items-center gap-3">
-            <img
-              src="./ico-192.png"
-              alt="Szycie+"
-              className="w-11 h-11 rounded-xl border border-slate-200"
-            />
-            <div>
-              <div className="flex items-baseline gap-2">
-                <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
-                  Szycie+
-                </h1>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
-                  {isShortening ? 'Usługa skracania gotowca' : 'Usługa szycia na wymiar'}
-                </span>
-              </div>
-              <p className="text-xs font-medium text-slate-600 mt-0.5">
-                Wycena i specyfikacja techniczna dla klienta
-              </p>
+    <article className="hidden print:flex print:flex-col print:h-[262mm] print:max-h-[262mm] print:overflow-hidden print:w-full print:bg-white print:text-black print:break-after-avoid">
+      {/* Header */}
+      <header className="border-t-[2.5px] border-black border-b border-neutral-400 pt-2 pb-2 flex items-center justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-2.5">
+          <img
+            src="./ico-192.png"
+            alt="Szycie+"
+            className="w-9 h-9 rounded-lg border border-black grayscale contrast-125 shrink-0"
+          />
+          <div>
+            <div className="flex items-baseline gap-2">
+              <h1 className="font-display text-lg font-extrabold tracking-tight text-black leading-none">
+                Szycie+
+              </h1>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-800 border border-neutral-800 px-1.5 py-0.5 leading-none">
+                {isShortening ? 'Skracanie gotowca' : 'Szycie na wymiar'}
+              </span>
             </div>
+            <p className="text-[11px] font-medium text-neutral-700 mt-0.5 leading-tight">
+              Wycena i specyfikacja techniczna dla klienta
+            </p>
           </div>
+        </div>
 
-          <div className="text-right text-xs space-y-0.5 shrink-0">
-            <div className="font-bold text-slate-900 text-sm">
-              Sklep {store.numer} {store.nazwa}
-            </div>
-            <div className="text-slate-600">
-              Data wystawienia: <span className="font-mono-num font-semibold text-slate-900">{today}</span>
-            </div>
-            <div className="text-slate-600">
-              {orderNumber ? (
-                <>
-                  Nr zlecenia:{' '}
-                  <span className="font-mono-num font-bold text-emerald-800">#{orderNumber}</span>
-                </>
-              ) : (
-                <span className="font-medium text-slate-500">Wycena wstępna</span>
-              )}
-            </div>
+        <div className="text-right text-[11px] leading-snug shrink-0">
+          <div className="font-bold text-black text-xs">
+            Sklep {store.numer} {store.nazwa}
           </div>
-        </header>
+          <div className="text-neutral-800">
+            Data: <span className="font-bold tabular-nums text-black">{today}</span>
+            {' · '}
+            {orderNumber ? (
+              <span className="font-bold text-black">Zlecenie #{orderNumber}</span>
+            ) : (
+              <span className="font-semibold text-neutral-700">Wycena wstępna</span>
+            )}
+          </div>
+        </div>
+      </header>
 
-        {/* Project Specification Strip */}
-        <section className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
-          <div className="grid grid-cols-4 gap-3 text-[11px]">
-            <div>
-              <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
+      {/* Main single-page content stack */}
+      <div className="flex-1 min-h-0 flex flex-col gap-2.5 py-2.5">
+        {/* Specification Summary Grid (crisp monochrome table-style cells) */}
+        <section className="border border-neutral-900 rounded-sm overflow-hidden shrink-0">
+          <div className="grid grid-cols-4 divide-x divide-neutral-300 bg-white">
+            <div className="p-2">
+              <div className="text-[9px] font-bold uppercase tracking-wider text-neutral-600">
                 {isShortening ? 'Zakres usługi' : 'Dekoracja i styl'}
               </div>
-              <div className="font-bold text-slate-900 mt-0.5">
+              <div className="text-xs font-bold text-black mt-0.5 leading-tight">
                 {isShorteningBottom
-                  ? 'Skracanie gotowca od dołu'
+                  ? 'Skracanie od dołu'
                   : isShorteningTop
                     ? `Skracanie od góry · ${style}`
                     : `${type} · ${style}`}
               </div>
-              <div className="text-slate-600">
-                Ilość: <span className="font-mono-num font-semibold">{ilosc}</span> {odmianaSztuka(ilosc)}
+              <div className="text-[10.5px] text-neutral-800 mt-0.5">
+                Ilość: <span className="font-bold tabular-nums text-black">{ilosc}</span> {odmianaSztuka(ilosc)}
               </div>
             </div>
 
-            <div>
-              <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="p-2">
+              <div className="text-[9px] font-bold uppercase tracking-wider text-neutral-600">
                 Wymiary gotowe
               </div>
-              <div className="font-mono-num font-bold text-slate-900 mt-0.5">
+              <div className="text-[13px] font-extrabold text-black tabular-nums whitespace-nowrap mt-0.5 leading-tight">
                 {szerokosc} × {wysokosc} cm
               </div>
-              <div className="text-slate-600">szerokość × wysokość</div>
+              <div className="text-[10.5px] text-neutral-700 mt-0.5">szerokość × wysokość</div>
             </div>
 
-            <div>
-              <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="p-2">
+              <div className="text-[9px] font-bold uppercase tracking-wider text-neutral-600">
                 Pomiar wysokości
               </div>
-              <div className="font-semibold text-emerald-900 mt-0.5 leading-snug">
+              <div className="text-[11px] font-bold text-black mt-0.5 leading-snug">
                 {heightRefText}
               </div>
             </div>
 
-            <div>
-              <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="p-2">
+              <div className="text-[9px] font-bold uppercase tracking-wider text-neutral-600">
                 Wykończenie
               </div>
-              <div className="font-medium text-slate-800 mt-0.5 leading-snug">
+              <div className="text-[11px] font-semibold text-black mt-0.5 leading-snug">
                 {detailParts.length > 0
                   ? detailParts.join(' · ')
                   : isShorteningBottom
@@ -207,101 +204,121 @@ export function PrintableQuoteSheet({
           </div>
 
           {!isShortening && form.selectedFabric && (
-            <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-4 text-[11px]">
-              <div className="min-w-0 truncate">
-                <span className="text-slate-500 font-medium">Wybrana tkanina: </span>
-                <span className="font-mono-num font-bold text-slate-900">
-                  {form.selectedFabric.referencja}
-                </span>
+            <div className="px-2.5 py-1.5 border-t border-neutral-300 bg-neutral-50 flex items-center justify-between gap-4 text-[11px]">
+              <div className="min-w-0 truncate text-black">
+                <span className="font-semibold text-neutral-700">Tkanina: </span>
+                <span className="font-bold tabular-nums">{form.selectedFabric.referencja}</span>
                 {form.selectedFabric.opis && (
-                  <span className="text-slate-700"> — {form.selectedFabric.opis}</span>
+                  <span> — {form.selectedFabric.opis}</span>
                 )}
               </div>
-              <span className="font-mono-num font-semibold text-emerald-800 shrink-0">
+              <span className="font-bold tabular-nums text-black shrink-0 whitespace-nowrap">
                 {formatPln(form.selectedFabric.cena)} / mb
               </span>
             </div>
           )}
 
           {isShortening && form.selectedReadyMade && (
-            <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-4 text-[11px]">
-              <div className="min-w-0 truncate">
-                <span className="text-slate-500 font-medium">Wybrany gotowiec: </span>
-                <span className="font-mono-num font-bold text-slate-900">
-                  {form.selectedReadyMade.referencja}
-                </span>
+            <div className="px-2.5 py-1.5 border-t border-neutral-300 bg-neutral-50 flex items-center justify-between gap-4 text-[11px]">
+              <div className="min-w-0 truncate text-black">
+                <span className="font-semibold text-neutral-700">Gotowiec: </span>
+                <span className="font-bold tabular-nums">{form.selectedReadyMade.referencja}</span>
                 {form.selectedReadyMade.opis && (
-                  <span className="text-slate-700"> — {form.selectedReadyMade.opis}</span>
+                  <span> — {form.selectedReadyMade.opis}</span>
                 )}
               </div>
-              <span className="font-mono-num font-semibold text-emerald-800 shrink-0">
+              <span className="font-bold tabular-nums text-black shrink-0 whitespace-nowrap">
                 {formatPln(form.selectedReadyMade.cena)} / szt.
               </span>
             </div>
           )}
 
           {uwagiKrawcowej && (
-            <div className="pt-2 border-t border-slate-200/80 text-[11px]">
-              <div className="text-[9.5px] font-bold uppercase tracking-wider text-amber-900">
-                Uwagi dla krawcowej / do zlecenia
-              </div>
-              <p className="text-slate-900 font-medium whitespace-pre-wrap break-words mt-0.5 leading-snug">
+            <div className="px-2.5 py-1.5 border-t border-neutral-900 bg-neutral-100 text-[11px]">
+              <span className="font-bold uppercase tracking-wide text-black">
+                Uwagi dla krawcowej:{' '}
+              </span>
+              <span className="text-black font-medium whitespace-pre-wrap break-words">
                 {uwagiKrawcowej}
-              </p>
+              </span>
             </div>
           )}
         </section>
 
-        {/* Cost Breakdown Table */}
-        <section className="space-y-1.5">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+        {/* Section 1: Cost Breakdown Table (high-contrast monochrome) */}
+        <section className="space-y-1 shrink-0">
+          <h2 className="text-[10.5px] font-extrabold uppercase tracking-wider text-black">
             1. Kosztorys materiałów i usług
           </h2>
-          <div className="border border-slate-200 rounded-xl overflow-hidden">
+          <div className="border border-neutral-900 rounded-sm overflow-hidden">
             <table className="w-full text-left border-collapse text-[11px]">
               <thead>
-                <tr className="bg-emerald-800 text-white text-[10px] font-semibold uppercase tracking-wide">
-                  <th className="py-2 px-2.5 w-8 text-center">Lp.</th>
-                  <th className="py-2 px-2.5 w-24">Referencja</th>
-                  <th className="py-2 px-2.5">Opis pozycji</th>
-                  <th className="py-2 px-2.5 w-24 text-right">Cena jedn.</th>
-                  <th className="py-2 px-2.5 w-28 text-right">Ilość</th>
-                  <th className="py-2 px-3 w-28 text-right">Wartość</th>
+                <tr className="bg-neutral-100 border-b-[1.5px] border-black text-black text-[9.5px] font-bold uppercase tracking-wide">
+                  <th className="py-1.5 px-2 w-8 text-center">Lp.</th>
+                  <th className="py-1.5 px-2 w-24">Referencja</th>
+                  <th className="py-1.5 px-2">Opis pozycji</th>
+                  <th className="py-1.5 px-2 w-22 text-right">Cena jedn.</th>
+                  <th className="py-1.5 px-2 w-24 text-right">Ilość</th>
+                  <th className="py-1.5 px-2.5 w-26 text-right">Wartość</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200/80">
+              <tbody className="divide-y divide-neutral-300">
                 {items.map((item, idx) => (
-                  <tr key={item.id} className={idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
-                    <td className="py-1.5 px-2.5 text-center font-mono-num text-slate-500">
+                  <tr key={item.id} className="bg-white">
+                    <td
+                      className={`${
+                        isCompactTable ? 'py-1' : 'py-1.5'
+                      } px-2 text-center tabular-nums text-neutral-700`}
+                    >
                       {idx + 1}
                     </td>
-                    <td className="py-1.5 px-2.5 font-mono-num text-slate-700 whitespace-nowrap">
+                    <td
+                      className={`${
+                        isCompactTable ? 'py-1' : 'py-1.5'
+                      } px-2 font-semibold tabular-nums text-black whitespace-nowrap`}
+                    >
                       {item.referencja}
                     </td>
-                    <td className="py-1.5 px-2.5 font-medium text-slate-900">
+                    <td
+                      className={`${
+                        isCompactTable ? 'py-1' : 'py-1.5'
+                      } px-2 font-medium text-black leading-snug`}
+                    >
                       {item.opis}
                     </td>
-                    <td className="py-1.5 px-2.5 text-right font-mono-num text-slate-700 whitespace-nowrap">
+                    <td
+                      className={`${
+                        isCompactTable ? 'py-1' : 'py-1.5'
+                      } px-2 text-right tabular-nums text-neutral-900 whitespace-nowrap`}
+                    >
                       {formatPln(item.cenaJednostkowa)}
                     </td>
-                    <td className="py-1.5 px-2.5 text-right font-mono-num text-slate-700 whitespace-nowrap">
+                    <td
+                      className={`${
+                        isCompactTable ? 'py-1' : 'py-1.5'
+                      } px-2 text-right tabular-nums text-neutral-900 whitespace-nowrap`}
+                    >
                       {formatLineItemQuantity(item)}
                     </td>
-                    <td className="py-1.5 px-3 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                    <td
+                      className={`${
+                        isCompactTable ? 'py-1' : 'py-1.5'
+                      } px-2.5 text-right tabular-nums font-bold text-black whitespace-nowrap`}
+                    >
                       {formatPln(item.suma)}
                     </td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr className="bg-emerald-50 border-t-2 border-emerald-700">
+                <tr className="bg-neutral-100 border-t-2 border-black">
                   <td
                     colSpan={5}
-                    className="py-2.5 px-3 text-right text-xs font-bold uppercase tracking-wide text-slate-800"
+                    className="py-2 px-2.5 text-right text-[11px] font-extrabold uppercase tracking-wide text-black"
                   >
                     Suma całkowita ({ilosc} {odmianaSztuka(ilosc)}, brutto):
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono-num text-base font-bold text-emerald-800 whitespace-nowrap">
+                  <td className="py-2 px-2.5 text-right tabular-nums text-sm font-extrabold text-black whitespace-nowrap">
                     {formatPln(totalAmount)}
                   </td>
                 </tr>
@@ -310,43 +327,41 @@ export function PrintableQuoteSheet({
           </div>
         </section>
 
-        {/* Technical SVG Visualization */}
-        <section className="space-y-1.5">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+        {/* Section 2: Technical Visualization — flexes dynamically to fit remaining page height */}
+        <section className="flex-1 min-h-0 flex flex-col gap-1">
+          <h2 className="text-[10.5px] font-extrabold uppercase tracking-wider text-black shrink-0">
             2. Wizualizacja techniczna produktu
           </h2>
-          <div className="border border-slate-200 rounded-xl p-3 bg-white flex items-center justify-center">
-            <div className="w-[132mm] h-[110mm] max-h-[110mm] flex items-center justify-center">
-              <CurtainSvgPreview
-                type={type}
-                style={style}
-                form={form}
-                ringsCount={ringsCount}
-                szelkiCount={szelkiCount}
-                bare
-              />
-            </div>
+          <div className="flex-1 min-h-0 border border-neutral-400 rounded-sm p-2 bg-white flex items-center justify-center overflow-hidden">
+            <CurtainSvgPreview
+              type={type}
+              style={style}
+              form={form}
+              ringsCount={ringsCount}
+              szelkiCount={szelkiCount}
+              bare
+              monochrome
+            />
           </div>
         </section>
       </div>
 
-      {/* Bottom Acceptance Note & Signature Lines */}
-      <footer className="pt-4 mt-4 border-t border-slate-200 space-y-5">
-        <p className="text-[9.5px] text-slate-500 leading-relaxed">
+      {/* Bottom Acceptance Note & Signature Lines — guaranteed on page 1 */}
+      <footer className="pt-2 border-t border-neutral-500 space-y-2 shrink-0">
+        <p className="text-[9px] text-neutral-800 leading-snug">
           Wycena ma charakter kalkulacyjny na podstawie podanych wymiarów i wybranych materiałów. Prosimy o uważne
-          sprawdzenie szerokości, wysokości, sposobu zawieszenia oraz punktu pomiaru przed akceptacją zlecenia do
-          realizacji.
+          sprawdzenie szerokości, wysokości, sposobu zawieszenia oraz punktu pomiaru przed akceptacją zlecenia.
         </p>
-        <div className="grid grid-cols-2 gap-12 pt-3">
+        <div className="grid grid-cols-2 gap-12 pt-1">
           <div>
-            <div className="border-b border-dashed border-slate-400 h-6" />
-            <div className="text-[9.5px] text-slate-600 mt-1 text-center">
-              Podpis pracownika / doradcy sklepu
+            <div className="border-b border-neutral-800 h-6" />
+            <div className="text-[9px] font-medium text-neutral-800 mt-1 text-center">
+              Podpis doradcy sklepu
             </div>
           </div>
           <div>
-            <div className="border-b border-dashed border-slate-400 h-6" />
-            <div className="text-[9.5px] text-slate-600 mt-1 text-center">
+            <div className="border-b border-neutral-800 h-6" />
+            <div className="text-[9px] font-medium text-neutral-800 mt-1 text-center">
               Podpis klienta (akceptacja wymiarów i kosztorysu)
             </div>
           </div>

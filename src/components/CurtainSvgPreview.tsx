@@ -13,16 +13,17 @@ interface CurtainSvgPreviewProps {
   szelkiCount?: number;
   bare?: boolean;
   visible?: boolean;
+  monochrome?: boolean;
 }
 
-function ScissorsCutMark({ x, y }: { x: number; y: number }) {
+function ScissorsCutMark({ x, y, color = '#dc2626' }: { x: number; y: number; color?: string }) {
   return (
     <g transform={`translate(${x}, ${y})`}>
-      <circle cx="0" cy="0" r="10.5" fill="#ffffff" stroke="#dc2626" strokeWidth="1.5" />
-      <line x1="-6" y1="-2.5" x2="2.5" y2="2" stroke="#dc2626" strokeWidth="1.6" strokeLinecap="round" />
-      <line x1="-6" y1="2.5" x2="2.5" y2="-2" stroke="#dc2626" strokeWidth="1.6" strokeLinecap="round" />
-      <circle cx="4.3" cy="-3.2" r="2.2" fill="none" stroke="#dc2626" strokeWidth="1.4" />
-      <circle cx="4.3" cy="3.2" r="2.2" fill="none" stroke="#dc2626" strokeWidth="1.4" />
+      <circle cx="0" cy="0" r="10.5" fill="#ffffff" stroke={color} strokeWidth="1.5" />
+      <line x1="-6" y1="-2.5" x2="2.5" y2="2" stroke={color} strokeWidth="1.6" strokeLinecap="round" />
+      <line x1="-6" y1="2.5" x2="2.5" y2="-2" stroke={color} strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="4.3" cy="-3.2" r="2.2" fill="none" stroke={color} strokeWidth="1.4" />
+      <circle cx="4.3" cy="3.2" r="2.2" fill="none" stroke={color} strokeWidth="1.4" />
     </g>
   );
 }
@@ -36,6 +37,7 @@ export function CurtainSvgPreview({
   szelkiCount = 0,
   bare = false,
   visible = true,
+  monochrome = false,
 }: CurtainSvgPreviewProps) {
   const uniqueId = useId().replace(/:/g, '');
   const arrowId = `dimArrow-${uniqueId}`;
@@ -273,10 +275,14 @@ export function CurtainSvgPreview({
     return firstX + (i * (lastX - firstX)) / Math.max(1, clipsCount - 1);
   });
 
-  const fabricFill = type === 'Firany' ? '#f8fafc' : '#ecfdf5';
-  const fabricStroke = type === 'Firany' ? '#64748b' : '#0f766e';
-  const accentColor = '#047857';
-  const cutColor = '#dc2626';
+  const fabricFill = monochrome ? '#ffffff' : type === 'Firany' ? '#f8fafc' : '#ecfdf5';
+  const fabricStroke = monochrome ? '#171717' : type === 'Firany' ? '#64748b' : '#0f766e';
+  const accentColor = monochrome ? '#000000' : '#047857';
+  const cutColor = monochrome ? '#000000' : '#dc2626';
+  const cutSoftStroke = monochrome ? '#525252' : '#fca5a5';
+  const cutBracketStroke = monochrome ? '#525252' : '#f87171';
+  const cutTextColor = monochrome ? '#000000' : '#b91c1c';
+  const detailAccent = monochrome ? '#171717' : '#0f766e';
 
   // Top title callout above the diagram
   let styleHeaderText = '';
@@ -376,8 +382,8 @@ export function CurtainSvgPreview({
           patternUnits="userSpaceOnUse"
           patternTransform="rotate(45)"
         >
-          <rect width="8" height="8" fill="#fef2f2" />
-          <line x1="0" y1="0" x2="0" y2="8" stroke="#fca5a5" strokeWidth="2.5" />
+          <rect width="8" height="8" fill={monochrome ? '#f5f5f5' : '#fef2f2'} />
+          <line x1="0" y1="0" x2="0" y2="8" stroke={monochrome ? '#9ca3af' : '#fca5a5'} strokeWidth="2.5" />
         </pattern>
       </defs>
 
@@ -427,7 +433,7 @@ export function CurtainSvgPreview({
             rx="5"
             fill="#ffffff"
             fillOpacity="0.96"
-            stroke="#fca5a5"
+            stroke={cutSoftStroke}
             strokeWidth="1.1"
           />
           <text
@@ -435,7 +441,7 @@ export function CurtainSvgPreview({
             y={topCutBadgeY + 14.5}
             textAnchor="middle"
             fontSize="9.5"
-            fill="#b91c1c"
+            fill={cutTextColor}
             fontWeight="700"
           >
             {removedCm ? `ODCINAMY OD GÓRY: −${removedCm} cm` : 'ODCINANY FRAGMENT (OD GÓRY)'}
@@ -656,7 +662,7 @@ export function CurtainSvgPreview({
                 y1={fabricY}
                 x2={fabricX + fabricW + 22}
                 y2={fabricY}
-                stroke="#0f766e"
+                stroke={detailAccent}
                 strokeWidth="0.9"
                 strokeDasharray="2 2"
               />
@@ -665,7 +671,7 @@ export function CurtainSvgPreview({
                 y1={rodY - 3}
                 x2={fabricX + fabricW + 22}
                 y2={rodY - 3}
-                stroke="#0f766e"
+                stroke={detailAccent}
                 strokeWidth="0.9"
                 strokeDasharray="2 2"
               />
@@ -674,7 +680,7 @@ export function CurtainSvgPreview({
                 y={(fabricY + rodY - 3) / 2 + 3}
                 textAnchor="start"
                 fontSize="9.5"
-                fill="#0f766e"
+                fill={detailAccent}
                 fontWeight="700"
               >
                 +{EYELET_ROD_OFFSET_CM} cm
@@ -694,7 +700,7 @@ export function CurtainSvgPreview({
                 y={fabricY + 1}
                 width={fabricW - 2}
                 height={Math.max(10, tasmaHookY - fabricY - 1)}
-                fill="#ccfbf1"
+                fill={monochrome ? '#e5e5e5' : '#ccfbf1'}
                 fillOpacity="0.65"
               />
               {!isShorteningTop && (
@@ -704,7 +710,7 @@ export function CurtainSvgPreview({
                     y1={fabricY}
                     x2={fabricX + fabricW + 22}
                     y2={fabricY}
-                    stroke="#0f766e"
+                    stroke={detailAccent}
                     strokeWidth="0.9"
                     strokeDasharray="2 2"
                   />
@@ -713,7 +719,7 @@ export function CurtainSvgPreview({
                     y1={tasmaHookY}
                     x2={fabricX + fabricW + 22}
                     y2={tasmaHookY}
-                    stroke="#0f766e"
+                    stroke={detailAccent}
                     strokeWidth="0.9"
                     strokeDasharray="2 2"
                   />
@@ -722,7 +728,7 @@ export function CurtainSvgPreview({
                     y={(fabricY + tasmaHookY) / 2 + 3}
                     textAnchor="start"
                     fontSize="9.5"
-                    fill="#0f766e"
+                    fill={detailAccent}
                     fontWeight="700"
                   >
                     Kryza {kryza} cm
@@ -829,15 +835,15 @@ export function CurtainSvgPreview({
             strokeWidth="2.3"
             strokeDasharray="7 4"
           />
-          <ScissorsCutMark x={fabricX + fabricW + 14} y={topCutBottomY} />
+          <ScissorsCutMark x={fabricX + fabricW + 14} y={topCutBottomY} color={cutColor} />
 
-          {/* Right-side rose bracket showing cut-off height (topCutY -> topCutBottomY) */}
+          {/* Right-side bracket showing cut-off height (topCutY -> topCutBottomY) */}
           <line
             x1={fabricX + fabricW + 4}
             y1={topCutY}
             x2={fabricX + fabricW + 46}
             y2={topCutY}
-            stroke="#f87171"
+            stroke={cutBracketStroke}
             strokeWidth="0.9"
             strokeDasharray="2 2"
           />
@@ -846,7 +852,7 @@ export function CurtainSvgPreview({
             y1={topCutBottomY}
             x2={fabricX + fabricW + 46}
             y2={topCutBottomY}
-            stroke="#f87171"
+            stroke={cutBracketStroke}
             strokeWidth="0.9"
             strokeDasharray="2 2"
           />
@@ -983,7 +989,7 @@ export function CurtainSvgPreview({
             rx="5"
             fill="#ffffff"
             fillOpacity="0.95"
-            stroke="#fca5a5"
+            stroke={cutSoftStroke}
             strokeWidth="1.1"
           />
           <text
@@ -991,13 +997,13 @@ export function CurtainSvgPreview({
             y={keptBottomY + bottomCutOffH / 2 + 3.5}
             textAnchor="middle"
             fontSize="10"
-            fill="#b91c1c"
+            fill={cutTextColor}
             fontWeight="700"
           >
             {removedCm ? `ODCINAMY OD DOŁU: −${removedCm} cm` : 'ODCINANY FRAGMENT (OD DOŁU)'}
           </text>
 
-          {/* Bold red dashed scissors cut line */}
+          {/* Bold dashed scissors cut line */}
           <line
             x1={fabricX - 16}
             y1={keptBottomY}
@@ -1007,15 +1013,15 @@ export function CurtainSvgPreview({
             strokeWidth="2.4"
             strokeDasharray="7 4"
           />
-          <ScissorsCutMark x={fabricX + fabricW + 14} y={keptBottomY} />
+          <ScissorsCutMark x={fabricX + fabricW + 14} y={keptBottomY} color={cutColor} />
 
-          {/* Right-side rose bracket showing cut-off height */}
+          {/* Right-side bracket showing cut-off height */}
           <line
             x1={fabricX + fabricW + 25}
             y1={keptBottomY}
             x2={fabricX + fabricW + 46}
             y2={keptBottomY}
-            stroke="#f87171"
+            stroke={cutBracketStroke}
             strokeWidth="0.9"
             strokeDasharray="2 2"
           />

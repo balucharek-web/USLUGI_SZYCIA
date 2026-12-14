@@ -92,6 +92,7 @@ async function svgElementToPngDataUrl(
         if (ctx) {
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.filter = 'grayscale(100%) contrast(135%)';
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
           URL.revokeObjectURL(url);
           resolve({ dataUrl: canvas.toDataURL('image/png'), aspectRatio });
@@ -151,65 +152,66 @@ export async function exportQuoteToPdf(params: {
   const contentW = pageW - marginX * 2;
   const today = new Date().toLocaleDateString('pl-PL');
 
-  // Top emerald accent bar
-  doc.setFillColor(4, 120, 87);
-  doc.rect(marginX, 10, contentW, 2.2, 'F');
+  // Top crisp black header rule
+  doc.setFillColor(0, 0, 0);
+  doc.rect(marginX, 10, contentW, 1.2, 'F');
 
-  // Clean Executive Header (light background, crisp on B&W and color printers)
-  doc.setTextColor(15, 23, 42);
+  // Clean High-Contrast Monochrome Header
+  doc.setTextColor(0, 0, 0);
   doc.setFont(fontFamily, 'bold');
   doc.setFontSize(17);
-  doc.text('Szycie+', marginX, 20);
+  doc.text('Szycie+', marginX, 19.5);
 
-  doc.setTextColor(4, 120, 87);
+  doc.setTextColor(30, 30, 30);
   doc.setFontSize(8.5);
   doc.text(
     txt(isShortening ? 'USŁUGA SKRACANIA GOTOWCA' : 'USŁUGA SZYCIA NA WYMIAR'),
     marginX + 27,
-    20
+    19.5
   );
 
-  doc.setTextColor(71, 85, 105);
+  doc.setTextColor(64, 64, 64);
   doc.setFont(fontFamily, 'normal');
   doc.setFontSize(9.5);
-  doc.text(txt('Wycena i specyfikacja techniczna dla klienta'), marginX, 25.5);
+  doc.text(txt('Wycena i specyfikacja techniczna dla klienta'), marginX, 24.8);
 
   // Right-aligned store & document info
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(0, 0, 0);
   doc.setFont(fontFamily, 'bold');
   doc.setFontSize(10);
-  doc.text(txt(`Sklep ${storeNumer} ${storeName}`), pageW - marginX, 18.5, {
+  doc.text(txt(`Sklep ${storeNumer} ${storeName}`), pageW - marginX, 18, {
     align: 'right',
   });
   doc.setFont(fontFamily, 'normal');
   doc.setFontSize(8.8);
-  doc.setTextColor(71, 85, 105);
-  doc.text(txt(`Data wystawienia: ${today}`), pageW - marginX, 23.2, { align: 'right' });
+  doc.setTextColor(40, 40, 40);
+  doc.text(txt(`Data wystawienia: ${today}`), pageW - marginX, 22.8, { align: 'right' });
   doc.setFont(fontFamily, 'bold');
-  doc.setTextColor(orderNumber ? 4 : 100, orderNumber ? 120 : 116, orderNumber ? 87 : 139);
+  doc.setTextColor(0, 0, 0);
   doc.text(
     txt(orderNumber ? `Nr zlecenia: #${orderNumber}` : 'Wycena wstępna'),
     pageW - marginX,
-    27.5,
+    27,
     { align: 'right' }
   );
 
   // Header divider
-  doc.setDrawColor(226, 232, 240);
-  doc.setLineWidth(0.4);
-  doc.line(marginX, 30.5, pageW - marginX, 30.5);
+  doc.setDrawColor(160, 160, 160);
+  doc.setLineWidth(0.35);
+  doc.line(marginX, 29.8, pageW - marginX, 29.8);
 
-  // Project Specification Box (auto-sized for multi-line summary)
+  // Project Specification Box (crisp B&W bordered)
   doc.setFont(fontFamily, 'normal');
   doc.setFontSize(8.8);
   const summaryLines = doc.splitTextToSize(txt(dimensionsSummary), contentW - 7) as string[];
-  const specBoxH = Math.max(17, 11.5 + summaryLines.length * 4.2);
+  const specBoxH = Math.max(16, 11 + summaryLines.length * 4.1);
 
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(marginX, 34, contentW, specBoxH, 2.5, 2.5, 'FD');
+  doc.setFillColor(250, 250, 250);
+  doc.setDrawColor(30, 30, 30);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(marginX, 33, contentW, specBoxH, 1.5, 1.5, 'FD');
 
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(0, 0, 0);
   doc.setFont(fontFamily, 'bold');
   doc.setFontSize(10);
   const configTitle = isShortening
@@ -217,50 +219,50 @@ export async function exportQuoteToPdf(params: {
       ? `Konfiguracja: ${type} · Skracanie od góry (${style})`
       : `Konfiguracja: ${type} · Skracanie od dołu`
     : `Konfiguracja: ${type} · ${style}`;
-  doc.text(txt(configTitle), marginX + 3.5, 40);
+  doc.text(txt(configTitle), marginX + 3.5, 38.8);
 
   doc.setFont(fontFamily, 'normal');
   doc.setFontSize(8.8);
-  doc.setTextColor(51, 65, 85);
-  doc.text(summaryLines, marginX + 3.5, 45.2);
+  doc.setTextColor(25, 25, 25);
+  doc.text(summaryLines, marginX + 3.5, 44);
 
-  let nextSectionY = 34 + specBoxH + 6.5;
+  let nextSectionY = 33 + specBoxH + 6;
 
-  // Optional Seamstress Notes Box
+  // Optional Seamstress Notes Box (monochrome high-contrast)
   const trimmedNotes = seamstressNotes?.trim();
   if (trimmedNotes) {
     doc.setFont(fontFamily, 'normal');
     doc.setFontSize(8.6);
     const noteLines = doc.splitTextToSize(txt(trimmedNotes), contentW - 7) as string[];
-    const clampedLines = noteLines.slice(0, 6);
-    const notesBoxTopY = 34 + specBoxH + 3;
-    const notesBoxH = 9 + clampedLines.length * 4.1;
+    const clampedLines = noteLines.slice(0, 5);
+    const notesBoxTopY = 33 + specBoxH + 2.5;
+    const notesBoxH = 8.5 + clampedLines.length * 4;
 
-    doc.setFillColor(255, 251, 235);
-    doc.setDrawColor(253, 230, 138);
-    doc.roundedRect(marginX, notesBoxTopY, contentW, notesBoxH, 2.5, 2.5, 'FD');
+    doc.setFillColor(244, 244, 245);
+    doc.setDrawColor(30, 30, 30);
+    doc.roundedRect(marginX, notesBoxTopY, contentW, notesBoxH, 1.5, 1.5, 'FD');
 
-    doc.setTextColor(146, 64, 14);
+    doc.setTextColor(0, 0, 0);
     doc.setFont(fontFamily, 'bold');
     doc.setFontSize(8.2);
-    doc.text(txt('UWAGI DLA KRAWCOWEJ / DO ZLECENIA:'), marginX + 3.5, notesBoxTopY + 5);
+    doc.text(txt('UWAGI DLA KRAWCOWEJ / DO ZLECENIA:'), marginX + 3.5, notesBoxTopY + 4.8);
 
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(20, 20, 20);
     doc.setFont(fontFamily, 'normal');
     doc.setFontSize(8.6);
-    doc.text(clampedLines, marginX + 3.5, notesBoxTopY + 9.5);
+    doc.text(clampedLines, marginX + 3.5, notesBoxTopY + 9.2);
 
-    nextSectionY = notesBoxTopY + notesBoxH + 6;
+    nextSectionY = notesBoxTopY + notesBoxH + 5.5;
   }
 
-  // Section 1: Cost Breakdown Table
-  doc.setTextColor(51, 65, 85);
+  // Section 1: Cost Breakdown Table (high-contrast monochrome)
+  doc.setTextColor(0, 0, 0);
   doc.setFont(fontFamily, 'bold');
   doc.setFontSize(9.5);
   doc.text(txt('1. KOSZTORYS MATERIAŁÓW I USŁUG'), marginX, nextSectionY);
 
   autoTable(doc, {
-    startY: nextSectionY + 2.5,
+    startY: nextSectionY + 2.2,
     margin: { left: marginX, right: marginX },
     head: [[txt('Lp.'), txt('Referencja'), txt('Opis pozycji'), txt('Cena jedn.'), txt('Ilość'), txt('Wartość')]],
     body: items.map((item, idx) => [
@@ -283,35 +285,39 @@ export async function exportQuoteToPdf(params: {
     ],
     theme: 'grid',
     headStyles: {
-      fillColor: [6, 95, 70],
-      textColor: 255,
+      fillColor: [240, 240, 240],
+      textColor: [0, 0, 0],
+      lineColor: [30, 30, 30],
+      lineWidth: 0.35,
       font: fontFamily,
       fontSize: 8.5,
       fontStyle: 'bold',
-      cellPadding: 2.4,
+      cellPadding: 2.2,
     },
     footStyles: {
-      fillColor: [236, 253, 245],
-      textColor: [6, 95, 70],
+      fillColor: [240, 240, 240],
+      textColor: [0, 0, 0],
+      lineColor: [0, 0, 0],
+      lineWidth: 0.4,
       font: fontFamily,
       fontStyle: 'bold',
       fontSize: 9.8,
-      cellPadding: 2.8,
+      cellPadding: 2.6,
     },
     alternateRowStyles: {
-      fillColor: [248, 250, 252],
+      fillColor: [255, 255, 255],
     },
     styles: {
       font: fontFamily,
       fontSize: 8.5,
-      cellPadding: 2.2,
-      lineColor: [226, 232, 240],
+      cellPadding: items.length > 6 ? 1.7 : 2.1,
+      lineColor: [180, 180, 180],
       lineWidth: 0.2,
-      textColor: [15, 23, 42],
+      textColor: [0, 0, 0],
     },
     columnStyles: {
       0: { halign: 'center', cellWidth: 10 },
-      1: { cellWidth: 24 },
+      1: { cellWidth: 24, fontStyle: 'bold' },
       3: { halign: 'right', cellWidth: 24 },
       4: { halign: 'right', cellWidth: 30 },
       5: { halign: 'right', cellWidth: 26, fontStyle: 'bold' },
@@ -329,7 +335,7 @@ export async function exportQuoteToPdf(params: {
       const boxTopY = sectionTitleY + 2.5;
       const availableH = footerTopY - boxTopY - 4;
       if (availableH >= 48) {
-        doc.setTextColor(51, 65, 85);
+        doc.setTextColor(0, 0, 0);
         doc.setFont(fontFamily, 'bold');
         doc.setFontSize(9.5);
         doc.text(txt('2. WIZUALIZACJA TECHNICZNA PRODUKTU'), marginX, sectionTitleY);
@@ -344,9 +350,9 @@ export async function exportQuoteToPdf(params: {
         }
 
         const boxH = drawH + 6;
-        doc.setDrawColor(226, 232, 240);
+        doc.setDrawColor(120, 120, 120);
         doc.setFillColor(255, 255, 255);
-        doc.roundedRect(marginX, boxTopY, contentW, boxH, 2.5, 2.5, 'FD');
+        doc.roundedRect(marginX, boxTopY, contentW, boxH, 1.5, 1.5, 'FD');
 
         const imgX = marginX + (contentW - drawW) / 2;
         const imgY = boxTopY + 3;
@@ -356,12 +362,13 @@ export async function exportQuoteToPdf(params: {
   }
 
   // Footer note & client/advisor signature lines
-  doc.setDrawColor(226, 232, 240);
+  doc.setDrawColor(80, 80, 80);
+  doc.setLineWidth(0.35);
   doc.line(marginX, footerTopY, pageW - marginX, footerTopY);
 
   doc.setFont(fontFamily, 'normal');
   doc.setFontSize(7.6);
-  doc.setTextColor(100, 116, 139);
+  doc.setTextColor(40, 40, 40);
   doc.text(
     txt(
       'Wycena ma charakter kalkulacyjny. Prosimy o sprawdzenie wymiarów, stylu zawieszenia oraz punktu pomiaru wysokości przed przekazaniem zlecenia do realizacji.'
@@ -372,14 +379,14 @@ export async function exportQuoteToPdf(params: {
   );
 
   const sigY = 281;
-  doc.setDrawColor(148, 163, 184);
+  doc.setDrawColor(30, 30, 30);
   doc.setLineWidth(0.35);
   doc.line(marginX, sigY, marginX + 76, sigY);
   doc.line(pageW - marginX - 76, sigY, pageW - marginX, sigY);
 
   doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  doc.text(txt('Podpis pracownika / doradcy sklepu'), marginX + 38, sigY + 4.5, { align: 'center' });
+  doc.setTextColor(20, 20, 20);
+  doc.text(txt('Podpis doradcy sklepu'), marginX + 38, sigY + 4.5, { align: 'center' });
   doc.text(txt('Podpis klienta (akceptacja wymiarów i kosztorysu)'), pageW - marginX - 38, sigY + 4.5, {
     align: 'center',
   });

@@ -339,14 +339,10 @@ function AppShell() {
     { id: 'admin', label: 'Sklepy i dostępy', icon: Building2, visible: isAdmin },
   ];
 
-  const isCalculatorDesktopFit = activeTab === 'calculator' && Boolean(activeStore);
+  const isCalculatorWideLayout = activeTab === 'calculator' && Boolean(activeStore);
 
   return (
-    <div
-      className={`min-h-screen bg-slate-50 flex flex-col ${
-        isCalculatorDesktopFit ? 'lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible' : ''
-      }`}
-    >
+    <div className="min-h-screen bg-slate-50 flex flex-col print:h-auto print:overflow-visible">
       <OfflineIndicator />
 
       {/* Top Bar */}
@@ -503,11 +499,7 @@ function AppShell() {
         </div>
       </header>
 
-      <div
-        className={`flex-1 flex min-h-0 ${
-          isCalculatorDesktopFit ? 'lg:overflow-hidden print:overflow-visible' : ''
-        }`}
-      >
+      <div className="flex-1 flex min-h-0">
         {/* Sidebar Navigation (only shown for authenticated Store Staff / Admin) */}
         {showSidebar && (
           <aside
@@ -552,8 +544,8 @@ function AppShell() {
         {/* Main Content Canvas */}
         <main
           className={`flex-1 min-w-0 w-full ${
-            isCalculatorDesktopFit
-              ? 'p-3 lg:p-4 lg:h-full lg:overflow-hidden print:h-auto print:overflow-visible print:p-0'
+            isCalculatorWideLayout
+              ? 'p-3 lg:p-4 print:p-0'
               : 'p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto'
           }`}
         >

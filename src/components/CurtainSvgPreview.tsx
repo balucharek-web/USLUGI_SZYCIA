@@ -221,7 +221,7 @@ export function CurtainSvgPreview({
       className={
         bare
           ? 'w-full h-full max-w-full max-h-full select-none'
-          : 'w-full h-auto max-w-[540px] lg:max-w-none lg:w-full lg:h-full select-none'
+          : 'w-full h-auto max-w-[540px] lg:max-w-none select-none'
       }
       xmlns="http://www.w3.org/2000/svg"
     >

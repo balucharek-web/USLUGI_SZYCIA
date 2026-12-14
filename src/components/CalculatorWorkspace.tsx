@@ -862,7 +862,7 @@ export function CalculatorWorkspace({
   };
 
   return (
-    <div className="flex flex-col gap-3 lg:h-full lg:min-h-0 print:block print:h-auto">
+    <div className="flex flex-col gap-3 print:block print:h-auto">
       {/* Compact single-row header bar */}
       <div className="no-print flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-baseline gap-2.5 min-w-0">
@@ -956,19 +956,19 @@ export function CalculatorWorkspace({
         szelkiCount={formulaResults.ilosc_szelek}
       />
 
-      {/* Main 3-column single-screen desktop cockpit (Form + Kosztorys + Wizualizacja SVG) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(285px,1fr)_minmax(365px,1.25fr)_minmax(265px,1.05fr)] gap-3.5 lg:flex-1 lg:min-h-0 items-stretch print:hidden">
+      {/* Main 3-column desktop layout (natural-height Form + sticky Kosztorys + sticky Wizualizacja SVG) */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(290px,1fr)_minmax(365px,1.25fr)_minmax(265px,1.05fr)] gap-3.5 items-start print:hidden">
         {/* Column 1: Configuration Form */}
-        <section className="no-print bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col lg:h-full lg:min-h-0 overflow-hidden">
+        <section className="no-print bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col overflow-hidden">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               handleCalculate();
             }}
             noValidate
-            className="flex flex-col flex-1 min-h-0"
+            className="flex flex-col"
           >
-            <div className="p-4 space-y-3.5 flex-1 overflow-y-auto min-h-0">
+            <div className="p-4 space-y-3">
               {/* Type & Style Segmented Selectors */}
               <div className="space-y-2.5">
                 <div>
@@ -1755,7 +1755,7 @@ export function CalculatorWorkspace({
           ref={quoteSectionRef}
           className={`${
             !hasCalculated ? 'hidden lg:flex' : 'flex'
-          } flex-col gap-2.5 lg:h-full lg:min-h-0 scroll-mt-14`}
+          } flex-col gap-2.5 lg:sticky lg:top-16 scroll-mt-14`}
         >
           {/* Fabric Bolt Limit Warning on Calculated Quote */}
           {calculatedBoltWarning && (
@@ -2099,7 +2099,7 @@ export function CalculatorWorkspace({
 
         {/* Column 3: Technical SVG Visualization — hidden on mobile before first calculation */}
         <section
-          className={`${!hasCalculated ? 'hidden lg:block' : 'block'} lg:h-full lg:min-h-0`}
+          className={`${!hasCalculated ? 'hidden lg:block' : 'block'} lg:sticky lg:top-16`}
         >
           <CurtainSvgPreview
             svgRef={svgRef}

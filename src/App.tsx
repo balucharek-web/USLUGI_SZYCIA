@@ -16,6 +16,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { PWAUpdatePrompt } from './components/PWAUpdatePrompt';
 import { AppSidebar, type AppSectionTab } from './components/AppSidebar';
 import { ServiceHubView } from './components/ServiceHubView';
 import { CalculatorWorkspace } from './components/CalculatorWorkspace';
@@ -332,6 +333,7 @@ function AppShell() {
       }`}
     >
       <OfflineIndicator />
+      <PWAUpdatePrompt />
 
       {/* Top Bar */}
       <header className="no-print sticky top-0 z-30 h-12 bg-white border-b border-slate-200 px-2.5 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-3 shrink-0">

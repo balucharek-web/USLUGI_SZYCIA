@@ -112,7 +112,6 @@ export function calculateSewingQuote(params: {
 
   const isShortening = form.tryb === 'skracanie';
   const isShorteningBottom = isShortening && form.kierunekSkracania !== 'gora';
-  const isShorteningTop = isShortening && form.kierunekSkracania === 'gora';
 
   const effectiveMap = getEffectiveFormulas(type, style, globalFormulas, storeFormulas);
   const formulaResults: Record<string, number> = {};
@@ -176,12 +175,11 @@ export function calculateSewingQuote(params: {
 
     // Ready-made shortening: flat tier from opcjeceny by width (no szycie proste)
     const tier = resolveShorteningTier(szerokosc, products);
-    const sideLabel = isShorteningTop ? 'OD GÓRY' : 'OD DOŁU';
     items.push({
       id: 'row_skracanie',
       rowType: 'skracanie',
       referencja: tier.referencja,
-      opis: `SKRACANIE GOTOWCA — ${sideLabel} (${tier.rangeLabel})`,
+      opis: tier.nazwa,
       cenaJednostkowa: tier.cena,
       ilosc: qtyOrder,
       jednostka: 'szt',

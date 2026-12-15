@@ -631,6 +631,7 @@ describe('calculateSewingQuote', () => {
     expect(outBottom.items.map((i) => i.rowType)).toEqual(['skracanie', 'nici']);
     expect(outBottom.items[0]).toMatchObject({
       referencja: '49321132',
+      opis: 'Skracanie do 150 cm',
       cenaJednostkowa: 25,
       ilosc: 2,
       jednostka: 'szt',
@@ -651,7 +652,7 @@ describe('calculateSewingQuote', () => {
     const restored = restoreSavedLineItem(
       {
         referencja: '49321132',
-        opis: 'SKRACANIE GOTOWCA — OD DOŁU (do 150 cm)',
+        opis: 'Skracanie do 150 cm',
         cena: 25,
         ilosc: '2 szt',
         suma: 50,

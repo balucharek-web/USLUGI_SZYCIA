@@ -24,6 +24,7 @@ export interface FabricBoltWarning {
 
 export interface ShorteningTierInfo {
   tierKey: 'skracanie150' | 'skrac200' | 'skrac300';
+  nazwa: string;
   rangeLabel: string;
   referencja: string;
   cena: number;
@@ -113,6 +114,7 @@ export function resolveShorteningTier(
     const opt = findShorteningOption(products, 'skracanie150', '49321132');
     return {
       tierKey: 'skracanie150',
+      nazwa: normalizeShorteningServiceName(opt?.nazwa) || SHORTENING_NAME_ALIASES.skracanie150.canonicalName,
       rangeLabel: 'do 150 cm',
       referencja: opt?.referencja || '49321132',
       cena: Number(opt?.cena) > 0 ? Number(opt?.cena) : 25.0,
@@ -125,6 +127,7 @@ export function resolveShorteningTier(
     const opt = findShorteningOption(products, 'skrac200', '49994047');
     return {
       tierKey: 'skrac200',
+      nazwa: normalizeShorteningServiceName(opt?.nazwa) || SHORTENING_NAME_ALIASES.skrac200.canonicalName,
       rangeLabel: '151–200 cm',
       referencja: opt?.referencja || '49994047',
       cena: Number(opt?.cena) > 0 ? Number(opt?.cena) : 30.0,
@@ -136,6 +139,7 @@ export function resolveShorteningTier(
   const opt = findShorteningOption(products, 'skrac300', '49321181');
   return {
     tierKey: 'skrac300',
+    nazwa: normalizeShorteningServiceName(opt?.nazwa) || SHORTENING_NAME_ALIASES.skrac300.canonicalName,
     rangeLabel: width > 300 ? 'pow. 300 cm (próg 300 cm)' : '201–300 cm',
     referencja: opt?.referencja || '49321181',
     cena: Number(opt?.cena) > 0 ? Number(opt?.cena) : 35.0,

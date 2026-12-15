@@ -70,7 +70,11 @@ export function SavedProjectsModal({
     const q = search.trim().toLowerCase();
     if (!q) return projects;
     return projects.filter((p) => {
+      const isCustom = p.formData?.tryb === 'niestandardowa';
       const isShortening = p.formData?.tryb === 'skracanie';
+      const customText = isCustom
+        ? `usługa niestandardowa ${String(p.formData?.customTitle ?? '')} ${String(p.formData?.customDimensions ?? '')}`.toLowerCase()
+        : '';
       const sideText =
         isShortening
           ? p.formData?.kierunekSkracania === 'gora'
@@ -82,6 +86,7 @@ export function SavedProjectsModal({
         p.type.toLowerCase().includes(q) ||
         p.style.toLowerCase().includes(q) ||
         sideText.includes(q) ||
+        customText.includes(q) ||
         String(p.formData?.uwagiKrawcowej ?? '').toLowerCase().includes(q)
       );
     });
@@ -109,6 +114,31 @@ export function SavedProjectsModal({
   };
 
   const handleExportPdf = async (p: SavedProjectRecord) => {
+    const isCustom = p.formData?.tryb === 'niestandardowa';
+    const notes = String(p.formData?.uwagiKrawcowej ?? '').trim();
+
+    if (isCustom) {
+      const { exportCustomQuoteToPdf } = await import('../lib/pdfExport');
+      const sketchUrl =
+        typeof p.formData?.sketchImageDataUrl === 'string' &&
+        p.formData.sketchImageDataUrl.startsWith('data:image/')
+          ? p.formData.sketchImageDataUrl
+          : null;
+      await exportCustomQuoteToPdf({
+        storeName: store.nazwa,
+        storeNumer: store.numer,
+        orderNumber: p.orderNumber,
+        title: String(p.formData?.customTitle ?? '').trim() || 'Usługa krawiecka niestandardowa',
+        dimensionsText: String(p.formData?.customDimensions ?? '').trim() || undefined,
+        quantity: Math.max(1, Math.round(Number(p.formData?.iloscZamowienia) || 1)),
+        seamstressNotes: notes || undefined,
+        items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'pdf', false)),
+        totalAmount: p.totalAmount,
+        sketchImageUrl: sketchUrl,
+      });
+      return;
+    }
+
     const { exportQuoteToPdf } = await import('../lib/pdfExport');
     const isShortening = p.formData?.tryb === 'skracanie';
     const shorteningSide = p.formData?.kierunekSkracania === 'gora' ? 'gora' : 'dol';
@@ -125,7 +155,6 @@ export function SavedProjectsModal({
     if ((!isShortening || shorteningSide === 'gora') && p.style === 'Kółka' && p.formData?.pomiarKolka === 'drazek') {
       summaryParts.push('Pomiar: od góry drążka (+3 cm nad rurką)');
     }
-    const notes = String(p.formData?.uwagiKrawcowej ?? '').trim();
     await exportQuoteToPdf({
       storeName: store.nazwa,
       storeNumer: store.numer,
@@ -217,6 +246,8 @@ export function SavedProjectsModal({
               const canDelete =
                 isAdmin || (p.createdBy === uid && p.status !== 'archived');
 
+              const isCustom = p.formData?.tryb === 'niestandardowa';
+              const customTitle = String(p.formData?.customTitle ?? '').trim();
               const isShortening = p.formData?.tryb === 'skracanie';
               const shorteningSide = p.formData?.kierunekSkracania === 'gora' ? 'gora' : 'dol';
 
@@ -231,11 +262,13 @@ export function SavedProjectsModal({
                         #{p.orderNumber}
                       </span>
                       <span className="text-xs font-medium text-slate-700">
-                        {isShortening
-                          ? shorteningSide === 'gora'
-                            ? `${p.type} · Skracanie od góry (${p.style})`
-                            : `${p.type} · Skracanie od dołu`
-                          : `${p.type} · ${p.style}`}
+                        {isCustom
+                          ? `Usługa niestandardowa${customTitle ? ` · ${customTitle}` : ''}`
+                          : isShortening
+                            ? shorteningSide === 'gora'
+                              ? `${p.type} · Skracanie od góry (${p.style})`
+                              : `${p.type} · Skracanie od dołu`
+                            : `${p.type} · ${p.style}`}
                       </span>
                       {p.status === 'archived' && (
                         <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">

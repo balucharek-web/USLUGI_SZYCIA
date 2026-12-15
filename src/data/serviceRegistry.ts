@@ -1,8 +1,8 @@
 import type { CalculatorMode } from '../types/domain';
 
-export type TailoringServiceId = 'szycie_zaslon' | 'skracanie_gotowca';
+export type TailoringServiceId = 'szycie_zaslon' | 'skracanie_gotowca' | 'usluga_niestandardowa';
 
-export type ServiceGroupId = 'okienne';
+export type ServiceGroupId = 'okienne' | 'indywidualne';
 
 export interface ServiceGroupMeta {
   id: ServiceGroupId;
@@ -17,14 +17,18 @@ export interface TailoringServiceDefinition {
   subtitle: string;
   description: string;
   highlights: string[];
-  icon: 'ruler' | 'scissors';
-  calculatorMode: CalculatorMode;
+  icon: 'ruler' | 'scissors' | 'wrench';
+  calculatorMode?: CalculatorMode;
 }
 
 export const SERVICE_GROUPS: ServiceGroupMeta[] = [
   {
     id: 'okienne',
     label: 'Dekoracje okienne',
+  },
+  {
+    id: 'indywidualne',
+    label: 'Pozostałe i indywidualne',
   },
 ];
 
@@ -57,6 +61,17 @@ export const TAILORING_SERVICES: TailoringServiceDefinition[] = [
     highlights: ['Wybór gotowca po referencji', 'Automatyczny próg cennika wg szerokości', 'Wizualizacja linii cięcia'],
     icon: 'scissors',
     calculatorMode: 'skracanie',
+  },
+  {
+    id: 'usluga_niestandardowa',
+    group: 'indywidualne',
+    label: 'Usługa niestandardowa',
+    shortLabel: 'Niestandardowa',
+    subtitle: 'Dowolne szycie i poprawki',
+    description:
+      'Elastyczna wycena nietypowych zleceń krawieckich — dowolne materiały z katalogu, pozycje z cennika usług, własne stawki oraz szkicownik lub zdjęcie.',
+    highlights: ['Katalog sklepu, cennik i własne pozycje', 'Szkicownik techniczny lub zdjęcie', 'Wydruk A4 / PDF na 1 stronę'],
+    icon: 'wrench',
   },
 ];
 

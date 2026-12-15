@@ -18,6 +18,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { AppSidebar, MobileServiceBar, type AppSectionTab } from './components/AppSidebar';
 import { ServiceHubView } from './components/ServiceHubView';
 import { CalculatorWorkspace } from './components/CalculatorWorkspace';
+import { CustomServiceWorkspace } from './components/CustomServiceWorkspace';
 import { StorePickerModal } from './components/StorePickerModal';
 import { LoginModal } from './components/LoginModal';
 import type { TailoringServiceId } from './data/serviceRegistry';
@@ -602,6 +603,24 @@ function AppShell() {
               onSelectTab={setActiveTab}
               onOpenProjects={() => setProjectsModalOpen(true)}
             />
+          ) : activeTab === 'calculator' && activeService === 'usluga_niestandardowa' ? (
+            <CustomServiceWorkspace
+              key={`custom_${activeStore.id}`}
+              store={activeStore}
+              products={products}
+              catalogLoading={storeDataLoading}
+              uid={firebaseUser?.uid || null}
+              isAdmin={isAdmin}
+              canSaveProjects={canManageActiveStore}
+              onBackToMenu={() => setActiveTab('home')}
+              onRequestLogin={() => {
+                clearAuthError();
+                setLoginModalOpen(true);
+              }}
+              onOpenProjects={() => setProjectsModalOpen(true)}
+              loadedProject={loadedProject}
+              onClearLoadedProject={() => setLoadedProject(null)}
+            />
           ) : activeTab === 'calculator' ? (
             <CalculatorWorkspace
               key={activeStore.id}
@@ -717,6 +736,13 @@ function AppShell() {
             isAdmin={isAdmin}
             onClose={() => setProjectsModalOpen(false)}
             onLoadProject={(proj) => {
+              const targetService: TailoringServiceId =
+                proj.formData?.tryb === 'niestandardowa'
+                  ? 'usluga_niestandardowa'
+                  : proj.formData?.tryb === 'skracanie'
+                    ? 'skracanie_gotowca'
+                    : 'szycie_zaslon';
+              setActiveService(targetService);
               setLoadedProject(proj);
               setActiveTab('calculator');
             }}

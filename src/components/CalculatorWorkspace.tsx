@@ -203,11 +203,12 @@ export function CalculatorWorkspace({
   onClearLoadedProject,
 }: CalculatorWorkspaceProps) {
   const activeServiceDef = getTailoringService(activeService);
+  const activeCalcMode = activeServiceDef.calculatorMode ?? 'szycie';
   const [type, setType] = useState<CurtainType | null>(null);
   const [style, setStyle] = useState<CurtainStyle | null>(null);
   const [form, setForm] = useState<CalculatorFormState>(() => ({
     ...createDefaultFormState(),
-    tryb: activeServiceDef.calculatorMode,
+    tryb: activeCalcMode,
   }));
   const [formHint, setFormHint] = useState<string | null>(null);
   const [missingFields, setMissingFields] = useState<MissingFieldsState>({});
@@ -332,18 +333,18 @@ export function CalculatorWorkspace({
     return () => window.clearTimeout(timer);
   }, [undoSnapshot]);
 
-  const activeModeRef = useRef(activeServiceDef.calculatorMode);
+  const activeModeRef = useRef(activeCalcMode);
   useEffect(() => {
-    activeModeRef.current = activeServiceDef.calculatorMode;
-  }, [activeServiceDef.calculatorMode]);
+    activeModeRef.current = activeCalcMode;
+  }, [activeCalcMode]);
 
   // Sync form mode whenever the user switches service in the navigation menu
   useEffect(() => {
-    const targetMode = activeServiceDef.calculatorMode;
+    const targetMode = activeCalcMode;
     setForm((prev) => (prev.tryb === targetMode ? prev : { ...prev, tryb: targetMode }));
     setMissingFields((prev) => ({ ...prev, type: false, style: false }));
     setFormHint(null);
-  }, [activeServiceDef.calculatorMode]);
+  }, [activeCalcMode]);
 
   // Reset form and modals completely ONLY when switching stores
   useEffect(() => {
@@ -825,7 +826,7 @@ export function CalculatorWorkspace({
 
     setType(null);
     setStyle(null);
-    setForm({ ...createDefaultFormState(), tryb: activeServiceDef.calculatorMode });
+    setForm({ ...createDefaultFormState(), tryb: activeCalcMode });
     setFabricQuery('');
     setReadyMadeQuery('');
     setTasmaQuery('');

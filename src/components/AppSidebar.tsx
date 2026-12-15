@@ -4,6 +4,7 @@ import {
   FolderOpen,
   LayoutGrid,
   Package,
+  PenTool,
   Ruler,
   Scissors,
   SlidersHorizontal,
@@ -42,6 +43,9 @@ function ServiceIcon({
 }) {
   if (name === 'scissors') {
     return <Scissors className={className} />;
+  }
+  if (name === 'wrench') {
+    return <PenTool className={className} />;
   }
   return <Ruler className={className} />;
 }

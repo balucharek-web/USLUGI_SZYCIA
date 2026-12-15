@@ -59,7 +59,19 @@ export function restoreSavedLineItem(
 
   const parsedQty = parseFloat(normalizedQty);
   const ilosc = Number.isFinite(parsedQty) && parsedQty >= 0 ? parsedQty : 1;
+  const unitMatch = rawQty.match(/^\d+(?:[.,]\d+)?\s*([^\s(]+)/i);
+  const rawUnit = (unitMatch?.[1] || '').toLowerCase();
   const isSzt = /\bszt/i.test(rawQty);
+  const jednostka =
+    rawUnit === 'usł' || rawUnit === 'usl'
+      ? 'usł'
+      : rawUnit === 'kpl'
+        ? 'kpl'
+        : rawUnit === 'godz'
+          ? 'godz'
+          : isSzt
+            ? 'szt'
+            : 'mb';
   const lowerOpis = (li.opis || '').toLowerCase();
 
   let rowType: QuoteLineItem['rowType'] = 'szycie';
@@ -80,7 +92,7 @@ export function restoreSavedLineItem(
     opis: li.opis,
     cenaJednostkowa: li.cena,
     ilosc,
-    jednostka: isSzt ? 'szt' : 'mb',
+    jednostka,
     editableQty: allowQtyEdit,
     suma: li.suma,
   };

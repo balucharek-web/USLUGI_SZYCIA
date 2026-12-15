@@ -3,6 +3,7 @@ import {
   Building2,
   FolderOpen,
   Package,
+  PenTool,
   Ruler,
   Scissors,
   SlidersHorizontal,
@@ -35,6 +36,9 @@ function HubServiceIcon({
 }) {
   if (name === 'scissors') {
     return <Scissors className={className} />;
+  }
+  if (name === 'wrench') {
+    return <PenTool className={className} />;
   }
   return <Ruler className={className} />;
 }

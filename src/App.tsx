@@ -514,7 +514,7 @@ function AppShell() {
           className={`flex-1 min-w-0 w-full ${
             isCalculatorWideLayout
               ? 'p-3 lg:px-4 lg:py-2.5 lg:h-[calc(100vh-3rem)] lg:overflow-hidden flex flex-col print:p-0 print:h-auto print:overflow-visible'
-              : 'p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto'
+              : 'px-4 py-4 sm:px-6 sm:py-5 lg:px-8 lg:py-5 max-w-7xl mx-auto'
           }`}
         >
           {dataError && (

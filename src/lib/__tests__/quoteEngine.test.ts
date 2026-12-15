@@ -52,6 +52,11 @@ import {
   restoreCartFromSavedProject,
   serializeCartForFirestore,
 } from '../cartHelpers';
+import {
+  calculatePillowcaseFabricLayout,
+  calculatePillowcaseQuote,
+  resolvePillowcaseService,
+} from '../pillowcaseQuote';
 import type {
   CalculationFormula,
   CalculatorFormState,
@@ -1183,5 +1188,157 @@ describe('Client Cart serialization & restoration', () => {
     expect(serialized.totalAmount).toBe(400);
   });
 });
+
+describe('Poszewka na suwak quote engine', () => {
+  it('resolves Poszewka na suwak service from store opcjeceny with ref 49321335 and 30 PLN default', () => {
+    const resolved = resolvePillowcaseService(STORE_PRODUCTS);
+    expect(resolved).toMatchObject({
+      referencja: '49321335',
+      nazwa: 'Poszewka na suwak',
+      cena: 30,
+    });
+
+    // Respects custom store price override
+    const customProducts: StoreProduct[] = [
+      {
+        id: 'opt_poszewka_suwak',
+        storeId: 'store_038',
+        category: 'opcjeceny',
+        referencja: '49321335',
+        nazwa: 'Poszewka na suwak',
+        cena: 35,
+        updatedBy: 'store_user',
+      },
+    ];
+    expect(resolvePillowcaseService(customProducts).cena).toBe(35);
+
+    // Falls back gracefully even if store opcjeceny list is empty
+    expect(resolvePillowcaseService([])).toMatchObject({
+      referencja: '49321335',
+      cena: 30,
+    });
+  });
+
+  it('calculates optimal fabric meters with +2 cm seam allowance per edge and checks bolt width', () => {
+    const fabric138 = STORE_PRODUCTS.find((p) => p.id === 'prod_fabric_1')!;
+    const firana300 = STORE_PRODUCTS.find((p) => p.id === 'prod_firana_1')!;
+
+    // 40x40 -> cut 44x44 cm -> 3 panels fit across 138 cm bolt -> 2 panels (1 pc) need 1 row = 44 cm -> 0.50 mb
+    const layout40 = calculatePillowcaseFabricLayout({
+      widthCm: 40,
+      heightCm: 40,
+      quantity: 1,
+      fabric: fabric138,
+    });
+    expect(layout40.boltWidthCm).toBe(138);
+    expect(layout40.panelsPerRow).toBe(3);
+    expect(layout40.rowsNeeded).toBe(1);
+    expect(layout40.billedMeters).toBe(0.5);
+    expect(layout40.exceedsBolt).toBe(false);
+
+    // 2 pieces of 50x50 -> cut 54x54 -> 2 panels per row across 138 cm -> 4 panels need 2 rows = 108 cm -> 1.10 mb
+    const layout50x2 = calculatePillowcaseFabricLayout({
+      widthCm: 50,
+      heightCm: 50,
+      quantity: 2,
+      fabric: fabric138,
+    });
+    expect(layout50x2.panelsPerRow).toBe(2);
+    expect(layout50x2.rowsNeeded).toBe(2);
+    expect(layout50x2.billedMeters).toBe(1.1);
+
+    // 70x80 on 300 cm wide bolt -> rotated or normal fits 3-4 panels in 1 row (<= 0.9 mb)
+    const layoutWide = calculatePillowcaseFabricLayout({
+      widthCm: 70,
+      heightCm: 80,
+      quantity: 1,
+      fabric: firana300,
+    });
+    expect(layoutWide.rowsNeeded).toBe(1);
+    expect(layoutWide.billedMeters).toBe(0.8);
+
+    // Oversized 150x150 on 138 cm bolt emits exceedsBolt warning
+    const layoutOversized = calculatePillowcaseFabricLayout({
+      widthCm: 150,
+      heightCm: 150,
+      quantity: 1,
+      fabric: fabric138,
+    });
+    expect(layoutOversized.exceedsBolt).toBe(true);
+  });
+
+  it('produces complete quote with fabric, 30 PLN service per piece, optional threads, and cart round-trip', () => {
+    const fabric138 = STORE_PRODUCTS.find((p) => p.id === 'prod_fabric_1')!;
+    const out = calculatePillowcaseQuote({
+      widthCm: 50,
+      heightCm: 50,
+      quantity: 2,
+      zipperSide: 'dol',
+      fabric: fabric138,
+      selectedNici: [
+        {
+          id: 'prod_nici_1',
+          referencja: '49000111',
+          opis: 'NICI ARENA BRĄZOWE',
+          cena: 6.99,
+          qty: 1,
+        },
+      ],
+      products: STORE_PRODUCTS,
+    });
+
+    expect(out.warnings).toEqual([]);
+    expect(out.items.map((i) => i.rowType)).toEqual(['tkanina', 'szycie', 'nici']);
+    expect(out.items[0]).toMatchObject({
+      referencja: '45190810',
+      ilosc: 1.1,
+      jednostka: 'mb',
+      suma: 46.19,
+    });
+    expect(out.items[1]).toMatchObject({
+      referencja: '49321335',
+      cenaJednostkowa: 30,
+      ilosc: 2,
+      jednostka: 'szt',
+      suma: 60,
+    });
+    expect(out.items[2]).toMatchObject({
+      referencja: '49000111',
+      suma: 6.99,
+    });
+    expect(out.totalAmount).toBe(113.18);
+
+    // Round-trip through client cart serialization
+    const cartItem: CartProjectItem = {
+      id: 'c_pillow',
+      label: 'Poszewka na suwak (50×50 cm)',
+      kind: 'poszewka',
+      type: 'Zasłony',
+      style: 'Żabki',
+      dimensionsSummary: 'Rozmiar gotowy: 50 × 50 cm · Suwak: na dole · Ilość: 2 sztuki',
+      quantity: 2,
+      lineItems: out.items,
+      totalAmount: out.totalAmount,
+      addedAt: 1000,
+    };
+    const serialized = serializeCartForFirestore([cartItem]);
+    const restored = restoreCartFromSavedProject({
+      id: 'p_cart',
+      storeId: 'store_038',
+      orderNumber: '654321',
+      storeName: '038 MIKOŁÓW',
+      status: 'active',
+      type: serialized.type,
+      style: serialized.style,
+      totalAmount: serialized.totalAmount,
+      lineItems: serialized.lineItems,
+      formData: serialized.formData,
+      createdBy: 'kiosk',
+    });
+    expect(restored[0].kind).toBe('poszewka');
+    expect(restored[0].totalAmount).toBe(113.18);
+  });
+});
+
 
 

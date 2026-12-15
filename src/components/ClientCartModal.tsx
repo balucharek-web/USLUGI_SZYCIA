@@ -323,11 +323,13 @@ export function ClientCartModal({
               const kindBadge =
                 item.kind === 'niestandardowa'
                   ? 'Usługa niestandardowa'
-                  : item.kind === 'skracanie'
-                    ? item.shorteningSide === 'gora'
-                      ? `${item.type} · Skracanie od góry (${item.style})`
-                      : `${item.type} · Skracanie od dołu`
-                    : `${item.type} · ${item.style}`;
+                  : item.kind === 'poszewka'
+                    ? 'Poszewka na suwak'
+                    : item.kind === 'skracanie'
+                      ? item.shorteningSide === 'gora'
+                        ? `${item.type} · Skracanie od góry (${item.style})`
+                        : `${item.type} · Skracanie od dołu`
+                      : `${item.type} · ${item.style}`;
 
               return (
                 <div

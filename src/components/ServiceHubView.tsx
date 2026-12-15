@@ -6,6 +6,7 @@ import {
   Ruler,
   Scissors,
   SlidersHorizontal,
+  Square,
 } from 'lucide-react';
 import {
   SERVICE_GROUPS,
@@ -36,6 +37,9 @@ function HubServiceIcon({
   if (name === 'scissors') {
     return <Scissors className={className} />;
   }
+  if (name === 'square') {
+    return <Square className={className} />;
+  }
   if (name === 'wrench') {
     return <PenTool className={className} />;
   }
@@ -52,13 +56,15 @@ export function ServiceHubView({
 }: ServiceHubViewProps) {
   const groupLabelById = new Map(SERVICE_GROUPS.map((g) => [g.id, g.label]));
 
-  // Scales smoothly across desktop monitors without wasting horizontal space or forcing vertical scroll
+  // Scales smoothly across desktop monitors without wasting horizontal space or leaving orphan cards
   const gridColsClass =
     TAILORING_SERVICES.length >= 7
       ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
-      : TAILORING_SERVICES.length >= 3
-        ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-        : 'grid-cols-1 sm:grid-cols-2';
+      : TAILORING_SERVICES.length === 4
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : TAILORING_SERVICES.length >= 3
+          ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+          : 'grid-cols-1 sm:grid-cols-2';
 
   return (
     <div className="max-w-6xl mx-auto py-0.5 sm:py-2 space-y-3.5 sm:space-y-5 lg:space-y-6">

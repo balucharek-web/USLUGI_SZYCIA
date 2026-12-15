@@ -1,6 +1,10 @@
 import type { CalculatorMode } from '../types/domain';
 
-export type TailoringServiceId = 'szycie_zaslon' | 'skracanie_gotowca' | 'usluga_niestandardowa';
+export type TailoringServiceId =
+  | 'szycie_zaslon'
+  | 'skracanie_gotowca'
+  | 'poszewka_na_suwak'
+  | 'usluga_niestandardowa';
 
 export type ServiceGroupId = 'okienne' | 'indywidualne';
 
@@ -17,7 +21,7 @@ export interface TailoringServiceDefinition {
   subtitle: string;
   description: string;
   highlights: string[];
-  icon: 'ruler' | 'scissors' | 'wrench';
+  icon: 'ruler' | 'scissors' | 'square' | 'wrench';
   calculatorMode?: CalculatorMode;
 }
 
@@ -28,13 +32,13 @@ export const SERVICE_GROUPS: ServiceGroupMeta[] = [
   },
   {
     id: 'indywidualne',
-    label: 'Pozostałe i indywidualne',
+    label: 'Tekstylia i indywidualne',
   },
 ];
 
 /**
  * Central registry of active tailoring services.
- * Adding future calculators (e.g. poszewki, wszywanie zamka, obrusy) only requires
+ * Adding future calculators (e.g. wszywanie zamka, obrusy) only requires
  * registering a new entry here and routing its workspace view.
  */
 export const TAILORING_SERVICES: TailoringServiceDefinition[] = [
@@ -61,6 +65,17 @@ export const TAILORING_SERVICES: TailoringServiceDefinition[] = [
     highlights: ['Wybór gotowca po referencji', 'Automatyczny próg cennika wg szerokości', 'Wizualizacja linii cięcia'],
     icon: 'scissors',
     calculatorMode: 'skracanie',
+  },
+  {
+    id: 'poszewka_na_suwak',
+    group: 'indywidualne',
+    label: 'Poszewka na suwak',
+    shortLabel: 'Poszewka na suwak',
+    subtitle: 'Szycie poszewki z wybranej tkaniny',
+    description:
+      'Wycena szycia poszewki na suwak z dowolnej tkaniny ze sklepu. Wybierz gotowy lub własny rozmiar, a kalkulator wyliczy metraż tkaniny i usługę z cennika.',
+    highlights: ['Wybór tkaniny i skaner EAN', 'Popularne rozmiary (40×40 – 70×80) lub własny', 'Usługa za 1 szt. z cennika sklepu'],
+    icon: 'square',
   },
   {
     id: 'usluga_niestandardowa',

@@ -163,7 +163,7 @@ export interface SavedProjectRecord {
 export interface CartProjectItem {
   id: string;
   label: string;
-  kind: 'szycie' | 'skracanie' | 'niestandardowa';
+  kind: 'szycie' | 'skracanie' | 'poszewka' | 'niestandardowa';
   type: CurtainType;
   style: CurtainStyle;
   shorteningSide?: ShorteningSide;

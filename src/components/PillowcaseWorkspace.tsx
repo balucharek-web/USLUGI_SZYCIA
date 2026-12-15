@@ -1,0 +1,1535 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Calculator,
+  CheckCircle2,
+  FileDown,
+  Loader2,
+  Minus,
+  Plus,
+  Printer,
+  RotateCcw,
+  Save,
+  ScanBarcode,
+  Search,
+  ShoppingCart,
+  Trash2,
+  Undo2,
+  X,
+} from 'lucide-react';
+import {
+  BLUEPRINT_LIMITS,
+  clampString,
+  type CartProjectItem,
+  type NumericFormInput,
+  type QuoteLineItem,
+  type SavedProjectRecord,
+  type SelectedThreadItem,
+  type StoreProduct,
+  type StoreRecord,
+} from '../types/domain';
+import {
+  calculatePillowcaseQuote,
+  PILLOWCASE_SIZE_PRESETS,
+  resolvePillowcaseService,
+  type PillowcaseFabricLayout,
+  type ZipperSide,
+} from '../lib/pillowcaseQuote';
+import {
+  formatLineItemQuantity,
+  formatPln,
+  odmianaSztuka,
+  recalculateLineItem,
+  roundCurrency,
+} from '../lib/quoteEngine';
+import { filterAndRankProducts } from '../lib/productSearch';
+import { extractBoltSizeCm } from '../lib/tailorChecks';
+import { restoreSavedLineItem } from '../lib/savedProjectRestore';
+import {
+  extractTimestampMillis,
+  findStoreProjectsByOrderNumber,
+  saveProjectToStore,
+} from '../services/firestoreService';
+import { PillowcaseSvgPreview } from './PillowcaseSvgPreview';
+import { SaveProjectModal } from './SaveProjectModal';
+import { BarcodeScannerModal } from './BarcodeScannerModal';
+import { findProductByBarcode, playScanBeep } from '../lib/barcodeLookup';
+import { useUsbBarcodeScanner } from '../hooks/useUsbBarcodeScanner';
+
+interface PillowcaseWorkspaceProps {
+  store: StoreRecord;
+  products: StoreProduct[];
+  catalogLoading: boolean;
+  uid: string | null;
+  isAdmin: boolean;
+  canSaveProjects: boolean;
+  canManageProjects?: boolean;
+  onBackToMenu: () => void;
+  onRequestLogin: () => void;
+  loadedProject: SavedProjectRecord | null;
+  onClearLoadedProject: () => void;
+  onAddToCart?: (item: CartProjectItem) => void;
+}
+
+interface PillowcaseUndoSnapshot {
+  widthCm: NumericFormInput;
+  heightCm: NumericFormInput;
+  quantity: NumericFormInput;
+  zipperSide: ZipperSide;
+  selectedFabric: StoreProduct | null;
+  selectedNici: SelectedThreadItem[];
+  notes: string;
+  quoteItems: QuoteLineItem[];
+  quoteLayout: PillowcaseFabricLayout | null;
+  hasCalculated: boolean;
+  activeOrderNumber?: string;
+}
+
+export function PillowcaseWorkspace({
+  store,
+  products,
+  catalogLoading,
+  uid,
+  isAdmin,
+  canSaveProjects,
+  canManageProjects = false,
+  onBackToMenu,
+  loadedProject,
+  onClearLoadedProject,
+  onAddToCart,
+}: PillowcaseWorkspaceProps) {
+  const [selectedFabric, setSelectedFabric] = useState<StoreProduct | null>(null);
+  const [fabricQuery, setFabricQuery] = useState('');
+  const [fabricDropdownOpen, setFabricDropdownOpen] = useState(false);
+
+  const [widthCm, setWidthCm] = useState<NumericFormInput>(40);
+  const [heightCm, setHeightCm] = useState<NumericFormInput>(40);
+  const [zipperSide, setZipperSide] = useState<ZipperSide>('dol');
+  const [quantity, setQuantity] = useState<NumericFormInput>(1);
+  const [notes, setNotes] = useState('');
+
+  // Optional threads
+  const [selectedNici, setSelectedNici] = useState<SelectedThreadItem[]>([]);
+  const [showNiciPicker, setShowNiciPicker] = useState(false);
+  const [niciQuery, setNiciQuery] = useState('');
+
+  // Calculated quote state
+  const [hasCalculated, setHasCalculated] = useState(false);
+  const [quoteItems, setQuoteItems] = useState<QuoteLineItem[]>([]);
+  const [editedRowIds, setEditedRowIds] = useState<Record<string, boolean>>({});
+  const [quoteLayout, setQuoteLayout] = useState<PillowcaseFabricLayout | null>(null);
+  const [quoteWarnings, setQuoteWarnings] = useState<string[]>([]);
+  const [calcError, setCalcError] = useState<string | null>(null);
+
+  // Save / Export / Cart / Scanner state
+  const [activeOrderNumber, setActiveOrderNumber] = useState<string | undefined>(undefined);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [orderNumber, setOrderNumber] = useState('');
+  const [savingProject, setSavingProject] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [duplicateMatches, setDuplicateMatches] = useState<{
+    orderNumber: string;
+    projects: SavedProjectRecord[];
+    dateLabel: string;
+  } | null>(null);
+  const [saveFeedback, setSaveFeedback] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [cartAddedBanner, setCartAddedBanner] = useState<string | null>(null);
+  const [undoSnapshot, setUndoSnapshot] = useState<PillowcaseUndoSnapshot | null>(null);
+
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanNotice, setScanNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null
+  );
+
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const quoteSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const serviceInfo = useMemo(() => resolvePillowcaseService(products), [products]);
+
+  const fabricProducts = useMemo(
+    () => products.filter((p) => p.category === 'zaslony' || p.category === 'firany'),
+    [products]
+  );
+
+  const niciProducts = useMemo(
+    () => products.filter((p) => p.category === 'nici'),
+    [products]
+  );
+
+  const filteredFabrics = useMemo(
+    () => filterAndRankProducts(fabricProducts, fabricQuery).slice(0, 30),
+    [fabricProducts, fabricQuery]
+  );
+
+  const filteredNici = useMemo(
+    () => filterAndRankProducts(niciProducts, niciQuery).slice(0, 25),
+    [niciProducts, niciQuery]
+  );
+
+  const numericWidth = typeof widthCm === 'number' && widthCm > 0 ? widthCm : 40;
+  const numericHeight = typeof heightCm === 'number' && heightCm > 0 ? heightCm : 40;
+  const numericQty = typeof quantity === 'number' && quantity >= 1 ? Math.round(quantity) : 1;
+
+  const totalAmount = useMemo(
+    () => roundCurrency(quoteItems.reduce((acc, item) => acc + item.suma, 0)),
+    [quoteItems]
+  );
+
+  const hasManualOverrides = Object.keys(editedRowIds).length > 0;
+
+  // Handle USB / camera barcode scanning directly into fabric or threads
+  const handleBarcodeResult = (rawCode: string) => {
+    const lookup = findProductByBarcode(products, rawCode);
+    const match = lookup?.product;
+    if (!match) {
+      setScanNotice({
+        kind: 'error',
+        text: `Nie znaleziono produktu o kodzie „${rawCode}” w katalogu sklepu ${store.numer}.`,
+      });
+      return;
+    }
+
+    if (match.category === 'zaslony' || match.category === 'firany') {
+      playScanBeep();
+      setSelectedFabric(match);
+      setFabricQuery('');
+      setFabricDropdownOpen(false);
+      setScanNotice({
+        kind: 'success',
+        text: `Wybrano tkaninę: ${match.opis || match.referencja} (${formatPln(match.cena)}/mb).`,
+      });
+      return;
+    }
+
+    if (match.category === 'nici') {
+      playScanBeep();
+      setSelectedNici((prev) => {
+        const existingIdx = prev.findIndex((n) => n.referencja === match.referencja);
+        if (existingIdx >= 0) {
+          return prev.map((n, i) => (i === existingIdx ? { ...n, qty: n.qty + 1 } : n));
+        }
+        return [
+          ...prev,
+          {
+            id: match.id,
+            referencja: match.referencja,
+            ean: match.ean,
+            opis: match.opis || `Nici ${match.referencja}`,
+            kolor: match.kolor,
+            cena: match.cena,
+            qty: 1,
+          },
+        ];
+      });
+      setScanNotice({
+        kind: 'success',
+        text: `Dodano nici: ${match.opis || match.referencja}.`,
+      });
+      return;
+    }
+
+    setScanNotice({
+      kind: 'error',
+      text: `Zeskanowany produkt (${match.opis || match.referencja}) nie jest tkaniną ani nićmi.`,
+    });
+  };
+
+  useUsbBarcodeScanner({
+    enabled: !scannerOpen && !saveModalOpen,
+    onScan: handleBarcodeResult,
+  });
+
+  // Auto-hide scan notice after 4.5s
+  useEffect(() => {
+    if (!scanNotice) return;
+    const t = window.setTimeout(() => setScanNotice(null), 4500);
+    return () => window.clearTimeout(t);
+  }, [scanNotice]);
+
+  // Restore saved poszewka project from SavedProjectsModal
+  useEffect(() => {
+    if (!loadedProject || loadedProject.formData?.tryb !== 'poszewka') return;
+    const fd = loadedProject.formData || {};
+
+    const w = Number(fd.szerokosc);
+    const h = Number(fd.wysokosc);
+    const qty = Number(fd.iloscZamowienia);
+    const side: ZipperSide = fd.stronaSuwaka === 'bok' ? 'bok' : 'dol';
+
+    setWidthCm(Number.isFinite(w) && w >= 10 ? w : 40);
+    setHeightCm(Number.isFinite(h) && h >= 10 ? h : 40);
+    setQuantity(Number.isFinite(qty) && qty >= 1 ? Math.round(qty) : 1);
+    setZipperSide(side);
+    setNotes(typeof fd.uwagiKrawcowej === 'string' ? fd.uwagiKrawcowej : '');
+
+    // Re-link fabric from catalog if present
+    const savedFabricId = typeof fd.selectedFabricId === 'string' ? fd.selectedFabricId : '';
+    const savedFabricRef = typeof fd.selectedFabricRef === 'string' ? fd.selectedFabricRef : '';
+    const foundFabric =
+      fabricProducts.find((p) => p.id === savedFabricId) ||
+      fabricProducts.find((p) => savedFabricRef && p.referencja === savedFabricRef) ||
+      null;
+    setSelectedFabric(foundFabric);
+
+    if (Array.isArray(fd.selectedNici)) {
+      const restoredNici = (fd.selectedNici as Array<Record<string, unknown>>).map((n) => ({
+        id: typeof n.id === 'string' ? n.id : undefined,
+        referencja: String(n.referencja ?? ''),
+        opis: String(n.opis ?? 'Nici'),
+        kolor: typeof n.kolor === 'string' ? n.kolor : undefined,
+        cena: Number(n.cena) || 0,
+        qty: Math.max(1, Math.round(Number(n.qty) || 1)),
+      }));
+      setSelectedNici(restoredNici);
+    } else {
+      setSelectedNici([]);
+    }
+
+    const restoredItems = loadedProject.lineItems.map((li, idx) =>
+      restoreSavedLineItem(li, idx, 'loaded_poszewka', true)
+    );
+    const calcPreview = calculatePillowcaseQuote({
+      widthCm: Number.isFinite(w) && w >= 10 ? w : 40,
+      heightCm: Number.isFinite(h) && h >= 10 ? h : 40,
+      quantity: Number.isFinite(qty) && qty >= 1 ? Math.round(qty) : 1,
+      zipperSide: side,
+      fabric: foundFabric,
+      selectedNici: [],
+      products,
+    });
+
+    setQuoteItems(restoredItems);
+    setQuoteLayout(calcPreview.layout);
+    setQuoteWarnings(calcPreview.warnings);
+    setEditedRowIds({});
+    setHasCalculated(true);
+    setActiveOrderNumber(loadedProject.orderNumber);
+    setOrderNumber(loadedProject.orderNumber);
+    setSaveFeedback({
+      kind: 'success',
+      text: `Wczytano zapisane zlecenie #${loadedProject.orderNumber}.`,
+    });
+    onClearLoadedProject();
+  }, [loadedProject, fabricProducts, products, onClearLoadedProject]);
+
+  const runCalculation = (overrideQty?: number) => {
+    const wVal = typeof widthCm === 'number' ? widthCm : parseFloat(String(widthCm));
+    const hVal = typeof heightCm === 'number' ? heightCm : parseFloat(String(heightCm));
+    const qVal = overrideQty ?? (typeof quantity === 'number' ? quantity : parseInt(String(quantity), 10));
+
+    if (!Number.isFinite(wVal) || wVal < 10 || wVal > 300) {
+      setCalcError('Podaj poprawną szerokość poszewki (od 10 do 300 cm).');
+      return;
+    }
+    if (!Number.isFinite(hVal) || hVal < 10 || hVal > 300) {
+      setCalcError('Podaj poprawną wysokość poszewki (od 10 do 300 cm).');
+      return;
+    }
+    if (!Number.isFinite(qVal) || qVal < 1 || qVal > 500) {
+      setCalcError('Podaj poprawną ilość sztuk (od 1 do 500).');
+      return;
+    }
+
+    setCalcError(null);
+    setSaveFeedback(null);
+    setCartAddedBanner(null);
+
+    const out = calculatePillowcaseQuote({
+      widthCm: wVal,
+      heightCm: hVal,
+      quantity: qVal,
+      zipperSide,
+      fabric: selectedFabric,
+      selectedNici,
+      products,
+    });
+
+    setQuoteItems(out.items);
+    setQuoteLayout(out.layout);
+    setQuoteWarnings(out.warnings);
+    setEditedRowIds({});
+    setHasCalculated(true);
+
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      window.setTimeout(() => {
+        quoteSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  };
+
+  const handleQtyDelta = (delta: number) => {
+    const nextQty = Math.max(1, Math.min(500, numericQty + delta));
+    setQuantity(nextQty);
+    if (hasCalculated) {
+      runCalculation(nextQty);
+    }
+  };
+
+  const handleLineItemEdit = (rowId: string, field: 'cena' | 'ilosc', rawValue: string) => {
+    const parsed = parseFloat(rawValue.replace(',', '.'));
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+
+    setQuoteItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== rowId) return item;
+        const nextPrice = field === 'cena' ? parsed : item.cenaJednostkowa;
+        const nextQty = field === 'ilosc' ? parsed : item.ilosc;
+        return recalculateLineItem(item, nextPrice, nextQty);
+      })
+    );
+    setEditedRowIds((prev) => ({ ...prev, [rowId]: true }));
+  };
+
+  const handleAddNici = (prod: StoreProduct) => {
+    setSelectedNici((prev) => {
+      const idx = prev.findIndex((n) => n.referencja === prod.referencja);
+      if (idx >= 0) {
+        return prev.map((n, i) => (i === idx ? { ...n, qty: n.qty + 1 } : n));
+      }
+      return [
+        ...prev,
+        {
+          id: prod.id,
+          referencja: prod.referencja,
+          ean: prod.ean,
+          opis: prod.opis || `Nici ${prod.referencja}`,
+          kolor: prod.kolor,
+          cena: prod.cena,
+          qty: 1,
+        },
+      ];
+    });
+    setNiciQuery('');
+    setShowNiciPicker(false);
+  };
+
+  const handleReset = () => {
+    if (hasCalculated || selectedFabric || notes.trim() || selectedNici.length > 0) {
+      setUndoSnapshot({
+        widthCm,
+        heightCm,
+        quantity,
+        zipperSide,
+        selectedFabric,
+        selectedNici,
+        notes,
+        quoteItems,
+        quoteLayout,
+        hasCalculated,
+        activeOrderNumber,
+      });
+    }
+    setSelectedFabric(null);
+    setFabricQuery('');
+    setWidthCm(40);
+    setHeightCm(40);
+    setZipperSide('dol');
+    setQuantity(1);
+    setNotes('');
+    setSelectedNici([]);
+    setShowNiciPicker(false);
+    setHasCalculated(false);
+    setQuoteItems([]);
+    setEditedRowIds({});
+    setQuoteLayout(null);
+    setQuoteWarnings([]);
+    setCalcError(null);
+    setActiveOrderNumber(undefined);
+    setOrderNumber('');
+    setSaveFeedback(null);
+    setCartAddedBanner(null);
+  };
+
+  const handleUndoReset = () => {
+    if (!undoSnapshot) return;
+    setWidthCm(undoSnapshot.widthCm);
+    setHeightCm(undoSnapshot.heightCm);
+    setQuantity(undoSnapshot.quantity);
+    setZipperSide(undoSnapshot.zipperSide);
+    setSelectedFabric(undoSnapshot.selectedFabric);
+    setSelectedNici(undoSnapshot.selectedNici);
+    setNotes(undoSnapshot.notes);
+    setQuoteItems(undoSnapshot.quoteItems);
+    setQuoteLayout(undoSnapshot.quoteLayout);
+    setHasCalculated(undoSnapshot.hasCalculated);
+    setActiveOrderNumber(undoSnapshot.activeOrderNumber);
+    setUndoSnapshot(null);
+  };
+
+  const dimensionsSummary = useMemo(() => {
+    const parts = [
+      `Rozmiar gotowy: ${Math.round(numericWidth)} × ${Math.round(numericHeight)} cm`,
+      `Suwak: ${zipperSide === 'bok' ? 'z boku' : 'na dole'}`,
+      `Ilość: ${numericQty} ${odmianaSztuka(numericQty)}`,
+    ];
+    if (selectedFabric) {
+      const bolt = extractBoltSizeCm(selectedFabric);
+      parts.push(
+        `Tkanina: ${selectedFabric.referencja}${bolt ? ` (belka ${bolt} cm)` : ''}`
+      );
+    }
+    return parts.join(' · ');
+  }, [numericWidth, numericHeight, zipperSide, numericQty, selectedFabric]);
+
+  const handleAddCurrentToCart = async () => {
+    if (!onAddToCart || !hasCalculated || quoteItems.length === 0) return;
+
+    let previewDataUrl: string | null = null;
+    let previewAspectRatio: number | undefined;
+    try {
+      const { captureSvgSnapshot } = await import('../lib/pdfExport');
+      const snap = await captureSvgSnapshot(svgRef.current);
+      if (snap) {
+        previewDataUrl = snap.dataUrl;
+        previewAspectRatio = snap.aspectRatio;
+      }
+    } catch {
+      // Optional visual snapshot
+    }
+
+    const label = `Poszewka na suwak (${Math.round(numericWidth)}×${Math.round(numericHeight)} cm)`;
+    onAddToCart({
+      id: `cart_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      kind: 'poszewka',
+      type: 'Zasłony',
+      style: 'Żabki',
+      dimensionsSummary,
+      quantity: numericQty,
+      seamstressNotes: notes.trim() || undefined,
+      lineItems: quoteItems.map((i) => ({ ...i })),
+      totalAmount,
+      previewImageDataUrl: previewDataUrl,
+      previewAspectRatio,
+      addedAt: Date.now(),
+    });
+    setCartAddedBanner(`Dodano „${label}” do koszyka klienta.`);
+  };
+
+  const handleExportPdf = async () => {
+    if (!hasCalculated || quoteItems.length === 0 || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const { exportQuoteToPdf } = await import('../lib/pdfExport');
+      await exportQuoteToPdf({
+        storeName: store.nazwa,
+        storeNumer: store.numer,
+        orderNumber: activeOrderNumber,
+        type: 'Zasłony',
+        style: 'Żabki',
+        customHeaderBadge: 'USŁUGA SZYCIA — POSZEWKA NA SUWAK',
+        customConfigTitle: `Konfiguracja: Poszewka na suwak · ${Math.round(numericWidth)} × ${Math.round(numericHeight)} cm`,
+        customFilePrefix: `poszewka_${Math.round(numericWidth)}x${Math.round(numericHeight)}`,
+        dimensionsSummary,
+        seamstressNotes: notes.trim() || undefined,
+        items: quoteItems,
+        totalAmount,
+        svgElement: svgRef.current,
+      });
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const handleSaveProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!hasCalculated || quoteItems.length === 0) return;
+
+    const cleanNum = orderNumber.trim();
+    if (!BLUEPRINT_LIMITS.ORDER_NUMBER_REGEX.test(cleanNum)) {
+      setSaveFeedback({
+        kind: 'error',
+        text: 'Numer zlecenia musi składać się z dokładnie 6 cyfr (np. 482910).',
+      });
+      return;
+    }
+
+    const canModifyExisting = Boolean(canManageProjects && uid);
+    const effectiveUid = canModifyExisting && uid ? uid : 'kiosk';
+
+    setSavingProject(true);
+    setSaveFeedback(null);
+    try {
+      const isConfirmedDuplicate =
+        duplicateMatches !== null && duplicateMatches.orderNumber === cleanNum;
+
+      if (!isConfirmedDuplicate) {
+        const existing = await findStoreProjectsByOrderNumber(store.id, cleanNum);
+        if (existing.length > 0) {
+          const ms = extractTimestampMillis(existing[0].createdAt);
+          setDuplicateMatches({
+            orderNumber: cleanNum,
+            projects: existing,
+            dateLabel: ms ? new Date(ms).toLocaleDateString('pl-PL') : 'dziś',
+          });
+          setSavingProject(false);
+          return;
+        }
+      }
+
+      const formData: Record<string, unknown> = {
+        tryb: 'poszewka',
+        szerokosc: Math.round(numericWidth),
+        wysokosc: Math.round(numericHeight),
+        stronaSuwaka: zipperSide,
+        iloscZamowienia: numericQty,
+        uwagiKrawcowej: clampString(notes, BLUEPRINT_LIMITS.UWAGI_MAX),
+        selectedFabricId: selectedFabric?.id || '',
+        selectedFabricRef: selectedFabric?.referencja || '',
+        selectedFabricOpis: clampString(selectedFabric?.opis || '', 160),
+        selectedFabricRozmiar: selectedFabric?.rozmiar || '',
+        selectedFabricCena: selectedFabric?.cena ?? 0,
+        selectedNici: selectedNici.map((n) => ({
+          id: n.id || '',
+          referencja: n.referencja,
+          opis: n.opis,
+          kolor: n.kolor || '',
+          cena: n.cena,
+          qty: n.qty,
+        })),
+      };
+
+      await saveProjectToStore({
+        storeId: store.id,
+        orderNumber: cleanNum,
+        type: 'Zasłony',
+        style: 'Żabki',
+        storeName: `${store.numer} ${store.nazwa}`,
+        formData,
+        lineItems: quoteItems.map((item) => ({
+          referencja: item.referencja || '—',
+          opis: item.opis,
+          cena: item.cenaJednostkowa,
+          ilosc: formatLineItemQuantity(item),
+          suma: item.suma,
+        })),
+        totalAmount,
+        uid: effectiveUid,
+        isAdmin,
+        canModifyExisting,
+        replaceExistingProjects:
+          isConfirmedDuplicate && duplicateMatches && canModifyExisting
+            ? duplicateMatches.projects
+            : [],
+      });
+
+      const replacedOld = Boolean(isConfirmedDuplicate && duplicateMatches && canModifyExisting);
+      setActiveOrderNumber(cleanNum);
+      setDuplicateMatches(null);
+      setSaveModalOpen(false);
+      setSaveFeedback({
+        kind: 'success',
+        text: replacedOld
+          ? `Zastąpiono zapisane zlecenie #${cleanNum} w bazie sklepu ${store.numer}.`
+          : `Zapisano zlecenie #${cleanNum} w bazie sklepu ${store.numer}.`,
+      });
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : '';
+      const isPermErr = raw.includes('permission') || raw.includes('PERMISSION_DENIED');
+      setSaveFeedback({
+        kind: 'error',
+        text: isPermErr
+          ? 'Brak uprawnień do zapisu w tym sklepie.'
+          : raw || 'Nie udało się zapisać projektu.',
+      });
+      setSaveModalOpen(false);
+    } finally {
+      setSavingProject(false);
+    }
+  };
+
+  const selectedBoltCm = extractBoltSizeCm(selectedFabric);
+
+  return (
+    <div className="flex flex-col flex-1 min-h-0">
+      {/* Compact Service Header Bar */}
+      <div className="no-print flex items-center justify-between gap-2 pb-2.5 lg:pb-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onBackToMenu}
+            className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Menu</span>
+          </button>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
+                Poszewka na suwak
+              </h1>
+              {activeOrderNumber && (
+                <span className="font-mono-num text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                  #{activeOrderNumber}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleReset}
+          className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors shrink-0"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Wyczyść</span>
+        </button>
+      </div>
+
+      {/* Undo Reset Banner */}
+      {undoSnapshot && (
+        <div className="no-print mb-2.5 px-3.5 py-2 bg-slate-900 text-white rounded-xl flex items-center justify-between gap-3 text-xs shrink-0">
+          <span>Wyczyszczono formularz poszewki.</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleUndoReset}
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-md"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span>Cofnij</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setUndoSnapshot(null)}
+              className="p-1 text-slate-400 hover:text-white"
+              aria-label="Zamknij"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Barcode Scan Toast */}
+      {scanNotice && (
+        <div
+          className={`no-print mb-2.5 px-3.5 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 shrink-0 ${
+            scanNotice.kind === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          <span>{scanNotice.text}</span>
+          <button type="button" onClick={() => setScanNotice(null)} className="p-0.5">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Main 2-Column Workspace */}
+      <div className="no-print grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-4 flex-1 min-h-0">
+        {/* LEFT COLUMN: Form Inputs */}
+        <section className="lg:col-span-5 xl:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col gap-4 lg:overflow-y-auto">
+          {/* 1. Fabric Selection */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-700">
+                Tkanina z katalogu sklepu (zasłony / firany)
+              </label>
+              <span className="text-[11px] text-slate-400 font-mono-num">
+                {catalogLoading ? 'Ładowanie...' : `${fabricProducts.length} tkanin`}
+              </span>
+            </div>
+
+            {selectedFabric ? (
+              <div className="p-2.5 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 leading-snug break-words">
+                    {selectedFabric.opis || selectedFabric.referencja}
+                  </div>
+                  <div className="text-[11px] text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="font-mono-num">Ref. {selectedFabric.referencja}</span>
+                    <span>·</span>
+                    <strong className="font-mono-num text-emerald-800">
+                      {formatPln(selectedFabric.cena)}/mb
+                    </strong>
+                    {selectedBoltCm && (
+                      <>
+                        <span>·</span>
+                        <span>belka {selectedBoltCm} cm</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedFabric(null);
+                    setFabricQuery('');
+                  }}
+                  className="p-1 text-slate-400 hover:text-rose-600 rounded-md shrink-0"
+                  title="Usuń wybraną tkaninę"
+                  aria-label="Usuń wybraną tkaninę"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={fabricQuery}
+                  onFocus={() => setFabricDropdownOpen(true)}
+                  onChange={(e) => {
+                    setFabricQuery(e.target.value);
+                    setFabricDropdownOpen(true);
+                  }}
+                  placeholder="Wpisz referencję, EAN lub nazwę tkaniny..."
+                  className="w-full pl-9 pr-10 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+                />
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
+                  title="Skanuj kod kreskowy EAN aparatem"
+                  aria-label="Skanuj kod EAN"
+                >
+                  <ScanBarcode className="w-4 h-4" />
+                </button>
+
+                {fabricDropdownOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-10"
+                      onClick={() => setFabricDropdownOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <div className="absolute left-0 right-0 top-full mt-1 z-20 bg-white border border-slate-200 rounded-xl shadow-lg max-h-60 overflow-y-auto divide-y divide-slate-100">
+                      {filteredFabrics.length === 0 ? (
+                        <div className="px-3.5 py-3 text-xs text-slate-500">
+                          Brak pasujących tkanin w katalogu.
+                        </div>
+                      ) : (
+                        filteredFabrics.map((item) => {
+                          const bolt = extractBoltSizeCm(item);
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedFabric(item);
+                                setFabricQuery('');
+                                setFabricDropdownOpen(false);
+                              }}
+                              className="w-full px-3 py-2 text-left hover:bg-emerald-50/70 transition-colors flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-slate-900 truncate">
+                                  {item.opis || item.referencja}
+                                </div>
+                                <div className="text-[11px] text-slate-500 font-mono-num">
+                                  Ref. {item.referencja}
+                                  {bolt ? ` · ${bolt} cm` : ''}
+                                  {item.category === 'firany' ? ' · Firana' : ' · Zasłona'}
+                                </div>
+                              </div>
+                              <span className="text-xs font-mono-num font-bold text-emerald-700 whitespace-nowrap shrink-0">
+                                {formatPln(item.cena)}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 2. Quick Size Presets + Custom Dimensions */}
+          <div className="space-y-2">
+            <label className="text-xs font-semibold text-slate-700 block">
+              Rozmiar poszewki (gotowy po uszyciu)
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {PILLOWCASE_SIZE_PRESETS.map((preset) => {
+                const isSelected =
+                  Number(widthCm) === preset.widthCm && Number(heightCm) === preset.heightCm;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setWidthCm(preset.widthCm);
+                      setHeightCm(preset.heightCm);
+                    }}
+                    className={`min-h-[36px] px-2 py-1.5 text-xs font-semibold rounded-lg border transition-colors font-mono-num ${
+                      isSelected
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div>
+                <label
+                  htmlFor="pillow-width"
+                  className="block text-[11px] font-medium text-slate-600 mb-1"
+                >
+                  Szerokość (cm)
+                </label>
+                <input
+                  id="pillow-width"
+                  type="number"
+                  min={10}
+                  max={300}
+                  step={1}
+                  value={widthCm}
+                  onChange={(e) =>
+                    setWidthCm(e.target.value === '' ? '' : Number(e.target.value))
+                  }
+                  placeholder="np. 40"
+                  className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="pillow-height"
+                  className="block text-[11px] font-medium text-slate-600 mb-1"
+                >
+                  Wysokość (cm)
+                </label>
+                <input
+                  id="pillow-height"
+                  type="number"
+                  min={10}
+                  max={300}
+                  step={1}
+                  value={heightCm}
+                  onChange={(e) =>
+                    setHeightCm(e.target.value === '' ? '' : Number(e.target.value))
+                  }
+                  placeholder="np. 40"
+                  className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500 leading-snug">
+              Usługa z cennika sklepu:{' '}
+              <strong className="text-slate-700">{serviceInfo.nazwa}</strong>{' '}
+              <span className="font-mono-num">
+                (Ref. {serviceInfo.referencja} · {formatPln(serviceInfo.cena)}/szt.)
+              </span>
+              . Zapas na szwy (+2 cm z każdej strony) doliczany automatycznie.
+            </p>
+          </div>
+
+          {/* 3. Zipper Placement */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-700 block">
+              Umiejscowienie suwaka
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setZipperSide('dol')}
+                className={`min-h-[38px] px-3 py-2 text-xs font-semibold rounded-xl border transition-colors ${
+                  zipperSide === 'dol'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                Na dole ({Math.round(numericWidth)} cm)
+              </button>
+              <button
+                type="button"
+                onClick={() => setZipperSide('bok')}
+                className={`min-h-[38px] px-3 py-2 text-xs font-semibold rounded-xl border transition-colors ${
+                  zipperSide === 'bok'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                Z boku ({Math.round(numericHeight)} cm)
+              </button>
+            </div>
+          </div>
+
+          {/* 4. Optional Threads */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-700">Nici (opcjonalnie)</span>
+              <button
+                type="button"
+                onClick={() => setShowNiciPicker((v) => !v)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{showNiciPicker ? 'Ukryj' : 'Dodaj nici'}</span>
+              </button>
+            </div>
+
+            {showNiciPicker && (
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                <input
+                  type="text"
+                  value={niciQuery}
+                  onChange={(e) => setNiciQuery(e.target.value)}
+                  placeholder="Szukaj nici po kolorze lub referencji..."
+                  className="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
+                />
+                <div className="max-h-36 overflow-y-auto divide-y divide-slate-200/70 bg-white rounded-lg border border-slate-200">
+                  {filteredNici.length === 0 ? (
+                    <div className="px-3 py-2 text-xs text-slate-500">Brak nici w katalogu.</div>
+                  ) : (
+                    filteredNici.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => handleAddNici(n)}
+                        className="w-full px-2.5 py-1.5 text-left hover:bg-emerald-50 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="truncate text-slate-800">
+                          {n.opis || n.kolor || n.referencja}
+                        </span>
+                        <span className="font-mono-num font-semibold text-emerald-700 shrink-0">
+                          {formatPln(n.cena)}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {selectedNici.length > 0 && (
+              <div className="space-y-1.5">
+                {selectedNici.map((n, idx) => (
+                  <div
+                    key={`${n.referencja}_${idx}`}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium text-slate-800 truncate">{n.opis}</div>
+                      <div className="text-[11px] text-slate-500 font-mono-num">
+                        Ref. {n.referencja} · {formatPln(n.cena)}/szt.
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedNici((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, qty: Math.max(1, item.qty - 1) } : item
+                            )
+                          )
+                        }
+                        className="w-6 h-6 flex items-center justify-center bg-white border border-slate-200 rounded"
+                        aria-label="Zmniejsz ilość nici"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="w-6 text-center font-mono-num font-semibold">{n.qty}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedNici((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, qty: item.qty + 1 } : item
+                            )
+                          )
+                        }
+                        className="w-6 h-6 flex items-center justify-center bg-white border border-slate-200 rounded"
+                        aria-label="Zwiększ ilość nici"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedNici((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="p-1 text-slate-400 hover:text-rose-600"
+                        aria-label="Usuń nici"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 5. Quantity */}
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor="pillow-qty" className="text-xs font-semibold text-slate-700">
+              Ilość sztuk
+            </label>
+            <div className="inline-flex items-center border border-slate-300 rounded-xl overflow-hidden bg-white">
+              <button
+                type="button"
+                onClick={() => handleQtyDelta(-1)}
+                className="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
+                aria-label="Zmniejsz ilość"
+              >
+                <Minus className="w-4 h-4" />
+              </button>
+              <input
+                id="pillow-qty"
+                type="number"
+                min={1}
+                max={500}
+                value={quantity}
+                onChange={(e) =>
+                  setQuantity(e.target.value === '' ? '' : Math.max(1, Number(e.target.value)))
+                }
+                className="w-12 text-center text-sm font-mono-num font-bold text-slate-900 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => handleQtyDelta(1)}
+                className="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
+                aria-label="Zwiększ ilość"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* 6. Notes */}
+          <div className="space-y-1.5">
+            <label htmlFor="pillow-notes" className="text-xs font-semibold text-slate-700 block">
+              Uwagi dla krawcowej (opcjonalnie)
+            </label>
+            <textarea
+              id="pillow-notes"
+              rows={2}
+              maxLength={BLUEPRINT_LIMITS.UWAGI_MAX}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="np. kolor suwaka, dopasowanie wzoru z zasłoną, termin odbioru..."
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-600 resize-none"
+            />
+          </div>
+
+          {calcError && (
+            <div className="px-3 py-2 text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg">
+              {calcError}
+            </div>
+          )}
+
+          {/* Primary Calculate CTA */}
+          <button
+            type="button"
+            onClick={() => runCalculation()}
+            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl shadow-xs transition-colors"
+          >
+            <Calculator className="w-4 h-4" />
+            <span>{hasCalculated ? 'Przelicz wycenę' : 'Oblicz wycenę'}</span>
+          </button>
+        </section>
+
+        {/* RIGHT COLUMN: Quote Table + SVG Visualization */}
+        <section
+          ref={quoteSectionRef}
+          className="lg:col-span-7 xl:col-span-7 flex flex-col gap-3.5 lg:overflow-y-auto min-h-0"
+        >
+          {/* Cost Breakdown Card */}
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-slate-900">Kosztorys</h2>
+                <p className="text-[11px] text-slate-500">
+                  {hasCalculated
+                    ? 'Kliknij cenę lub ilość, aby ręcznie skorygować'
+                    : 'Wybierz tkaninę i rozmiar, a następnie kliknij „Oblicz wycenę”'}
+                </p>
+              </div>
+
+              {hasCalculated && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onAddToCart && (
+                    <button
+                      type="button"
+                      onClick={() => void handleAddCurrentToCart()}
+                      className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
+                    >
+                      <ShoppingCart className="w-3.5 h-3.5" />
+                      <span>Do koszyka</span>
+                    </button>
+                  )}
+                  {canSaveProjects && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDuplicateMatches(null);
+                        setOrderNumber(activeOrderNumber || '');
+                        setSaveModalOpen(true);
+                      }}
+                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>Zapisz</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={exportingPdf}
+                    onClick={() => void handleExportPdf()}
+                    className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors disabled:opacity-60"
+                  >
+                    {exportingPdf ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <FileDown className="w-3.5 h-3.5" />
+                    )}
+                    <span>PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>A4</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Cart Added Banner */}
+            {cartAddedBanner && (
+              <div className="mx-4 mt-3 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between gap-2 text-xs text-emerald-900">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <ShoppingCart className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span className="truncate">{cartAddedBanner}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCartAddedBanner(null)}
+                  className="p-0.5 text-emerald-700 hover:text-emerald-950 shrink-0"
+                  aria-label="Zamknij komunikat"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Save Feedback */}
+            {saveFeedback && (
+              <div
+                className={`mx-4 mt-3 px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                  saveFeedback.kind === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}
+              >
+                <div className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{saveFeedback.text}</span>
+                </div>
+                <button type="button" onClick={() => setSaveFeedback(null)} className="p-0.5">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Warnings */}
+            {quoteWarnings.length > 0 && (
+              <div className="mx-4 mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-1 text-xs text-amber-950">
+                {quoteWarnings.map((w, idx) => (
+                  <div key={idx} className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>{w}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {!hasCalculated ? (
+              <div className="px-5 py-10 text-center space-y-2">
+                <Calculator className="w-8 h-8 text-slate-300 mx-auto" />
+                <div className="text-sm font-semibold text-slate-700">
+                  Gotowy do wyceny poszewki na suwak
+                </div>
+                <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                  Wybierz tkaninę z katalogu, wskaż rozmiar (np. 40×40 lub 50×50 cm) i kliknij{' '}
+                  <strong>Oblicz wycenę</strong>. Kalkulator automatycznie dobierze metraż tkaniny i stawkę usługi ({formatPln(serviceInfo.cena)}/szt.).
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="divide-y divide-slate-100">
+                  {quoteItems.map((item) => {
+                    const isEdited = Boolean(editedRowIds[item.id]);
+                    const isMissingFabric =
+                      item.rowType === 'tkanina' && item.referencja === '—' && item.cenaJednostkowa === 0;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                          isEdited ? 'bg-amber-50/70' : ''
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs sm:text-sm font-semibold text-slate-900 leading-snug">
+                            {item.opis}
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-mono-num mt-0.5">
+                            Ref. {item.referencja}
+                            {isMissingFabric && (
+                              <span className="text-amber-700 font-sans ml-1.5">
+                                · Nie wybrano tkaniny (0,00 zł)
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between sm:justify-end gap-3">
+                          <div className="flex items-center gap-1.5 text-xs text-slate-600">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              aria-label={`Cena jednostkowa ${item.opis}`}
+                              value={item.cenaJednostkowa}
+                              onChange={(e) => handleLineItemEdit(item.id, 'cena', e.target.value)}
+                              className="w-20 px-2 py-1 text-right font-mono-num bg-slate-50 hover:bg-slate-100 focus:bg-white border border-slate-200 focus:border-emerald-600 rounded-md focus:outline-none"
+                            />
+                            <span>zł ×</span>
+                            <input
+                              type="number"
+                              step={item.jednostka === 'mb' ? '0.1' : '1'}
+                              min="0"
+                              aria-label={`Ilość ${item.opis}`}
+                              value={item.ilosc}
+                              onChange={(e) => handleLineItemEdit(item.id, 'ilosc', e.target.value)}
+                              className="w-16 px-2 py-1 text-right font-mono-num bg-slate-50 hover:bg-slate-100 focus:bg-white border border-slate-200 focus:border-emerald-600 rounded-md focus:outline-none"
+                            />
+                            <span className="text-[11px] text-slate-500 w-6">{item.jednostka}</span>
+                          </div>
+                          <div className="text-sm font-mono-num font-bold text-slate-900 min-w-[78px] text-right whitespace-nowrap">
+                            {formatPln(item.suma)}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Summary Bar */}
+                <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-slate-600">Ilość sztuk:</span>
+                    <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => handleQtyDelta(-1)}
+                        className="w-7 h-7 flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                        aria-label="Zmniejsz ilość sztuk"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-8 text-center text-xs font-mono-num font-bold text-slate-900">
+                        {numericQty}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleQtyDelta(1)}
+                        className="w-7 h-7 flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                        aria-label="Zwiększ ilość sztuk"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {hasManualOverrides && (
+                      <button
+                        type="button"
+                        onClick={() => runCalculation()}
+                        className="text-[11px] font-semibold text-amber-800 hover:text-amber-950 underline ml-1"
+                      >
+                        Przywróć wyliczenie
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-baseline gap-2.5 ml-auto">
+                    <span className="text-xs font-medium text-slate-600">Suma całkowita</span>
+                    <span className="text-lg sm:text-xl font-mono-num font-extrabold text-emerald-700">
+                      {formatPln(totalAmount)}
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Technical SVG Preview Card */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900">Wizualizacja produktu</h2>
+              <span className="text-xs text-slate-500">
+                Poszewka na suwak · {Math.round(numericWidth)}×{Math.round(numericHeight)} cm ({numericQty}{' '}
+                {odmianaSztuka(numericQty)})
+              </span>
+            </div>
+            <div className="border border-slate-100 rounded-xl bg-white p-2 flex items-center justify-center">
+              <PillowcaseSvgPreview
+                widthCm={numericWidth}
+                heightCm={numericHeight}
+                quantity={numericQty}
+                zipperSide={zipperSide}
+                layout={quoteLayout}
+                svgRef={svgRef}
+              />
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* Print-Only Monochrome A4 Sheet */}
+      {hasCalculated && (
+        <div className="hidden print:block text-black bg-white p-4 space-y-4">
+          <div className="border-t-4 border-black pt-3 flex items-start justify-between border-b border-neutral-400 pb-3">
+            <div>
+              <div className="flex items-baseline gap-3">
+                <span className="text-xl font-bold">Szycie+</span>
+                <span className="text-xs font-bold tracking-wide uppercase">
+                  USŁUGA SZYCIA — POSZEWKA NA SUWAK
+                </span>
+              </div>
+              <div className="text-xs text-neutral-600 mt-0.5">
+                Wycena i specyfikacja techniczna dla klienta
+              </div>
+            </div>
+            <div className="text-right text-xs">
+              <div className="font-bold">
+                Sklep {store.numer} {store.nazwa}
+              </div>
+              <div>Data: {new Date().toLocaleDateString('pl-PL')}</div>
+              <div className="font-bold">
+                {activeOrderNumber ? `Nr zlecenia: #${activeOrderNumber}` : 'Wycena wstępna'}
+              </div>
+            </div>
+          </div>
+
+          <div className="border border-black rounded p-3 text-xs space-y-1">
+            <div className="font-bold text-sm">
+              Konfiguracja: Poszewka na suwak · {Math.round(numericWidth)} × {Math.round(numericHeight)} cm
+            </div>
+            <div>{dimensionsSummary}</div>
+            {notes.trim() && (
+              <div className="pt-1 border-t border-neutral-300 mt-1">
+                <strong>Uwagi dla krawcowej:</strong> {notes.trim()}
+              </div>
+            )}
+          </div>
+
+          <table className="w-full text-xs border-collapse border border-black">
+            <thead>
+              <tr className="bg-neutral-100">
+                <th className="border border-black px-2 py-1.5 text-center w-8">Lp.</th>
+                <th className="border border-black px-2 py-1.5 text-left w-24">Referencja</th>
+                <th className="border border-black px-2 py-1.5 text-left">Opis pozycji</th>
+                <th className="border border-black px-2 py-1.5 text-right w-24">Cena jedn.</th>
+                <th className="border border-black px-2 py-1.5 text-right w-24">Ilość</th>
+                <th className="border border-black px-2 py-1.5 text-right w-24">Wartość</th>
+              </tr>
+            </thead>
+            <tbody>
+              {quoteItems.map((item, idx) => (
+                <tr key={item.id}>
+                  <td className="border border-neutral-400 px-2 py-1.5 text-center">{idx + 1}</td>
+                  <td className="border border-neutral-400 px-2 py-1.5 font-mono font-semibold">
+                    {item.referencja}
+                  </td>
+                  <td className="border border-neutral-400 px-2 py-1.5">{item.opis}</td>
+                  <td className="border border-neutral-400 px-2 py-1.5 text-right font-mono">
+                    {formatPln(item.cenaJednostkowa)}
+                  </td>
+                  <td className="border border-neutral-400 px-2 py-1.5 text-right font-mono">
+                    {formatLineItemQuantity(item)}
+                  </td>
+                  <td className="border border-neutral-400 px-2 py-1.5 text-right font-mono font-bold">
+                    {formatPln(item.suma)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="bg-neutral-100 font-bold">
+                <td colSpan={5} className="border border-black px-2 py-2 text-right">
+                  SUMA BRUTTO:
+                </td>
+                <td className="border border-black px-2 py-2 text-right font-mono text-sm">
+                  {formatPln(totalAmount)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+
+          <div className="border border-neutral-400 rounded p-3 flex justify-center">
+            <div className="w-[380px]">
+              <PillowcaseSvgPreview
+                widthCm={numericWidth}
+                heightCm={numericHeight}
+                quantity={numericQty}
+                zipperSide={zipperSide}
+                layout={quoteLayout}
+              />
+            </div>
+          </div>
+
+          <div className="pt-8 grid grid-cols-2 gap-16 text-center text-xs">
+            <div className="border-t border-black pt-1.5">Podpis doradcy sklepu</div>
+            <div className="border-t border-black pt-1.5">
+              Podpis klienta (akceptacja wymiarów i kosztorysu)
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modals */}
+      {saveModalOpen && (
+        <SaveProjectModal
+          orderNumber={orderNumber}
+          onOrderNumberChange={(val) => {
+            setOrderNumber(val);
+            if (duplicateMatches) setDuplicateMatches(null);
+          }}
+          saving={savingProject}
+          canReplaceExisting={Boolean(canManageProjects && uid)}
+          duplicateInfo={
+            duplicateMatches
+              ? {
+                  orderNumber: duplicateMatches.orderNumber,
+                  count: duplicateMatches.projects.length,
+                  dateLabel: duplicateMatches.dateLabel,
+                }
+              : null
+          }
+          onSubmit={(e) => void handleSaveProject(e)}
+          onClose={() => {
+            setSaveModalOpen(false);
+            setDuplicateMatches(null);
+          }}
+        />
+      )}
+
+      {scannerOpen && (
+        <BarcodeScannerModal
+          onDetected={(code) => {
+            setScannerOpen(false);
+            handleBarcodeResult(code);
+          }}
+          onClose={() => setScannerOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

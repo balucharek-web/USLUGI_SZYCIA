@@ -46,7 +46,15 @@ export const SEED_STORES: SeedStore[] = [
   { id: 'store_077', numer: '077', nazwa: 'ŁÓDŹ BAŁUTY' },
 ];
 
-// Authentic per-store service price lists (opcjeceny) from 127_0_0_1.sql
+export const DEFAULT_PILLOWCASE_SERVICE_SEED: SeedProduct = {
+  id: 'opt_poszewka_suwak',
+  category: 'opcjeceny',
+  referencja: '49321335',
+  nazwa: 'Poszewka na suwak',
+  cena: 30.0,
+};
+
+// Authentic per-store service price lists (opcjeceny) from 127_0_0_1.sql + store catalog
 const DEFAULT_SERVICE_PRICES: SeedProduct[] = [
   { id: 'opt_szycie_proste', category: 'opcjeceny', referencja: '49316015', nazwa: 'SZYCIE PROSTE', cena: 8.0 },
   { id: 'opt_wbijanie_kolek', category: 'opcjeceny', referencja: '49321216', nazwa: 'WBIJANIE KÓŁEK', cena: 10.0 },
@@ -55,6 +63,7 @@ const DEFAULT_SERVICE_PRICES: SeedProduct[] = [
   { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'Skracanie do 150 cm', cena: 25.0 },
   { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'Skracanie do 200 cm', cena: 30.0 },
   { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'Skracanie do 300 cm', cena: 35.0 },
+  DEFAULT_PILLOWCASE_SERVICE_SEED,
 ];
 
 const TIER2_SERVICE_PRICES: SeedProduct[] = [
@@ -65,6 +74,7 @@ const TIER2_SERVICE_PRICES: SeedProduct[] = [
   { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'Skracanie do 150 cm', cena: 25.0 },
   { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'Skracanie do 200 cm', cena: 30.0 },
   { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'Skracanie do 300 cm', cena: 35.0 },
+  DEFAULT_PILLOWCASE_SERVICE_SEED,
 ];
 
 export function getStoreServicePricesSeed(storeId: string): SeedProduct[] {
@@ -85,6 +95,7 @@ export function getStoreServicePricesSeed(storeId: string): SeedProduct[] {
       { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'Skracanie do 150 cm', cena: 25.0 },
       { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'Skracanie do 200 cm', cena: 30.0 },
       { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'Skracanie do 300 cm', cena: 35.0 },
+      DEFAULT_PILLOWCASE_SERVICE_SEED,
     ];
   }
   if (storeId === 'store_034') {
@@ -97,6 +108,7 @@ export function getStoreServicePricesSeed(storeId: string): SeedProduct[] {
       { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'Skracanie do 150 cm', cena: 25.0 },
       { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'Skracanie do 200 cm', cena: 30.0 },
       { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'Skracanie do 300 cm', cena: 35.0 },
+      DEFAULT_PILLOWCASE_SERVICE_SEED,
     ];
   }
   return DEFAULT_SERVICE_PRICES;

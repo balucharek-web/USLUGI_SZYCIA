@@ -86,8 +86,12 @@ export function SavedProjectsModal({
     return projects.filter((p) => {
       const isCustom = p.formData?.tryb === 'niestandardowa';
       const isShortening = p.formData?.tryb === 'skracanie';
+      const isPillowcase = p.formData?.tryb === 'poszewka';
       const customText = isCustom
         ? `usługa niestandardowa ${String(p.formData?.customTitle ?? '')} ${String(p.formData?.customDimensions ?? '')}`.toLowerCase()
+        : '';
+      const pillowText = isPillowcase
+        ? `poszewka na suwak ${String(p.formData?.szerokosc ?? '')}x${String(p.formData?.wysokosc ?? '')}`.toLowerCase()
         : '';
       const sideText =
         isShortening
@@ -101,6 +105,7 @@ export function SavedProjectsModal({
         p.style.toLowerCase().includes(q) ||
         sideText.includes(q) ||
         customText.includes(q) ||
+        pillowText.includes(q) ||
         String(p.formData?.uwagiKrawcowej ?? '').toLowerCase().includes(q)
       );
     });
@@ -141,6 +146,7 @@ export function SavedProjectsModal({
     }
 
     const isCustom = p.formData?.tryb === 'niestandardowa';
+    const isPillowcase = p.formData?.tryb === 'poszewka';
     const notes = String(p.formData?.uwagiKrawcowej ?? '').trim();
 
     if (isCustom) {
@@ -161,6 +167,29 @@ export function SavedProjectsModal({
         items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'pdf', false)),
         totalAmount: p.totalAmount,
         sketchImageUrl: sketchUrl,
+      });
+      return;
+    }
+
+    if (isPillowcase) {
+      const { exportQuoteToPdf } = await import('../lib/pdfExport');
+      const w = String(p.formData?.szerokosc ?? '—');
+      const h = String(p.formData?.wysokosc ?? '—');
+      const sideLabel = p.formData?.stronaSuwaka === 'bok' ? 'z boku' : 'na dole';
+      const qty = Math.max(1, Math.round(Number(p.formData?.iloscZamowienia) || 1));
+      await exportQuoteToPdf({
+        storeName: store.nazwa,
+        storeNumer: store.numer,
+        orderNumber: p.orderNumber,
+        type: 'Zasłony',
+        style: 'Żabki',
+        customHeaderBadge: 'USŁUGA SZYCIA — POSZEWKA NA SUWAK',
+        customConfigTitle: `Konfiguracja: Poszewka na suwak · ${w} × ${h} cm`,
+        customFilePrefix: `poszewka_${w}x${h}`,
+        dimensionsSummary: `Rozmiar gotowy: ${w} × ${h} cm · Suwak: ${sideLabel} · Ilość: ${qty} szt.`,
+        seamstressNotes: notes || undefined,
+        items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'pdf', false)),
+        totalAmount: p.totalAmount,
       });
       return;
     }
@@ -282,6 +311,7 @@ export function SavedProjectsModal({
               const isCartOrder = isSavedCartProject(p);
               const cartCountVal = Number(p.formData?.projectCount) || (Array.isArray(p.formData?.cartProjects) ? p.formData.cartProjects.length : 1);
               const isCustom = p.formData?.tryb === 'niestandardowa';
+              const isPillowcase = p.formData?.tryb === 'poszewka';
               const customTitle = String(p.formData?.customTitle ?? '').trim();
               const isShortening = p.formData?.tryb === 'skracanie';
               const shorteningSide = p.formData?.kierunekSkracania === 'gora' ? 'gora' : 'dol';
@@ -304,11 +334,13 @@ export function SavedProjectsModal({
                         <span className="text-xs font-medium text-slate-700">
                           {isCustom
                             ? `Usługa niestandardowa${customTitle ? ` · ${customTitle}` : ''}`
-                            : isShortening
-                              ? shorteningSide === 'gora'
-                                ? `${p.type} · Skracanie od góry (${p.style})`
-                                : `${p.type} · Skracanie od dołu`
-                              : `${p.type} · ${p.style}`}
+                            : isPillowcase
+                              ? `Poszewka na suwak · ${String(p.formData?.szerokosc ?? '—')}×${String(p.formData?.wysokosc ?? '—')} cm`
+                              : isShortening
+                                ? shorteningSide === 'gora'
+                                  ? `${p.type} · Skracanie od góry (${p.style})`
+                                  : `${p.type} · Skracanie od dołu`
+                                : `${p.type} · ${p.style}`}
                         </span>
                       )}
                       {p.status === 'archived' && (

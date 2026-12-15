@@ -22,6 +22,7 @@ import { AppSidebar, type AppSectionTab } from './components/AppSidebar';
 import { ServiceHubView } from './components/ServiceHubView';
 import { CalculatorWorkspace } from './components/CalculatorWorkspace';
 import { CustomServiceWorkspace } from './components/CustomServiceWorkspace';
+import { PillowcaseWorkspace } from './components/PillowcaseWorkspace';
 import { StorePickerModal } from './components/StorePickerModal';
 import { LoginModal } from './components/LoginModal';
 import type { TailoringServiceId } from './data/serviceRegistry';
@@ -696,6 +697,25 @@ function AppShell() {
               onSelectTab={setActiveTab}
               onOpenProjects={() => setProjectsModalOpen(true)}
             />
+          ) : activeTab === 'calculator' && activeService === 'poszewka_na_suwak' ? (
+            <PillowcaseWorkspace
+              key={`pillow_${activeStore.id}`}
+              store={activeStore}
+              products={products}
+              catalogLoading={storeDataLoading}
+              uid={firebaseUser?.uid || null}
+              isAdmin={isAdmin}
+              canSaveProjects={Boolean(activeStore)}
+              canManageProjects={canManageActiveStore}
+              onBackToMenu={() => setActiveTab('home')}
+              onRequestLogin={() => {
+                clearAuthError();
+                setLoginModalOpen(true);
+              }}
+              loadedProject={loadedProject}
+              onClearLoadedProject={() => setLoadedProject(null)}
+              onAddToCart={handleAddProjectToCart}
+            />
           ) : activeTab === 'calculator' && activeService === 'usluga_niestandardowa' ? (
             <CustomServiceWorkspace
               key={`custom_${activeStore.id}`}
@@ -843,9 +863,11 @@ function AppShell() {
               const targetService: TailoringServiceId =
                 proj.formData?.tryb === 'niestandardowa'
                   ? 'usluga_niestandardowa'
-                  : proj.formData?.tryb === 'skracanie'
-                    ? 'skracanie_gotowca'
-                    : 'szycie_zaslon';
+                  : proj.formData?.tryb === 'poszewka'
+                    ? 'poszewka_na_suwak'
+                    : proj.formData?.tryb === 'skracanie'
+                      ? 'skracanie_gotowca'
+                      : 'szycie_zaslon';
               setActiveService(targetService);
               setLoadedProject(proj);
               setActiveTab('calculator');
@@ -888,7 +910,7 @@ function AppShell() {
           aria-labelledby="help-modal-title"
         >
           <div
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70 shrink-0">

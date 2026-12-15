@@ -147,7 +147,9 @@ export function restoreCartFromSavedProject(project: SavedProjectRecord): CartPr
       });
       const kindRaw = String(rec.kind ?? 'szycie');
       const kind: CartProjectItem['kind'] =
-        kindRaw === 'skracanie' || kindRaw === 'niestandardowa' ? kindRaw : 'szycie';
+        kindRaw === 'skracanie' || kindRaw === 'niestandardowa' || kindRaw === 'poszewka'
+          ? kindRaw
+          : 'szycie';
       const type: CurtainType = rec.type === 'Firany' ? 'Firany' : 'Zasłony';
       const validStyles: CurtainStyle[] = ['Kółka', 'Żabki', 'Szelki', 'Taśma', 'Tunel'];
       const style: CurtainStyle = validStyles.includes(rec.style as CurtainStyle)

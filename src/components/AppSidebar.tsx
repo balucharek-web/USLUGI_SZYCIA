@@ -8,6 +8,7 @@ import {
   Ruler,
   Scissors,
   SlidersHorizontal,
+  Square,
   X,
 } from 'lucide-react';
 import {
@@ -43,6 +44,9 @@ function ServiceIcon({
 }) {
   if (name === 'scissors') {
     return <Scissors className={className} />;
+  }
+  if (name === 'square') {
+    return <Square className={className} />;
   }
   if (name === 'wrench') {
     return <PenTool className={className} />;

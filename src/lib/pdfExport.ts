@@ -128,6 +128,9 @@ export async function exportQuoteToPdf(params: {
   style: CurtainStyle;
   mode?: CalculatorMode;
   shorteningSide?: ShorteningSide;
+  customHeaderBadge?: string;
+  customConfigTitle?: string;
+  customFilePrefix?: string;
   dimensionsSummary: string;
   seamstressNotes?: string;
   items: QuoteLineItem[];
@@ -142,6 +145,9 @@ export async function exportQuoteToPdf(params: {
     style,
     mode = 'szycie',
     shorteningSide = 'dol',
+    customHeaderBadge,
+    customConfigTitle,
+    customFilePrefix,
     dimensionsSummary,
     seamstressNotes,
     items,
@@ -173,7 +179,10 @@ export async function exportQuoteToPdf(params: {
   doc.setTextColor(30, 30, 30);
   doc.setFontSize(8.5);
   doc.text(
-    txt(isShortening ? 'USŁUGA SKRACANIA GOTOWCA' : 'USŁUGA SZYCIA NA WYMIAR'),
+    txt(
+      customHeaderBadge ||
+        (isShortening ? 'USŁUGA SKRACANIA GOTOWCA' : 'USŁUGA SZYCIA NA WYMIAR')
+    ),
     marginX + 27,
     19.5
   );
@@ -222,11 +231,13 @@ export async function exportQuoteToPdf(params: {
   doc.setTextColor(0, 0, 0);
   doc.setFont(fontFamily, 'bold');
   doc.setFontSize(10);
-  const configTitle = isShortening
-    ? shorteningSide === 'gora'
-      ? `Konfiguracja: ${type} · Skracanie od góry (${style})`
-      : `Konfiguracja: ${type} · Skracanie od dołu`
-    : `Konfiguracja: ${type} · ${style}`;
+  const configTitle =
+    customConfigTitle ||
+    (isShortening
+      ? shorteningSide === 'gora'
+        ? `Konfiguracja: ${type} · Skracanie od góry (${style})`
+        : `Konfiguracja: ${type} · Skracanie od dołu`
+      : `Konfiguracja: ${type} · ${style}`);
   doc.text(txt(configTitle), marginX + 3.5, 38.8);
 
   doc.setFont(fontFamily, 'normal');
@@ -401,9 +412,11 @@ export async function exportQuoteToPdf(params: {
 
   const fileName = orderNumber
     ? `zlecenie_${orderNumber}.pdf`
-    : isShortening
-      ? `skracanie_${toAsciiFallback(type)}_${shorteningSide}_${today.replace(/\./g, '-')}.pdf`
-      : `wycena_${toAsciiFallback(type)}_${toAsciiFallback(style)}_${today.replace(/\./g, '-')}.pdf`;
+    : customFilePrefix
+      ? `${customFilePrefix}_${today.replace(/\./g, '-')}.pdf`
+      : isShortening
+        ? `skracanie_${toAsciiFallback(type)}_${shorteningSide}_${today.replace(/\./g, '-')}.pdf`
+        : `wycena_${toAsciiFallback(type)}_${toAsciiFallback(style)}_${today.replace(/\./g, '-')}.pdf`;
   doc.save(fileName);
 }
 
@@ -814,11 +827,13 @@ export async function exportCartToPdf(params: {
     const kindDesc =
       proj.kind === 'niestandardowa'
         ? 'Usługa niestandardowa'
-        : proj.kind === 'skracanie'
-          ? proj.shorteningSide === 'gora'
-            ? `${proj.type} · Skracanie od góry (${proj.style})`
-            : `${proj.type} · Skracanie od dołu`
-          : `${proj.type} · ${proj.style}`;
+        : proj.kind === 'poszewka'
+          ? 'Poszewka na suwak'
+          : proj.kind === 'skracanie'
+            ? proj.shorteningSide === 'gora'
+              ? `${proj.type} · Skracanie od góry (${proj.style})`
+              : `${proj.type} · Skracanie od dołu`
+            : `${proj.type} · ${proj.style}`;
 
     tableBody.push([
       {
@@ -969,11 +984,13 @@ export async function exportCartToPdf(params: {
     const kindDesc =
       proj.kind === 'niestandardowa'
         ? 'Usługa niestandardowa'
-        : proj.kind === 'skracanie'
-          ? proj.shorteningSide === 'gora'
-            ? `${proj.type} · Skracanie od góry (${proj.style})`
-            : `${proj.type} · Skracanie od dołu`
-          : `${proj.type} · ${proj.style}`;
+        : proj.kind === 'poszewka'
+          ? 'Poszewka na suwak'
+          : proj.kind === 'skracanie'
+            ? proj.shorteningSide === 'gora'
+              ? `${proj.type} · Skracanie od góry (${proj.style})`
+              : `${proj.type} · Skracanie od dołu`
+            : `${proj.type} · ${proj.style}`;
 
     const summaryText = proj.dimensionsSummary || 'Brak dodatkowych wymiarów';
     doc.setFont(fontFamily, 'normal');

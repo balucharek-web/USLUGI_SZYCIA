@@ -38,6 +38,7 @@ import {
   type UserRole,
 } from '../types/domain';
 import {
+  DEFAULT_PILLOWCASE_SERVICE_SEED,
   getStoreServicePricesSeed,
   SEED_GLOBAL_FORMULAS,
   SEED_STORE_FORMULA_OVERRIDES,
@@ -576,6 +577,26 @@ export async function listStoreProducts(
       }
       return item;
     });
+
+    // Ensure every store automatically has the Poszewka na suwak service available in Cennik usług
+    const hasPillowcaseService = items.some((p) => {
+      if (p.category !== 'opcjeceny') return false;
+      const lowerName = `${p.nazwa || ''} ${p.opis || ''}`.toLowerCase();
+      return (
+        p.id === DEFAULT_PILLOWCASE_SERVICE_SEED.id ||
+        p.referencja.trim() === DEFAULT_PILLOWCASE_SERVICE_SEED.referencja ||
+        lowerName.includes('poszewk') ||
+        lowerName.includes('suwak')
+      );
+    });
+    if (!hasPillowcaseService) {
+      items.push({
+        ...DEFAULT_PILLOWCASE_SERVICE_SEED,
+        storeId,
+        updatedBy: 'system',
+      });
+    }
+
     setCachedStoreProducts(storeId, items);
     return items;
   } catch (err) {
@@ -694,6 +715,37 @@ export async function updateStoreProduct(params: {
     await updateDoc(doc(db, 'stores', storeId, 'products', productId), payload);
     invalidateStoreProductsCache(storeId);
   } catch (err) {
+    const code = (err as { code?: string })?.code ?? '';
+    const msg = err instanceof Error ? err.message : '';
+    const isNotFound = code === 'not-found' || msg.includes('No document to update');
+    if (isNotFound && productId === DEFAULT_PILLOWCASE_SERVICE_SEED.id && category === 'opcjeceny') {
+      try {
+        const createPayload: Record<string, unknown> = {
+          storeId,
+          category: 'opcjeceny',
+          referencja:
+            updates.referencja !== undefined
+              ? clampString(updates.referencja, BLUEPRINT_LIMITS.REF_MAX)
+              : DEFAULT_PILLOWCASE_SERVICE_SEED.referencja,
+          nazwa:
+            isAdmin && updates.nazwa !== undefined
+              ? clampString(updates.nazwa, BLUEPRINT_LIMITS.NAZWA_MAX)
+              : DEFAULT_PILLOWCASE_SERVICE_SEED.nazwa,
+          cena:
+            updates.cena !== undefined
+              ? clampNumber(updates.cena, 0, BLUEPRINT_LIMITS.MAX_PRICE)
+              : DEFAULT_PILLOWCASE_SERVICE_SEED.cena,
+          updatedBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        await setDoc(doc(db, 'stores', storeId, 'products', productId), createPayload);
+        invalidateStoreProductsCache(storeId);
+        return;
+      } catch (createErr) {
+        handleFirestoreError(createErr, OperationType.CREATE, `stores/${storeId}/products/${productId}`);
+      }
+    }
     handleFirestoreError(err, OperationType.UPDATE, `stores/${storeId}/products/${productId}`);
   }
 }

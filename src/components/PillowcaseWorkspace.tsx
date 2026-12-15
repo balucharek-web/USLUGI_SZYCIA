@@ -10,10 +10,12 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Ruler,
   Save,
   ScanBarcode,
   Search,
   ShoppingCart,
+  Sparkles,
   Trash2,
   Undo2,
   X,
@@ -645,51 +647,53 @@ export function PillowcaseWorkspace({
   const selectedBoltCm = extractBoltSizeCm(selectedFabric);
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
-      {/* Compact Service Header Bar */}
-      <div className="no-print flex items-center justify-between gap-2 pb-2.5 lg:pb-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+    <div className="flex flex-col gap-2.5 lg:h-full lg:min-h-0 print:block print:h-auto">
+      {/* Compact single-row header bar — matches CalculatorWorkspace */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onBackToMenu}
-            className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors shrink-0"
+            className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            title="Wróć do menu wyboru usług"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Menu</span>
           </button>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
-                Poszewka na suwak
-              </h1>
-              {activeOrderNumber && (
-                <span className="font-mono-num text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
-                  #{activeOrderNumber}
-                </span>
-              )}
-            </div>
+          <div className="flex items-baseline gap-2.5 min-w-0">
+            <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight whitespace-nowrap">
+              Poszewka na suwak
+            </h1>
+            {activeOrderNumber && (
+              <span className="font-mono-num text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded shrink-0">
+                #{activeOrderNumber}
+              </span>
+            )}
+            <span className="hidden sm:inline text-xs text-slate-500 truncate">
+              Sklep {store.numer} {store.nazwa} · Dobierz tkaninę, rozmiar poszewki i stronę suwaka
+            </span>
           </div>
         </div>
 
         <button
           type="button"
           onClick={handleReset}
-          className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors shrink-0"
+          className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
         >
-          <RotateCcw className="w-3.5 h-3.5" />
+          <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
           <span>Wyczyść</span>
         </button>
       </div>
 
       {/* Undo Reset Banner */}
       {undoSnapshot && (
-        <div className="no-print mb-2.5 px-3.5 py-2 bg-slate-900 text-white rounded-xl flex items-center justify-between gap-3 text-xs shrink-0">
+        <div className="no-print px-3.5 py-2 bg-slate-900 text-white rounded-lg border border-slate-300 flex items-center justify-between gap-3 text-xs shrink-0 shadow-xs">
           <span>Wyczyszczono formularz poszewki.</span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleUndoReset}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-md"
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-900 font-semibold rounded-md transition-colors"
             >
               <Undo2 className="w-3.5 h-3.5" />
               <span>Cofnij</span>
@@ -709,455 +713,487 @@ export function PillowcaseWorkspace({
       {/* Barcode Scan Toast */}
       {scanNotice && (
         <div
-          className={`no-print mb-2.5 px-3.5 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 shrink-0 ${
+          className={`no-print px-3.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 shrink-0 ${
             scanNotice.kind === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-rose-50 border-rose-200 text-rose-900'
+              : 'bg-amber-50 border-amber-200 text-amber-950'
           }`}
         >
-          <span>{scanNotice.text}</span>
-          <button type="button" onClick={() => setScanNotice(null)} className="p-0.5">
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate font-medium">{scanNotice.text}</span>
+          </span>
+          <button type="button" onClick={() => setScanNotice(null)} className="p-0.5 shrink-0">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Main 2-Column Workspace */}
-      <div className="no-print grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-4 flex-1 min-h-0">
-        {/* LEFT COLUMN: Form Inputs */}
-        <section className="lg:col-span-5 xl:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col gap-4 lg:overflow-y-auto">
-          {/* 1. Fabric Selection */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-semibold text-slate-700">
-                Tkanina z katalogu sklepu (zasłony / firany)
-              </label>
-              <span className="text-[11px] text-slate-400 font-mono-num">
-                {catalogLoading ? 'Ładowanie...' : `${fabricProducts.length} tkanin`}
-              </span>
-            </div>
+      {/* Save Feedback */}
+      {saveFeedback && (
+        <div
+          className={`no-print px-3.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 shrink-0 ${
+            saveFeedback.kind === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{saveFeedback.text}</span>
+          </div>
+          <button type="button" onClick={() => setSaveFeedback(null)} className="p-1 hover:opacity-70 shrink-0">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
-            {selectedFabric ? (
-              <div className="p-2.5 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 leading-snug break-words">
-                    {selectedFabric.opis || selectedFabric.referencja}
-                  </div>
-                  <div className="text-[11px] text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="font-mono-num">Ref. {selectedFabric.referencja}</span>
-                    <span>·</span>
-                    <strong className="font-mono-num text-emerald-800">
-                      {formatPln(selectedFabric.cena)}/mb
-                    </strong>
-                    {selectedBoltCm && (
-                      <>
+      {/* Main full-width 3-column desktop layout — matches CalculatorWorkspace 1:1 */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(300px,1.02fr)_minmax(360px,1.22fr)_minmax(270px,1fr)] gap-3 lg:flex-1 lg:min-h-0 items-stretch print:hidden">
+        {/* Column 1: Configuration Form (pinned footer, internal scroll on desktop) */}
+        <section className="no-print bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col overflow-hidden lg:h-full lg:min-h-0">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              runCalculation();
+            }}
+            noValidate
+            className="flex flex-col lg:h-full lg:min-h-0"
+          >
+            <div className="p-3.5 lg:p-3 space-y-3 lg:space-y-2.5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
+              {/* 1. Fabric Selection */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Tkanina z katalogu sklepu
+                  </label>
+                  <span className="text-[11px] text-slate-400 font-mono-num">
+                    {catalogLoading ? 'Ładowanie...' : `${fabricProducts.length} tkanin`}
+                  </span>
+                </div>
+
+                {selectedFabric ? (
+                  <div className="p-2.5 bg-emerald-50/70 border border-emerald-200 rounded-lg flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 leading-snug break-words">
+                        {selectedFabric.opis || selectedFabric.referencja}
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span className="font-mono-num">Ref. {selectedFabric.referencja}</span>
                         <span>·</span>
-                        <span>belka {selectedBoltCm} cm</span>
+                        <strong className="font-mono-num text-emerald-800">
+                          {formatPln(selectedFabric.cena)}/mb
+                        </strong>
+                        {selectedBoltCm && (
+                          <>
+                            <span>·</span>
+                            <span>belka {selectedBoltCm} cm</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedFabric(null);
+                        setFabricQuery('');
+                      }}
+                      className="p-1 text-slate-400 hover:text-rose-600 rounded-md shrink-0"
+                      title="Usuń wybraną tkaninę"
+                      aria-label="Usuń wybraną tkaninę"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={fabricQuery}
+                      onFocus={() => setFabricDropdownOpen(true)}
+                      onChange={(e) => {
+                        setFabricQuery(e.target.value);
+                        setFabricDropdownOpen(true);
+                      }}
+                      placeholder="Wpisz referencję, EAN lub nazwę tkaniny..."
+                      className="w-full pl-9 pr-10 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setScannerOpen(true)}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
+                      title="Skanuj kod kreskowy EAN aparatem"
+                      aria-label="Skanuj kod EAN"
+                    >
+                      <ScanBarcode className="w-4 h-4" />
+                    </button>
+
+                    {fabricDropdownOpen && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-10"
+                          onClick={() => setFabricDropdownOpen(false)}
+                          aria-hidden="true"
+                        />
+                        <div className="absolute left-0 right-0 top-full mt-1 z-20 bg-white border border-slate-200 rounded-xl shadow-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
+                          {filteredFabrics.length === 0 ? (
+                            <div className="px-3.5 py-3 text-xs text-slate-500">
+                              Brak pasujących tkanin w katalogu.
+                            </div>
+                          ) : (
+                            filteredFabrics.map((item) => {
+                              const bolt = extractBoltSizeCm(item);
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedFabric(item);
+                                    setFabricQuery('');
+                                    setFabricDropdownOpen(false);
+                                  }}
+                                  className="w-full px-3 py-2 text-left hover:bg-emerald-50/70 transition-colors flex items-center justify-between gap-2"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-slate-900 truncate">
+                                      {item.opis || item.referencja}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 font-mono-num">
+                                      Ref. {item.referencja}
+                                      {bolt ? ` · ${bolt} cm` : ''}
+                                      {item.category === 'firany' ? ' · Firana' : ' · Zasłona'}
+                                    </div>
+                                  </div>
+                                  <span className="text-xs font-mono-num font-bold text-emerald-700 whitespace-nowrap shrink-0">
+                                    {formatPln(item.cena)}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
                       </>
                     )}
                   </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedFabric(null);
-                    setFabricQuery('');
-                  }}
-                  className="p-1 text-slate-400 hover:text-rose-600 rounded-md shrink-0"
-                  title="Usuń wybraną tkaninę"
-                  aria-label="Usuń wybraną tkaninę"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={fabricQuery}
-                  onFocus={() => setFabricDropdownOpen(true)}
-                  onChange={(e) => {
-                    setFabricQuery(e.target.value);
-                    setFabricDropdownOpen(true);
-                  }}
-                  placeholder="Wpisz referencję, EAN lub nazwę tkaniny..."
-                  className="w-full pl-9 pr-10 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
-                />
-                <button
-                  type="button"
-                  onClick={() => setScannerOpen(true)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
-                  title="Skanuj kod kreskowy EAN aparatem"
-                  aria-label="Skanuj kod EAN"
-                >
-                  <ScanBarcode className="w-4 h-4" />
-                </button>
-
-                {fabricDropdownOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-10"
-                      onClick={() => setFabricDropdownOpen(false)}
-                      aria-hidden="true"
-                    />
-                    <div className="absolute left-0 right-0 top-full mt-1 z-20 bg-white border border-slate-200 rounded-xl shadow-lg max-h-60 overflow-y-auto divide-y divide-slate-100">
-                      {filteredFabrics.length === 0 ? (
-                        <div className="px-3.5 py-3 text-xs text-slate-500">
-                          Brak pasujących tkanin w katalogu.
-                        </div>
-                      ) : (
-                        filteredFabrics.map((item) => {
-                          const bolt = extractBoltSizeCm(item);
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedFabric(item);
-                                setFabricQuery('');
-                                setFabricDropdownOpen(false);
-                              }}
-                              className="w-full px-3 py-2 text-left hover:bg-emerald-50/70 transition-colors flex items-center justify-between gap-2"
-                            >
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-slate-900 truncate">
-                                  {item.opis || item.referencja}
-                                </div>
-                                <div className="text-[11px] text-slate-500 font-mono-num">
-                                  Ref. {item.referencja}
-                                  {bolt ? ` · ${bolt} cm` : ''}
-                                  {item.category === 'firany' ? ' · Firana' : ' · Zasłona'}
-                                </div>
-                              </div>
-                              <span className="text-xs font-mono-num font-bold text-emerald-700 whitespace-nowrap shrink-0">
-                                {formatPln(item.cena)}
-                              </span>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  </>
                 )}
               </div>
-            )}
-          </div>
 
-          {/* 2. Quick Size Presets + Custom Dimensions */}
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-700 block">
-              Rozmiar poszewki (gotowy po uszyciu)
-            </label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {PILLOWCASE_SIZE_PRESETS.map((preset) => {
-                const isSelected =
-                  Number(widthCm) === preset.widthCm && Number(heightCm) === preset.heightCm;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      setWidthCm(preset.widthCm);
-                      setHeightCm(preset.heightCm);
-                    }}
-                    className={`min-h-[36px] px-2 py-1.5 text-xs font-semibold rounded-lg border transition-colors font-mono-num ${
-                      isSelected
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <div>
-                <label
-                  htmlFor="pillow-width"
-                  className="block text-[11px] font-medium text-slate-600 mb-1"
-                >
-                  Szerokość (cm)
-                </label>
-                <input
-                  id="pillow-width"
-                  type="number"
-                  min={10}
-                  max={300}
-                  step={1}
-                  value={widthCm}
-                  onChange={(e) =>
-                    setWidthCm(e.target.value === '' ? '' : Number(e.target.value))
-                  }
-                  placeholder="np. 40"
-                  className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-600"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="pillow-height"
-                  className="block text-[11px] font-medium text-slate-600 mb-1"
-                >
-                  Wysokość (cm)
-                </label>
-                <input
-                  id="pillow-height"
-                  type="number"
-                  min={10}
-                  max={300}
-                  step={1}
-                  value={heightCm}
-                  onChange={(e) =>
-                    setHeightCm(e.target.value === '' ? '' : Number(e.target.value))
-                  }
-                  placeholder="np. 40"
-                  className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-600"
-                />
-              </div>
-            </div>
-            <p className="text-[11px] text-slate-500 leading-snug">
-              Usługa z cennika sklepu:{' '}
-              <strong className="text-slate-700">{serviceInfo.nazwa}</strong>{' '}
-              <span className="font-mono-num">
-                (Ref. {serviceInfo.referencja} · {formatPln(serviceInfo.cena)}/szt.)
-              </span>
-              . Zapas na szwy (+2 cm z każdej strony) doliczany automatycznie.
-            </p>
-          </div>
-
-          {/* 3. Zipper Placement */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 block">
-              Umiejscowienie suwaka
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setZipperSide('dol')}
-                className={`min-h-[38px] px-3 py-2 text-xs font-semibold rounded-xl border transition-colors ${
-                  zipperSide === 'dol'
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                Na dole ({Math.round(numericWidth)} cm)
-              </button>
-              <button
-                type="button"
-                onClick={() => setZipperSide('bok')}
-                className={`min-h-[38px] px-3 py-2 text-xs font-semibold rounded-xl border transition-colors ${
-                  zipperSide === 'bok'
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                Z boku ({Math.round(numericHeight)} cm)
-              </button>
-            </div>
-          </div>
-
-          {/* 4. Optional Threads */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-700">Nici (opcjonalnie)</span>
-              <button
-                type="button"
-                onClick={() => setShowNiciPicker((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{showNiciPicker ? 'Ukryj' : 'Dodaj nici'}</span>
-              </button>
-            </div>
-
-            {showNiciPicker && (
-              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                <input
-                  type="text"
-                  value={niciQuery}
-                  onChange={(e) => setNiciQuery(e.target.value)}
-                  placeholder="Szukaj nici po kolorze lub referencji..."
-                  className="w-full px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
-                />
-                <div className="max-h-36 overflow-y-auto divide-y divide-slate-200/70 bg-white rounded-lg border border-slate-200">
-                  {filteredNici.length === 0 ? (
-                    <div className="px-3 py-2 text-xs text-slate-500">Brak nici w katalogu.</div>
-                  ) : (
-                    filteredNici.map((n) => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        onClick={() => handleAddNici(n)}
-                        className="w-full px-2.5 py-1.5 text-left hover:bg-emerald-50 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <span className="truncate text-slate-800">
-                          {n.opis || n.kolor || n.referencja}
-                        </span>
-                        <span className="font-mono-num font-semibold text-emerald-700 shrink-0">
-                          {formatPln(n.cena)}
-                        </span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-
-            {selectedNici.length > 0 && (
+              {/* 2. Quick Size Presets + Custom Dimensions */}
               <div className="space-y-1.5">
-                {selectedNici.map((n, idx) => (
-                  <div
-                    key={`${n.referencja}_${idx}`}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="font-medium text-slate-800 truncate">{n.opis}</div>
-                      <div className="text-[11px] text-slate-500 font-mono-num">
-                        Ref. {n.referencja} · {formatPln(n.cena)}/szt.
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
+                <label className="text-xs font-semibold text-slate-700 block">
+                  Rozmiar poszewki (gotowy)
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {PILLOWCASE_SIZE_PRESETS.map((preset) => {
+                    const isSelected =
+                      Number(widthCm) === preset.widthCm && Number(heightCm) === preset.heightCm;
+                    return (
                       <button
+                        key={preset.id}
                         type="button"
-                        onClick={() =>
-                          setSelectedNici((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, qty: Math.max(1, item.qty - 1) } : item
-                            )
-                          )
-                        }
-                        className="w-6 h-6 flex items-center justify-center bg-white border border-slate-200 rounded"
-                        aria-label="Zmniejsz ilość nici"
+                        onClick={() => {
+                          setWidthCm(preset.widthCm);
+                          setHeightCm(preset.heightCm);
+                        }}
+                        className={`min-h-[34px] px-2 py-1 text-xs font-semibold rounded-lg border transition-colors font-mono-num ${
+                          isSelected
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
                       >
-                        <Minus className="w-3 h-3" />
+                        {preset.label}
                       </button>
-                      <span className="w-6 text-center font-mono-num font-semibold">{n.qty}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedNici((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, qty: item.qty + 1 } : item
-                            )
-                          )
-                        }
-                        className="w-6 h-6 flex items-center justify-center bg-white border border-slate-200 rounded"
-                        aria-label="Zwiększ ilość nici"
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedNici((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="p-1 text-slate-400 hover:text-rose-600"
-                        aria-label="Usuń nici"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <div>
+                    <label
+                      htmlFor="pillow-width"
+                      className="block text-[11px] font-medium text-slate-600 mb-1"
+                    >
+                      Szerokość (cm)
+                    </label>
+                    <input
+                      id="pillow-width"
+                      type="number"
+                      min={10}
+                      max={300}
+                      step={1}
+                      value={widthCm}
+                      onChange={(e) =>
+                        setWidthCm(e.target.value === '' ? '' : Number(e.target.value))
+                      }
+                      placeholder="np. 40"
+                      className="w-full px-2.5 py-1.5 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
+                    />
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* 5. Quantity */}
-          <div className="flex items-center justify-between gap-3">
-            <label htmlFor="pillow-qty" className="text-xs font-semibold text-slate-700">
-              Ilość sztuk
-            </label>
-            <div className="inline-flex items-center border border-slate-300 rounded-xl overflow-hidden bg-white">
-              <button
-                type="button"
-                onClick={() => handleQtyDelta(-1)}
-                className="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
-                aria-label="Zmniejsz ilość"
-              >
-                <Minus className="w-4 h-4" />
-              </button>
-              <input
-                id="pillow-qty"
-                type="number"
-                min={1}
-                max={500}
-                value={quantity}
-                onChange={(e) =>
-                  setQuantity(e.target.value === '' ? '' : Math.max(1, Number(e.target.value)))
-                }
-                className="w-12 text-center text-sm font-mono-num font-bold text-slate-900 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => handleQtyDelta(1)}
-                className="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
-                aria-label="Zwiększ ilość"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* 6. Notes */}
-          <div className="space-y-1.5">
-            <label htmlFor="pillow-notes" className="text-xs font-semibold text-slate-700 block">
-              Uwagi dla krawcowej (opcjonalnie)
-            </label>
-            <textarea
-              id="pillow-notes"
-              rows={2}
-              maxLength={BLUEPRINT_LIMITS.UWAGI_MAX}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="np. kolor suwaka, dopasowanie wzoru z zasłoną, termin odbioru..."
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-600 resize-none"
-            />
-          </div>
-
-          {calcError && (
-            <div className="px-3 py-2 text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg">
-              {calcError}
-            </div>
-          )}
-
-          {/* Primary Calculate CTA */}
-          <button
-            type="button"
-            onClick={() => runCalculation()}
-            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl shadow-xs transition-colors"
-          >
-            <Calculator className="w-4 h-4" />
-            <span>{hasCalculated ? 'Przelicz wycenę' : 'Oblicz wycenę'}</span>
-          </button>
-        </section>
-
-        {/* RIGHT COLUMN: Quote Table + SVG Visualization */}
-        <section
-          ref={quoteSectionRef}
-          className="lg:col-span-7 xl:col-span-7 flex flex-col gap-3.5 lg:overflow-y-auto min-h-0"
-        >
-          {/* Cost Breakdown Card */}
-          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
-              <div>
-                <h2 className="text-sm sm:text-base font-bold text-slate-900">Kosztorys</h2>
-                <p className="text-[11px] text-slate-500">
-                  {hasCalculated
-                    ? 'Kliknij cenę lub ilość, aby ręcznie skorygować'
-                    : 'Wybierz tkaninę i rozmiar, a następnie kliknij „Oblicz wycenę”'}
+                  <div>
+                    <label
+                      htmlFor="pillow-height"
+                      className="block text-[11px] font-medium text-slate-600 mb-1"
+                    >
+                      Wysokość (cm)
+                    </label>
+                    <input
+                      id="pillow-height"
+                      type="number"
+                      min={10}
+                      max={300}
+                      step={1}
+                      value={heightCm}
+                      onChange={(e) =>
+                        setHeightCm(e.target.value === '' ? '' : Number(e.target.value))
+                      }
+                      placeholder="np. 40"
+                      className="w-full px-2.5 py-1.5 text-sm font-mono-num border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500 leading-snug">
+                  Usługa: <strong className="text-slate-700">{serviceInfo.nazwa}</strong>{' '}
+                  <span className="font-mono-num">
+                    (Ref. {serviceInfo.referencja} · {formatPln(serviceInfo.cena)}/szt.)
+                  </span>
+                  . Zapas na szwy (+2 cm/str.) wliczony.
                 </p>
               </div>
 
-              {hasCalculated && (
-                <div className="flex flex-wrap items-center gap-1.5">
+              {/* 3. Zipper Placement */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 block">
+                  Umiejscowienie suwaka
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setZipperSide('dol')}
+                    className={`min-h-[36px] px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+                      zipperSide === 'dol'
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    Na dole ({Math.round(numericWidth)} cm)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZipperSide('bok')}
+                    className={`min-h-[36px] px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+                      zipperSide === 'bok'
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    Z boku ({Math.round(numericHeight)} cm)
+                  </button>
+                </div>
+              </div>
+
+              {/* 4. Optional Threads */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-700">Nici (opcjonalnie)</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowNiciPicker((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{showNiciPicker ? 'Ukryj' : 'Dodaj nici'}</span>
+                  </button>
+                </div>
+
+                {showNiciPicker && (
+                  <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                    <input
+                      type="text"
+                      value={niciQuery}
+                      onChange={(e) => setNiciQuery(e.target.value)}
+                      placeholder="Szukaj nici po kolorze lub referencji..."
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:border-emerald-600"
+                    />
+                    <div className="max-h-32 overflow-y-auto divide-y divide-slate-200/70 bg-white rounded-md border border-slate-200">
+                      {filteredNici.length === 0 ? (
+                        <div className="px-3 py-2 text-xs text-slate-500">Brak nici w katalogu.</div>
+                      ) : (
+                        filteredNici.map((n) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => handleAddNici(n)}
+                            className="w-full px-2.5 py-1.5 text-left hover:bg-emerald-50 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="truncate text-slate-800">
+                              {n.opis || n.kolor || n.referencja}
+                            </span>
+                            <span className="font-mono-num font-semibold text-emerald-700 shrink-0">
+                              {formatPln(n.cena)}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {selectedNici.length > 0 && (
+                  <div className="space-y-1">
+                    {selectedNici.map((n, idx) => (
+                      <div
+                        key={`${n.referencja}_${idx}`}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium text-slate-800 truncate">{n.opis}</div>
+                          <div className="text-[11px] text-slate-500 font-mono-num">
+                            Ref. {n.referencja} · {formatPln(n.cena)}/szt.
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedNici((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, qty: Math.max(1, item.qty - 1) } : item
+                                )
+                              )
+                            }
+                            className="w-6 h-6 flex items-center justify-center bg-white border border-slate-200 rounded"
+                            aria-label="Zmniejsz ilość nici"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="w-5 text-center font-mono-num font-semibold">{n.qty}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedNici((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, qty: item.qty + 1 } : item
+                                )
+                              )
+                            }
+                            className="w-6 h-6 flex items-center justify-center bg-white border border-slate-200 rounded"
+                            aria-label="Zwiększ ilość nici"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedNici((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="p-1 text-slate-400 hover:text-rose-600"
+                            aria-label="Usuń nici"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 5. Quantity */}
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="pillow-qty" className="text-xs font-semibold text-slate-700">
+                  Ilość sztuk
+                </label>
+                <div className="inline-flex items-center border border-slate-300 rounded-lg overflow-hidden bg-white">
+                  <button
+                    type="button"
+                    onClick={() => handleQtyDelta(-1)}
+                    className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
+                    aria-label="Zmniejsz ilość"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    id="pillow-qty"
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={quantity}
+                    onChange={(e) =>
+                      setQuantity(e.target.value === '' ? '' : Math.max(1, Number(e.target.value)))
+                    }
+                    className="w-11 text-center text-sm font-mono-num font-bold text-slate-900 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleQtyDelta(1)}
+                    className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
+                    aria-label="Zwiększ ilość"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* 6. Notes */}
+              <div className="space-y-1">
+                <label htmlFor="pillow-notes" className="text-xs font-semibold text-slate-700 block">
+                  Uwagi dla krawcowej (opcjonalnie)
+                </label>
+                <textarea
+                  id="pillow-notes"
+                  rows={2}
+                  maxLength={BLUEPRINT_LIMITS.UWAGI_MAX}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="np. kolor suwaka, dopasowanie wzoru z zasłoną, termin odbioru..."
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600 resize-none"
+                />
+              </div>
+            </div>
+
+            {/* Pinned Calculate CTA Footer — always visible at bottom of Column 1 */}
+            <div className="p-3 lg:p-2.5 border-t border-slate-100 bg-slate-50/70 shrink-0 space-y-1.5">
+              {calcError && (
+                <div className="px-2.5 py-1.5 text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg">
+                  {calcError}
+                </div>
+              )}
+              <button
+                type="submit"
+                className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-xs transition-colors"
+              >
+                <Calculator className="w-4 h-4" />
+                <span>{hasCalculated ? 'Przelicz wycenę' : 'Oblicz wycenę'}</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        {/* Column 2: Cost Breakdown Table — matches CalculatorWorkspace 1:1 */}
+        <section
+          ref={quoteSectionRef}
+          className={`${!hasCalculated ? 'hidden lg:flex' : 'flex'} flex-col gap-2.5 lg:h-full lg:min-h-0 scroll-mt-14`}
+        >
+          <div className="bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col overflow-hidden lg:flex-1 lg:min-h-0">
+            {/* Quote Card Header */}
+            <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900">Kosztorys</h2>
+                <p className="text-xs text-slate-500">
+                  {hasCalculated
+                    ? 'Kliknij podkreśloną cenę lub ilość, aby skorygować'
+                    : 'Wybierz tkaninę i rozmiar w formularzu'}
+                </p>
+              </div>
+
+              {hasCalculated && quoteItems.length > 0 && (
+                <div className="no-print flex flex-wrap items-center gap-1.5 shrink-0">
                   {onAddToCart && (
                     <button
                       type="button"
                       onClick={() => void handleAddCurrentToCart()}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
                     >
                       <ShoppingCart className="w-3.5 h-3.5" />
                       <span>Do koszyka</span>
@@ -1171,7 +1207,7 @@ export function PillowcaseWorkspace({
                         setOrderNumber(activeOrderNumber || '');
                         setSaveModalOpen(true);
                       }}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors"
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
                     >
                       <Save className="w-3.5 h-3.5" />
                       <span>Zapisz</span>
@@ -1181,19 +1217,19 @@ export function PillowcaseWorkspace({
                     type="button"
                     disabled={exportingPdf}
                     onClick={() => void handleExportPdf()}
-                    className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors disabled:opacity-60"
+                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors disabled:opacity-60 whitespace-nowrap"
                   >
                     {exportingPdf ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
                     ) : (
                       <FileDown className="w-3.5 h-3.5" />
                     )}
-                    <span>PDF</span>
+                    <span>{exportingPdf ? 'Generuję...' : 'PDF'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors"
+                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     <span>A4</span>
@@ -1204,15 +1240,15 @@ export function PillowcaseWorkspace({
 
             {/* Cart Added Banner */}
             {cartAddedBanner && (
-              <div className="mx-4 mt-3 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between gap-2 text-xs text-emerald-900">
-                <div className="flex items-center gap-1.5 min-w-0">
+              <div className="no-print px-3.5 py-2 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between gap-2 text-xs text-emerald-950 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
                   <ShoppingCart className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                  <span className="truncate">{cartAddedBanner}</span>
+                  <span className="font-medium truncate">{cartAddedBanner}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setCartAddedBanner(null)}
-                  className="p-0.5 text-emerald-700 hover:text-emerald-950 shrink-0"
+                  className="p-1 text-emerald-700/70 hover:text-emerald-900 shrink-0"
                   aria-label="Zamknij komunikat"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -1220,31 +1256,12 @@ export function PillowcaseWorkspace({
               </div>
             )}
 
-            {/* Save Feedback */}
-            {saveFeedback && (
-              <div
-                className={`mx-4 mt-3 px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
-                  saveFeedback.kind === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                    : 'bg-rose-50 border-rose-200 text-rose-900'
-                }`}
-              >
-                <div className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{saveFeedback.text}</span>
-                </div>
-                <button type="button" onClick={() => setSaveFeedback(null)} className="p-0.5">
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
             {/* Warnings */}
             {quoteWarnings.length > 0 && (
-              <div className="mx-4 mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-1 text-xs text-amber-950">
+              <div className="px-3.5 py-2 bg-amber-50 border-b border-amber-200 space-y-1 text-xs text-amber-950 shrink-0">
                 {quoteWarnings.map((w, idx) => (
                   <div key={idx} className="flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
                     <span>{w}</span>
                   </div>
                 ))}
@@ -1252,96 +1269,182 @@ export function PillowcaseWorkspace({
             )}
 
             {!hasCalculated ? (
-              <div className="px-5 py-10 text-center space-y-2">
-                <Calculator className="w-8 h-8 text-slate-300 mx-auto" />
-                <div className="text-sm font-semibold text-slate-700">
-                  Gotowy do wyceny poszewki na suwak
+              <div className="flex-1 min-h-[200px] flex flex-col items-center justify-center p-6 text-center space-y-2.5">
+                <Sparkles className="w-8 h-8 text-emerald-600/70" />
+                <div className="text-sm font-semibold text-slate-800">
+                  Rozpocznij nowy projekt
                 </div>
-                <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-                  Wybierz tkaninę z katalogu, wskaż rozmiar (np. 40×40 lub 50×50 cm) i kliknij{' '}
-                  <strong>Oblicz wycenę</strong>. Kalkulator automatycznie dobierze metraż tkaniny i stawkę usługi ({formatPln(serviceInfo.cena)}/szt.).
+                <p className="text-xs sm:text-sm text-slate-500 max-w-xs">
+                  Wybierz tkaninę, rozmiar poszewki i kliknij „Oblicz wycenę”, aby wyświetlić kosztorys oraz wizualizację.
                 </p>
               </div>
             ) : (
               <>
-                <div className="divide-y divide-slate-100">
-                  {quoteItems.map((item) => {
-                    const isEdited = Boolean(editedRowIds[item.id]);
-                    const isMissingFabric =
-                      item.rowType === 'tkanina' && item.referencja === '—' && item.cenaJednostkowa === 0;
-                    return (
-                      <div
-                        key={item.id}
-                        className={`px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-                          isEdited ? 'bg-amber-50/70' : ''
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs sm:text-sm font-semibold text-slate-900 leading-snug">
-                            {item.opis}
+                <div className="flex-1 overflow-auto min-h-0">
+                  {/* Mobile stacked item list (< 640px) */}
+                  <div className="sm:hidden divide-y divide-slate-100">
+                    {quoteItems.map((item) => {
+                      const isEdited = Boolean(editedRowIds[item.id]);
+                      const isMissingFabric =
+                        item.rowType === 'tkanina' && item.referencja === '—' && item.cenaJednostkowa === 0;
+                      return (
+                        <div key={item.id} className="px-4 py-3 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-[13px] font-medium text-slate-900 leading-snug">
+                                {item.opis}
+                              </div>
+                              <div className="text-[11px] font-mono-num text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                                <span>Ref. {item.referencja}</span>
+                                {isMissingFabric && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-sans font-semibold text-amber-700">
+                                      Nie wybrano tkaniny (0,00 zł)
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <span className="text-sm font-mono-num font-bold text-slate-900 whitespace-nowrap shrink-0">
+                              {formatPln(item.suma)}
+                            </span>
                           </div>
-                          <div className="text-[11px] text-slate-500 font-mono-num mt-0.5">
-                            Ref. {item.referencja}
-                            {isMissingFabric && (
-                              <span className="text-amber-700 font-sans ml-1.5">
-                                · Nie wybrano tkaniny (0,00 zł)
-                              </span>
-                            )}
-                          </div>
-                        </div>
 
-                        <div className="flex items-center justify-between sm:justify-end gap-3">
                           <div className="flex items-center gap-1.5 text-xs text-slate-600">
                             <input
                               type="number"
+                              inputMode="decimal"
                               step="0.01"
-                              min="0"
-                              aria-label={`Cena jednostkowa ${item.opis}`}
+                              min={0}
+                              aria-label={`Cena: ${item.opis}`}
                               value={item.cenaJednostkowa}
                               onChange={(e) => handleLineItemEdit(item.id, 'cena', e.target.value)}
-                              className="w-20 px-2 py-1 text-right font-mono-num bg-slate-50 hover:bg-slate-100 focus:bg-white border border-slate-200 focus:border-emerald-600 rounded-md focus:outline-none"
+                              className={`w-20 min-h-[36px] text-right font-mono-num text-[13px] px-1.5 py-1 rounded transition-colors ${
+                                isEdited
+                                  ? 'bg-amber-100 border border-amber-400 text-slate-900 font-semibold'
+                                  : 'bg-slate-50/80 border-b border-dashed border-slate-400 text-slate-900 focus:bg-white focus:border-emerald-600 focus:border-solid'
+                              }`}
                             />
-                            <span>zł ×</span>
+                            <span className="text-slate-400">zł ×</span>
                             <input
                               type="number"
+                              inputMode="decimal"
                               step={item.jednostka === 'mb' ? '0.1' : '1'}
-                              min="0"
-                              aria-label={`Ilość ${item.opis}`}
+                              min={0}
+                              aria-label={`Ilość: ${item.opis}`}
                               value={item.ilosc}
                               onChange={(e) => handleLineItemEdit(item.id, 'ilosc', e.target.value)}
-                              className="w-16 px-2 py-1 text-right font-mono-num bg-slate-50 hover:bg-slate-100 focus:bg-white border border-slate-200 focus:border-emerald-600 rounded-md focus:outline-none"
+                              className={`w-16 min-h-[36px] text-right font-mono-num text-[13px] px-1.5 py-1 rounded transition-colors ${
+                                isEdited
+                                  ? 'bg-amber-100 border border-amber-400 text-slate-900 font-semibold'
+                                  : 'bg-slate-50/80 border-b border-dashed border-slate-400 text-slate-900 focus:bg-white focus:border-emerald-600 focus:border-solid'
+                              }`}
                             />
-                            <span className="text-[11px] text-slate-500 w-6">{item.jednostka}</span>
-                          </div>
-                          <div className="text-sm font-mono-num font-bold text-slate-900 min-w-[78px] text-right whitespace-nowrap">
-                            {formatPln(item.suma)}
+                            <span className="text-slate-500">{item.jednostka}</span>
                           </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop / tablet structured 5-column table (>= 640px) — matches CalculatorWorkspace */}
+                  <table className="hidden sm:table w-full text-left border-collapse text-[13px]">
+                    <thead className="sticky top-0 z-10">
+                      <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
+                        <th className="py-2.5 px-3">Ref.</th>
+                        <th className="py-2.5 px-2.5">Opis pozycji</th>
+                        <th className="py-2.5 px-2 text-right">Cena</th>
+                        <th className="py-2.5 px-2 text-right">Ilość</th>
+                        <th className="py-2.5 px-3 text-right">Wartość</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {quoteItems.map((item) => {
+                        const isEdited = Boolean(editedRowIds[item.id]);
+                        const isMissingFabric =
+                          item.rowType === 'tkanina' && item.referencja === '—' && item.cenaJednostkowa === 0;
+                        return (
+                          <tr key={item.id} className="hover:bg-slate-50/70">
+                            <td className="py-2 px-3 font-mono-num text-xs text-slate-600 whitespace-nowrap">
+                              {item.referencja}
+                            </td>
+                            <td className="py-2 px-2.5 text-slate-900 font-medium leading-snug">
+                              <div>{item.opis}</div>
+                              {isMissingFabric && (
+                                <div className="text-[11px] font-semibold text-amber-700 mt-0.5">
+                                  Nie wybrano tkaniny (0,00 zł)
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-1.5 px-2 text-right whitespace-nowrap">
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                step="0.01"
+                                min={0}
+                                aria-label={`Cena: ${item.opis}`}
+                                value={item.cenaJednostkowa}
+                                onChange={(e) => handleLineItemEdit(item.id, 'cena', e.target.value)}
+                                className={`w-[74px] text-right font-mono-num text-[13px] px-1.5 py-1 rounded transition-colors ${
+                                  isEdited
+                                    ? 'bg-amber-100 border border-amber-400 text-slate-900 font-semibold'
+                                    : 'bg-transparent border border-transparent border-b-slate-300 border-b-dashed hover:border-slate-300 hover:border-solid focus:bg-white focus:border-emerald-600 focus:border-solid'
+                                }`}
+                              />
+                            </td>
+                            <td className="py-1.5 px-2 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1 justify-end">
+                                <input
+                                  type="number"
+                                  inputMode="decimal"
+                                  step={item.jednostka === 'mb' ? '0.1' : '1'}
+                                  min={0}
+                                  aria-label={`Ilość: ${item.opis}`}
+                                  value={item.ilosc}
+                                  onChange={(e) => handleLineItemEdit(item.id, 'ilosc', e.target.value)}
+                                  className={`w-16 text-right font-mono-num text-[13px] px-1.5 py-1 rounded transition-colors ${
+                                    isEdited
+                                      ? 'bg-amber-100 border border-amber-400 text-slate-900 font-semibold'
+                                      : 'bg-transparent border border-transparent border-b-slate-300 border-b-dashed hover:border-slate-300 hover:border-solid focus:bg-white focus:border-emerald-600 focus:border-solid'
+                                  }`}
+                                />
+                                <span className="text-xs text-slate-500">{item.jednostka}</span>
+                              </div>
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                              {formatPln(item.suma)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
 
-                {/* Summary Bar */}
-                <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                {/* Pinned Total Footer — always fully visible, never clipped */}
+                <div className="bg-slate-50 border-t-2 border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-slate-600">Ilość sztuk:</span>
-                    <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg overflow-hidden">
+                    <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">
+                      Ilość sztuk:
+                    </span>
+                    <div className="inline-flex items-center border border-slate-300 rounded-lg overflow-hidden bg-white">
                       <button
                         type="button"
                         onClick={() => handleQtyDelta(-1)}
-                        className="w-7 h-7 flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                        disabled={numericQty <= 1}
+                        className="w-10 h-10 sm:w-8 sm:h-8 flex items-center justify-center bg-slate-50 hover:bg-emerald-50 hover:text-emerald-700 text-slate-600 border-r border-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                         aria-label="Zmniejsz ilość sztuk"
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
-                      <span className="w-8 text-center text-xs font-mono-num font-bold text-slate-900">
+                      <span className="w-10 h-10 sm:h-8 inline-flex items-center justify-center text-xs font-mono-num font-bold text-slate-900 bg-white">
                         {numericQty}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleQtyDelta(1)}
-                        className="w-7 h-7 flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                        className="w-10 h-10 sm:w-8 sm:h-8 flex items-center justify-center bg-slate-50 hover:bg-emerald-50 hover:text-emerald-700 text-slate-600 border-l border-slate-200 transition-colors"
                         aria-label="Zwiększ ilość sztuk"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -1351,16 +1454,18 @@ export function PillowcaseWorkspace({
                       <button
                         type="button"
                         onClick={() => runCalculation()}
-                        className="text-[11px] font-semibold text-amber-800 hover:text-amber-950 underline ml-1"
+                        className="text-[11px] font-semibold text-amber-800 hover:text-amber-950 underline"
                       >
-                        Przywróć wyliczenie
+                        Przywróć
                       </button>
                     )}
                   </div>
 
                   <div className="flex items-baseline gap-2.5 ml-auto">
-                    <span className="text-xs font-medium text-slate-600">Suma całkowita</span>
-                    <span className="text-lg sm:text-xl font-mono-num font-extrabold text-emerald-700">
+                    <span className="text-xs font-bold text-slate-600 whitespace-nowrap">
+                      Suma całkowita
+                    </span>
+                    <span className="text-xl font-mono-num font-bold text-emerald-700 whitespace-nowrap">
                       {formatPln(totalAmount)}
                     </span>
                   </div>
@@ -1368,27 +1473,84 @@ export function PillowcaseWorkspace({
               </>
             )}
           </div>
+        </section>
 
-          {/* Technical SVG Preview Card */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-slate-900">Wizualizacja produktu</h2>
-              <span className="text-xs text-slate-500">
-                Poszewka na suwak · {Math.round(numericWidth)}×{Math.round(numericHeight)} cm ({numericQty}{' '}
-                {odmianaSztuka(numericQty)})
-              </span>
+        {/* Column 3: Technical SVG Visualization — dedicated right-hand column matching CurtainSvgPreview */}
+        <section
+          className={`${!hasCalculated ? 'hidden lg:flex' : 'flex'} flex-col lg:h-full lg:min-h-0`}
+        >
+          {!hasCalculated ? (
+            <div className="bg-white border border-slate-200 rounded-xl shadow-xs p-5 flex flex-col items-center justify-center text-center gap-2 lg:h-full lg:min-h-0">
+              <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+                <Ruler className="w-5 h-5" />
+              </div>
+              <div className="text-sm font-semibold text-slate-700">Wizualizacja produktu</div>
+              <p className="text-xs text-slate-500 max-w-[220px]">
+                Rysunek techniczny poszewki z wymiarami i suwakiem pojawi się po obliczeniu wyceny.
+              </p>
             </div>
-            <div className="border border-slate-100 rounded-xl bg-white p-2 flex items-center justify-center">
-              <PillowcaseSvgPreview
-                widthCm={numericWidth}
-                heightCm={numericHeight}
-                quantity={numericQty}
-                zipperSide={zipperSide}
-                layout={quoteLayout}
-                svgRef={svgRef}
-              />
+          ) : (
+            <div className="bg-white border border-slate-200 rounded-xl shadow-xs p-3.5 flex flex-col lg:h-full lg:min-h-0">
+              <div className="w-full flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 shrink-0">
+                <span className="text-sm font-semibold text-slate-900 whitespace-nowrap">
+                  Wizualizacja produktu
+                </span>
+                <span className="text-xs font-medium text-slate-500 truncate">
+                  Poszewka · {Math.round(numericWidth)}×{Math.round(numericHeight)} cm ({numericQty}{' '}
+                  {odmianaSztuka(numericQty)})
+                </span>
+              </div>
+
+              <div className="flex-1 min-h-0 w-full flex items-center justify-center py-2">
+                <PillowcaseSvgPreview
+                  widthCm={numericWidth}
+                  heightCm={numericHeight}
+                  quantity={numericQty}
+                  zipperSide={zipperSide}
+                  layout={quoteLayout}
+                  svgRef={svgRef}
+                />
+              </div>
+
+              {/* Compact key dimensions summary strip — matches CurtainSvgPreview */}
+              <div className="pt-2.5 border-t border-slate-100 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs text-slate-600 shrink-0">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Szerokość:</span>
+                  <span className="font-mono-num font-semibold text-slate-900">
+                    {Math.round(numericWidth)} cm
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Wysokość:</span>
+                  <span className="font-mono-num font-semibold text-slate-900">
+                    {Math.round(numericHeight)} cm
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Suwak:</span>
+                  <span className="font-semibold text-emerald-800">
+                    {zipperSide === 'dol' ? 'Na dole' : 'Z boku'}
+                  </span>
+                </div>
+                {quoteLayout && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Belka:</span>
+                    <span className="font-mono-num font-semibold text-slate-900">
+                      {quoteLayout.boltWidthCm} cm
+                    </span>
+                  </div>
+                )}
+                {selectedFabric && (
+                  <div className="col-span-2 flex items-center justify-between gap-2 pt-0.5 text-slate-500">
+                    <span className="shrink-0">Tkanina:</span>
+                    <span className="font-mono-num font-semibold text-slate-800 truncate">
+                      {selectedFabric.referencja}
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </section>
       </div>
 

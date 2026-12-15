@@ -7,6 +7,7 @@ import {
 } from 'firebase/auth';
 import {
   doc,
+  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
@@ -31,13 +32,13 @@ export const FIRESTORE_DATABASE_ID = 'ai-studio-uslugiszycia-fa1c5179-ca46-4855-
 const app = getApps().find((a) => a.name === '[DEFAULT]') ?? initializeApp(firebaseConfig);
 
 function initFirestoreClient(): Firestore {
-  // Auto-detect long-polling for proxies/iframes while keeping WebChannel fast when healthy,
-  // and enable IndexedDB persistent cache so PWA / transient disconnects never break reads.
+  // Force HTTP long-polling to prevent 10s WebChannel stalls inside cross-origin iframes,
+  // mobile LTE carriers, and restrictive corporate proxies, while keeping persistent cache.
   try {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -49,7 +50,7 @@ function initFirestoreClient(): Firestore {
       return initializeFirestore(
         app,
         {
-          experimentalAutoDetectLongPolling: true,
+          experimentalForceLongPolling: true,
           localCache: memoryLocalCache(),
         },
         FIRESTORE_DATABASE_ID
@@ -63,6 +64,13 @@ function initFirestoreClient(): Firestore {
 export const db = initFirestoreClient();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+
+// Immediately nudge Firestore to reconnect when a mobile device regains connectivity
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    void enableNetwork(db).catch(() => {});
+  });
+}
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'baluch.arek@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;

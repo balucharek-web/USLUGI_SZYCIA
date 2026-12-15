@@ -14,6 +14,7 @@ import {
   Save,
   ScanBarcode,
   Search,
+  ShoppingCart,
   Trash2,
   Undo2,
   X,
@@ -22,6 +23,7 @@ import {
   BLUEPRINT_LIMITS,
   CATEGORY_META,
   clampString,
+  type CartProjectItem,
   type ProductCategory,
   type QuoteLineItem,
   type SavedProjectRecord,
@@ -87,6 +89,7 @@ interface CustomServiceWorkspaceProps {
   onOpenProjects: () => void;
   loadedProject: SavedProjectRecord | null;
   onClearLoadedProject: () => void;
+  onAddToCart?: (item: CartProjectItem) => void;
 }
 
 function defaultUnitForCategory(category: ProductCategory): CustomUnit {
@@ -145,6 +148,7 @@ export function CustomServiceWorkspace({
   onOpenProjects,
   loadedProject,
   onClearLoadedProject,
+  onAddToCart,
 }: CustomServiceWorkspaceProps) {
   const [title, setTitle] = useState('');
   const [dimensionsText, setDimensionsText] = useState('');
@@ -190,6 +194,7 @@ export function CustomServiceWorkspace({
 
   // Undo reset banner
   const [undoSnapshot, setUndoSnapshot] = useState<CustomUndoSnapshot | null>(null);
+  const [cartAddedBanner, setCartAddedBanner] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanNotice, setScanNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(
     null
@@ -532,6 +537,34 @@ export function CustomServiceWorkspace({
   const handlePrintA4 = () => {
     if (quoteItems.length === 0) return;
     window.print();
+  };
+
+  const handleAddToCart = () => {
+    if (!onAddToCart || quoteItems.length === 0) return;
+    const cleanTitle = clampString(title, 120) || 'Usługa krawiecka niestandardowa';
+    const cleanDims = clampString(dimensionsText, 160);
+    const cleanNotes = clampString(notes, BLUEPRINT_LIMITS.UWAGI_MAX);
+    const summaryParts = [
+      cleanDims ? `Wymiary: ${cleanDims}` : null,
+      `Ilość: ${safeOrderQty} ${odmianaSztuka(safeOrderQty)}`,
+    ].filter(Boolean);
+
+    onAddToCart({
+      id: `cart_custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      label: cleanTitle,
+      kind: 'niestandardowa',
+      type: 'Zasłony',
+      style: 'Żabki',
+      dimensionsSummary: summaryParts.join(' · '),
+      quantity: safeOrderQty,
+      seamstressNotes: cleanNotes || undefined,
+      lineItems: quoteItems.map((li) => ({ ...li })),
+      totalAmount,
+      previewImageDataUrl: sketchImageUrl || null,
+      previewAspectRatio: 1.5,
+      addedAt: Date.now(),
+    });
+    setCartAddedBanner(`Dodano „${cleanTitle}” do koszyka klienta.`);
   };
 
   const handleSaveProject = async (e: React.FormEvent) => {
@@ -1214,7 +1247,19 @@ export function CustomServiceWorkspace({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onAddToCart && (
+                <button
+                  type="button"
+                  disabled={quoteItems.length === 0}
+                  onClick={handleAddToCart}
+                  className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                  title="Dodaj tę usługę do koszyka klienta, aby połączyć ją z innymi projektami"
+                >
+                  <ShoppingCart className="w-3.5 h-3.5" />
+                  <span>Do koszyka</span>
+                </button>
+              )}
               {canSaveProjects && (
                 <button
                   type="button"
@@ -1256,6 +1301,23 @@ export function CustomServiceWorkspace({
               </button>
             </div>
           </div>
+
+          {cartAddedBanner && (
+            <div className="mx-3.5 mt-2.5 px-3 py-2 text-xs rounded-lg border bg-emerald-50 border-emerald-200 text-emerald-950 shrink-0 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <ShoppingCart className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <span className="font-medium truncate">{cartAddedBanner}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCartAddedBanner(null)}
+                className="p-0.5 text-emerald-700/70 hover:text-emerald-900 shrink-0"
+                aria-label="Zamknij"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {saveFeedback && (
             <div

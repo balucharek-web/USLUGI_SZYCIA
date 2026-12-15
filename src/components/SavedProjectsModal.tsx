@@ -17,6 +17,11 @@ import {
 } from '../services/firestoreService';
 import { formatPln } from '../lib/quoteEngine';
 import { restoreSavedLineItem } from '../lib/savedProjectRestore';
+import {
+  isSavedCartProject,
+  odmianaProjekt,
+  restoreCartFromSavedProject,
+} from '../lib/cartHelpers';
 
 const SIX_MONTHS_MS = 180 * 24 * 60 * 60 * 1000;
 
@@ -123,6 +128,18 @@ export function SavedProjectsModal({
   };
 
   const handleExportPdf = async (p: SavedProjectRecord) => {
+    if (isSavedCartProject(p)) {
+      const { exportCartToPdf } = await import('../lib/pdfExport');
+      const restoredCart = restoreCartFromSavedProject(p);
+      await exportCartToPdf({
+        storeName: store.nazwa,
+        storeNumer: store.numer,
+        orderNumber: p.orderNumber,
+        projects: restoredCart,
+      });
+      return;
+    }
+
     const isCustom = p.formData?.tryb === 'niestandardowa';
     const notes = String(p.formData?.uwagiKrawcowej ?? '').trim();
 
@@ -262,6 +279,8 @@ export function SavedProjectsModal({
                     (p.createdBy === uid || p.createdBy === 'kiosk') &&
                     p.status !== 'archived'));
 
+              const isCartOrder = isSavedCartProject(p);
+              const cartCountVal = Number(p.formData?.projectCount) || (Array.isArray(p.formData?.cartProjects) ? p.formData.cartProjects.length : 1);
               const isCustom = p.formData?.tryb === 'niestandardowa';
               const customTitle = String(p.formData?.customTitle ?? '').trim();
               const isShortening = p.formData?.tryb === 'skracanie';
@@ -277,15 +296,21 @@ export function SavedProjectsModal({
                       <span className="font-mono-num text-sm font-bold text-slate-900">
                         #{p.orderNumber}
                       </span>
-                      <span className="text-xs font-medium text-slate-700">
-                        {isCustom
-                          ? `Usługa niestandardowa${customTitle ? ` · ${customTitle}` : ''}`
-                          : isShortening
-                            ? shorteningSide === 'gora'
-                              ? `${p.type} · Skracanie od góry (${p.style})`
-                              : `${p.type} · Skracanie od dołu`
-                            : `${p.type} · ${p.style}`}
-                      </span>
+                      {isCartOrder ? (
+                        <span className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                          Koszyk klienta · {cartCountVal} {odmianaProjekt(cartCountVal)}
+                        </span>
+                      ) : (
+                        <span className="text-xs font-medium text-slate-700">
+                          {isCustom
+                            ? `Usługa niestandardowa${customTitle ? ` · ${customTitle}` : ''}`
+                            : isShortening
+                              ? shorteningSide === 'gora'
+                                ? `${p.type} · Skracanie od góry (${p.style})`
+                                : `${p.type} · Skracanie od dołu`
+                              : `${p.type} · ${p.style}`}
+                        </span>
+                      )}
                       {p.status === 'archived' && (
                         <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
                           Zarchiwizowane

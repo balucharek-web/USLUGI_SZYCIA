@@ -10,6 +10,7 @@ import {
   Menu,
   RefreshCw,
   ShieldCheck,
+  ShoppingCart,
   X,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -40,6 +41,9 @@ const SavedProjectsModal = lazy(() =>
 const HelpView = lazy(() =>
   import('./components/HelpView').then((m) => ({ default: m.HelpView }))
 );
+const ClientCartModal = lazy(() =>
+  import('./components/ClientCartModal').then((m) => ({ default: m.ClientCartModal }))
+);
 import {
   getStoreMemberRecord,
   listGlobalFormulas,
@@ -51,10 +55,17 @@ import {
 } from './services/firestoreService';
 import type {
   CalculationFormula,
+  CartProjectItem,
   SavedProjectRecord,
   StoreProduct,
   StoreRecord,
 } from './types/domain';
+import {
+  isSavedCartProject,
+  loadStoreCartFromStorage,
+  restoreCartFromSavedProject,
+  saveStoreCartToStorage,
+} from './lib/cartHelpers';
 
 const SELECTED_STORE_STORAGE_KEY = 'szycie_selected_store_id';
 
@@ -113,6 +124,11 @@ function AppShell() {
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [projectsModalOpen, setProjectsModalOpen] = useState(false);
   const [loadedProject, setLoadedProject] = useState<SavedProjectRecord | null>(null);
+
+  // Per-store multi-project client cart
+  const [cartItems, setCartItems] = useState<CartProjectItem[]>([]);
+  const [cartModalOpen, setCartModalOpen] = useState(false);
+  const [cartOrderNumber, setCartOrderNumber] = useState<string | undefined>(undefined);
 
   // Track previous auth role so logging in as a store opens the Store Panel cleanly once
   const prevRoleRef = useRef<'guest' | 'store' | 'admin'>('guest');
@@ -306,6 +322,56 @@ function AppShell() {
     setDrawerOpen(false);
   };
 
+  // Sync client cart per active store so switching stores keeps orders strictly isolated
+  useEffect(() => {
+    if (!activeStoreId) {
+      setCartItems([]);
+      setCartOrderNumber(undefined);
+      return;
+    }
+    setCartItems(loadStoreCartFromStorage(activeStoreId));
+    setCartOrderNumber(undefined);
+  }, [activeStoreId]);
+
+  const handleAddProjectToCart = useCallback(
+    (item: CartProjectItem) => {
+      setCartItems((prev) => {
+        const next = [...prev, item];
+        if (activeStoreId) saveStoreCartToStorage(activeStoreId, next);
+        return next;
+      });
+    },
+    [activeStoreId]
+  );
+
+  const handleUpdateCartLabel = useCallback(
+    (itemId: string, label: string) => {
+      setCartItems((prev) => {
+        const next = prev.map((it) => (it.id === itemId ? { ...it, label } : it));
+        if (activeStoreId) saveStoreCartToStorage(activeStoreId, next);
+        return next;
+      });
+    },
+    [activeStoreId]
+  );
+
+  const handleRemoveCartItem = useCallback(
+    (itemId: string) => {
+      setCartItems((prev) => {
+        const next = prev.filter((it) => it.id !== itemId);
+        if (activeStoreId) saveStoreCartToStorage(activeStoreId, next);
+        return next;
+      });
+    },
+    [activeStoreId]
+  );
+
+  const handleClearCart = useCallback(() => {
+    setCartItems([]);
+    setCartOrderNumber(undefined);
+    if (activeStoreId) saveStoreCartToStorage(activeStoreId, []);
+  }, [activeStoreId]);
+
   // Initial auth splash
   if (authLoading) {
     return (
@@ -441,6 +507,20 @@ function AppShell() {
           <PWAInstallButton />
           {activeStore && (
             <>
+              {cartItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCartModalOpen(true)}
+                  className="relative inline-flex items-center justify-center w-8 h-8 border rounded-lg transition-colors text-white bg-emerald-700 hover:bg-emerald-800 border-emerald-700"
+                  title={`Koszyk klienta (${cartItems.length} poz.)`}
+                  aria-label="Koszyk zlecenia klienta"
+                >
+                  <ShoppingCart className="w-4 h-4" />
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-slate-900 text-white text-[10px] font-mono-num font-bold flex items-center justify-center leading-none border border-white">
+                    {cartItems.length}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setProjectsModalOpen(true)}
@@ -632,6 +712,7 @@ function AppShell() {
               onOpenProjects={() => setProjectsModalOpen(true)}
               loadedProject={loadedProject}
               onClearLoadedProject={() => setLoadedProject(null)}
+              onAddToCart={handleAddProjectToCart}
             />
           ) : activeTab === 'calculator' ? (
             <CalculatorWorkspace
@@ -655,6 +736,7 @@ function AppShell() {
               onOpenProjects={() => setProjectsModalOpen(true)}
               loadedProject={loadedProject}
               onClearLoadedProject={() => setLoadedProject(null)}
+              onAddToCart={handleAddProjectToCart}
             />
           ) : activeTab === 'products' && canManageActiveStore && firebaseUser ? (
             <Suspense
@@ -750,6 +832,14 @@ function AppShell() {
             canManage={canManageActiveStore}
             onClose={() => setProjectsModalOpen(false)}
             onLoadProject={(proj) => {
+              if (isSavedCartProject(proj)) {
+                const restored = restoreCartFromSavedProject(proj);
+                setCartItems(restored);
+                if (activeStoreId) saveStoreCartToStorage(activeStoreId, restored);
+                setCartOrderNumber(proj.orderNumber);
+                setCartModalOpen(true);
+                return;
+              }
               const targetService: TailoringServiceId =
                 proj.formData?.tryb === 'niestandardowa'
                   ? 'usluga_niestandardowa'
@@ -760,6 +850,30 @@ function AppShell() {
               setLoadedProject(proj);
               setActiveTab('calculator');
             }}
+          />
+        </Suspense>
+      )}
+
+      {/* Client Multi-Project Cart Modal */}
+      {cartModalOpen && activeStore && (
+        <Suspense fallback={null}>
+          <ClientCartModal
+            store={activeStore}
+            items={cartItems}
+            initialOrderNumber={cartOrderNumber}
+            uid={firebaseUser?.uid || null}
+            isAdmin={isAdmin}
+            canManageProjects={canManageActiveStore}
+            onUpdateLabel={handleUpdateCartLabel}
+            onRemoveItem={handleRemoveCartItem}
+            onClearCart={handleClearCart}
+            onAddAnotherProject={() => {
+              setCartModalOpen(false);
+              if (activeTab !== 'calculator') {
+                setActiveTab('home');
+              }
+            }}
+            onClose={() => setCartModalOpen(false)}
           />
         </Suspense>
       )}

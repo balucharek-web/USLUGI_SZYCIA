@@ -160,6 +160,23 @@ export interface SavedProjectRecord {
   updatedAt?: unknown;
 }
 
+export interface CartProjectItem {
+  id: string;
+  label: string;
+  kind: 'szycie' | 'skracanie' | 'niestandardowa';
+  type: CurtainType;
+  style: CurtainStyle;
+  shorteningSide?: ShorteningSide;
+  dimensionsSummary: string;
+  quantity: number;
+  seamstressNotes?: string;
+  lineItems: QuoteLineItem[];
+  totalAmount: number;
+  previewImageDataUrl?: string | null;
+  previewAspectRatio?: number;
+  addedAt: number;
+}
+
 // Blueprint validation constants — kept strictly synchronized with firebase-blueprint.json & firestore.rules
 export const BLUEPRINT_LIMITS = {
   ID_MAX: 128,

@@ -45,9 +45,18 @@ import {
   SEED_STORE_FORMULA_OVERRIDES,
   getStoreServicePricesSeed,
 } from '../../data/seedData';
+import {
+  getCartGrandTotal,
+  isSavedCartProject,
+  odmianaProjekt,
+  restoreCartFromSavedProject,
+  serializeCartForFirestore,
+} from '../cartHelpers';
 import type {
   CalculationFormula,
   CalculatorFormState,
+  CartProjectItem,
+  SavedProjectRecord,
   StoreProduct,
 } from '../../types/domain';
 
@@ -1040,4 +1049,139 @@ describe('Ready-Made Curtains Catalog & Shortening Integration', () => {
     expect(tooTall.warnings.some((w) => w.includes('260 cm'))).toBe(true);
   });
 });
+
+describe('Client Cart serialization & restoration', () => {
+  it('computes grand total, Polish pluralization, Firestore-safe serialization, and round-trip restore', () => {
+    expect(odmianaProjekt(1)).toBe('projekt');
+    expect(odmianaProjekt(2)).toBe('projekty');
+    expect(odmianaProjekt(5)).toBe('projektów');
+    expect(odmianaProjekt(12)).toBe('projektów');
+    expect(odmianaProjekt(23)).toBe('projekty');
+
+    const quote1 = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Kółka',
+      form: makeBaseForm({ szerokosc: 140, wysokosc: 250 }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    const quote2 = calculateSewingQuote({
+      type: 'Firany',
+      style: 'Taśma',
+      form: makeBaseForm({
+        tryb: 'skracanie',
+        kierunekSkracania: 'dol',
+        szerokosc: 200,
+        wysokosc: 230,
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+
+    const cartItems: CartProjectItem[] = [
+      {
+        id: 'c1',
+        label: 'Salon — Zasłony Kółka',
+        kind: 'szycie',
+        type: 'Zasłony',
+        style: 'Kółka',
+        dimensionsSummary: '140 × 250 cm · 1 szt.',
+        quantity: 1,
+        seamstressNotes: 'Obszycie podwójne',
+        lineItems: quote1.items,
+        totalAmount: quote1.totalAmount,
+        previewImageDataUrl: 'data:image/png;base64,FAKE_PREVIEW_DATA',
+        addedAt: 1000,
+      },
+      {
+        id: 'c2',
+        label: 'Sypialnia — Skracanie',
+        kind: 'skracanie',
+        type: 'Firany',
+        style: 'Taśma',
+        shorteningSide: 'dol',
+        dimensionsSummary: '200 × 230 cm · od dołu',
+        quantity: 1,
+        lineItems: quote2.items,
+        totalAmount: quote2.totalAmount,
+        addedAt: 2000,
+      },
+    ];
+
+    const expectedTotal = Number((quote1.totalAmount + quote2.totalAmount).toFixed(2));
+    expect(getCartGrandTotal(cartItems)).toBe(expectedTotal);
+
+    const serialized = serializeCartForFirestore(cartItems);
+    expect(serialized.totalAmount).toBe(expectedTotal);
+    expect(serialized.type).toBe('Zasłony');
+    expect(serialized.style).toBe('Kółka');
+    expect(Object.keys(serialized.formData).length).toBeLessThanOrEqual(40);
+    expect(serialized.lineItems.length).toBeLessThanOrEqual(30);
+    // Ensure heavy base64 images are never serialized to Firestore
+    expect(JSON.stringify(serialized.formData)).not.toContain('FAKE_PREVIEW_DATA');
+
+    const savedRecord: SavedProjectRecord = {
+      id: 'order_123456',
+      storeId: 'store_038',
+      storeName: 'Sklep 038 MIKOŁÓW',
+      orderNumber: '123456',
+      status: 'active',
+      type: serialized.type,
+      style: serialized.style,
+      totalAmount: serialized.totalAmount,
+      lineItems: serialized.lineItems,
+      formData: serialized.formData,
+      createdBy: 'test_user',
+      createdAt: Date.now(),
+    };
+
+    expect(isSavedCartProject(savedRecord)).toBe(true);
+    const restored = restoreCartFromSavedProject(savedRecord);
+    expect(restored).toHaveLength(2);
+    expect(restored[0].label).toBe('Salon — Zasłony Kółka');
+    expect(restored[0].kind).toBe('szycie');
+    expect(restored[0].totalAmount).toBe(quote1.totalAmount);
+    expect(restored[1].label).toBe('Sypialnia — Skracanie');
+    expect(restored[1].kind).toBe('skracanie');
+    expect(restored[1].shorteningSide).toBe('dol');
+  });
+
+  it('caps flattened Firestore lineItems at 30 with an accurate overflow summary row', () => {
+    const manyItems: CartProjectItem[] = Array.from({ length: 10 }, (_, idx) => ({
+      id: `c_${idx}`,
+      label: `Pokój ${idx + 1}`,
+      kind: 'szycie',
+      type: 'Zasłony',
+      style: 'Taśma',
+      dimensionsSummary: '140 × 250 cm',
+      quantity: 1,
+      lineItems: Array.from({ length: 4 }, (__, rIdx) => ({
+        id: `r_${idx}_${rIdx}`,
+        rowType: 'szycie' as const,
+        referencja: `REF${idx}${rIdx}`,
+        opis: `Pozycja ${rIdx}`,
+        cenaJednostkowa: 10,
+        ilosc: 1,
+        jednostka: 'szt' as const,
+        editableQty: true,
+        suma: 10,
+      })),
+      totalAmount: 40,
+      addedAt: idx,
+    }));
+
+    const serialized = serializeCartForFirestore(manyItems);
+    expect(serialized.lineItems).toHaveLength(30);
+    expect(serialized.lineItems[29].opis).toContain('Pozostałe pozycje z koszyka (11 poz.)');
+    expect(serialized.lineItems[29].suma).toBe(110);
+    const sumOfFlattened = Number(
+      serialized.lineItems.reduce((acc, r) => acc + r.suma, 0).toFixed(2)
+    );
+    expect(sumOfFlattened).toBe(400);
+    expect(serialized.totalAmount).toBe(400);
+  });
+});
+
 

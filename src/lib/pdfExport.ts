@@ -2,12 +2,13 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type {
   CalculatorMode,
+  CartProjectItem,
   CurtainStyle,
   CurtainType,
   QuoteLineItem,
   ShorteningSide,
 } from '../types/domain';
-import { formatLineItemQuantity } from './quoteEngine';
+import { formatLineItemQuantity, formatPln } from './quoteEngine';
 
 // Safe ASCII transliteration fallback used only if custom UTF-8 TTF fonts fail to load
 function toAsciiFallback(input: string): string {
@@ -60,6 +61,13 @@ async function ensurePolishFonts(doc: jsPDF): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function captureSvgSnapshot(
+  svgEl: SVGSVGElement | null | undefined
+): Promise<{ dataUrl: string; aspectRatio: number } | null> {
+  if (!svgEl) return null;
+  return svgElementToPngDataUrl(svgEl);
 }
 
 async function svgElementToPngDataUrl(
@@ -724,6 +732,353 @@ export async function exportCustomQuoteToPdf(params: {
   const fileName = orderNumber
     ? `zlecenie_${orderNumber}.pdf`
     : `usluga_niestandardowa_${today.replace(/\./g, '-')}.pdf`;
+  doc.save(fileName);
+}
+
+/**
+ * Exports a multi-project client cart into one unified A4 monochrome PDF:
+ * - Page 1: Combined client order quote with all projects' items grouped cleanly + Grand Total + signatures
+ * - Following pages: Dedicated technical sheet + SVG/sketch drawing for each project in the cart
+ */
+export async function exportCartToPdf(params: {
+  storeName: string;
+  storeNumer: string;
+  orderNumber?: string;
+  projects: CartProjectItem[];
+}): Promise<void> {
+  const { storeName, storeNumer, orderNumber, projects } = params;
+  if (projects.length === 0) return;
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const hasUtf8Font = await ensurePolishFonts(doc);
+  const fontFamily = hasUtf8Font ? 'LiberationSans' : 'helvetica';
+  const txt = (s: string) => (hasUtf8Font ? s : toAsciiFallback(s));
+
+  const pageW = 210;
+  const pageH = 297;
+  const marginX = 14;
+  const contentW = pageW - marginX * 2;
+  const today = new Date().toLocaleDateString('pl-PL');
+  const grandTotal = Number(
+    projects.reduce((acc, p) => acc + (Number(p.totalAmount) || 0), 0).toFixed(2)
+  );
+
+  // --- PAGE 1: COMBINED SUMMARY QUOTE ---
+  doc.setFillColor(0, 0, 0);
+  doc.rect(marginX, 10, contentW, 1.2, 'F');
+
+  doc.setTextColor(0, 0, 0);
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(17);
+  doc.text('Szycie+', marginX, 19.5);
+
+  doc.setTextColor(30, 30, 30);
+  doc.setFontSize(8.5);
+  doc.text(
+    txt(`ZBIORCZA WYCENA ZLECENIA (${projects.length} PROJ.)`),
+    marginX + 27,
+    19.5
+  );
+
+  doc.setTextColor(64, 64, 64);
+  doc.setFont(fontFamily, 'normal');
+  doc.setFontSize(9.2);
+  doc.text(txt('Podsumowanie kosztorysu wszystkich projektów klienta'), marginX, 24.8);
+
+  doc.setTextColor(0, 0, 0);
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(10);
+  doc.text(txt(`Sklep ${storeNumer} ${storeName}`), pageW - marginX, 18, { align: 'right' });
+  doc.setFont(fontFamily, 'normal');
+  doc.setFontSize(8.8);
+  doc.setTextColor(40, 40, 40);
+  doc.text(txt(`Data wystawienia: ${today}`), pageW - marginX, 22.8, { align: 'right' });
+  doc.setFont(fontFamily, 'bold');
+  doc.setTextColor(0, 0, 0);
+  doc.text(
+    txt(orderNumber ? `Nr zlecenia: #${orderNumber}` : 'Wycena zbiorcza'),
+    pageW - marginX,
+    27,
+    { align: 'right' }
+  );
+
+  doc.setDrawColor(160, 160, 160);
+  doc.setLineWidth(0.35);
+  doc.line(marginX, 29.8, pageW - marginX, 29.8);
+
+  // Build grouped table rows: a subtle project subheader row followed by that project's line items
+  type TableRow = Array<string | { content: string; colSpan?: number; styles?: Record<string, unknown> }>;
+  const tableBody: TableRow[] = [];
+
+  projects.forEach((proj, pIdx) => {
+    const kindDesc =
+      proj.kind === 'niestandardowa'
+        ? 'Usługa niestandardowa'
+        : proj.kind === 'skracanie'
+          ? proj.shorteningSide === 'gora'
+            ? `${proj.type} · Skracanie od góry (${proj.style})`
+            : `${proj.type} · Skracanie od dołu`
+          : `${proj.type} · ${proj.style}`;
+
+    tableBody.push([
+      {
+        content: txt(`PROJEKT #${pIdx + 1}: ${proj.label} — ${kindDesc}`),
+        colSpan: 5,
+        styles: {
+          fillColor: [238, 240, 242],
+          textColor: [0, 0, 0],
+          fontStyle: 'bold',
+          fontSize: 8.3,
+          cellPadding: { top: 2.2, bottom: 2.2, left: 2.5, right: 2.5 },
+        },
+      },
+      {
+        content: txt(formatPln(proj.totalAmount)),
+        styles: {
+          fillColor: [238, 240, 242],
+          textColor: [0, 0, 0],
+          fontStyle: 'bold',
+          fontSize: 8.3,
+          halign: 'right',
+          cellPadding: { top: 2.2, bottom: 2.2, left: 2.5, right: 2.5 },
+        },
+      },
+    ]);
+
+    proj.lineItems.forEach((li, liIdx) => {
+      tableBody.push([
+        `${pIdx + 1}.${liIdx + 1}`,
+        txt(li.referencja || '—'),
+        txt(li.opis),
+        txt(formatPln(li.cenaJednostkowa)),
+        txt(formatLineItemQuantity(li)),
+        txt(formatPln(li.suma)),
+      ]);
+    });
+  });
+
+  autoTable(doc, {
+    startY: 34,
+    margin: { left: marginX, right: marginX, bottom: 32 },
+    head: [[txt('Lp.'), txt('Referencja'), txt('Opis pozycji'), txt('Cena jedn.'), txt('Ilość'), txt('Wartość')]],
+    body: tableBody,
+    foot: [
+      [
+        {
+          content: txt(`SUMA CAŁKOWITA ZLECENIA (${projects.length} PROJ., BRUTTO):`),
+          colSpan: 5,
+          styles: { halign: 'right', fontStyle: 'bold', fontSize: 9.5, textColor: [0, 0, 0] },
+        },
+        {
+          content: txt(formatPln(grandTotal)),
+          styles: { halign: 'right', fontStyle: 'bold', fontSize: 10.5, textColor: [0, 0, 0] },
+        },
+      ],
+    ],
+    theme: 'grid',
+    styles: {
+      font: fontFamily,
+      fontSize: 8,
+      textColor: [15, 15, 15],
+      lineColor: [185, 185, 185],
+      lineWidth: 0.2,
+      cellPadding: 2,
+    },
+    headStyles: {
+      fillColor: [25, 25, 25],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 8,
+    },
+    footStyles: {
+      fillColor: [245, 245, 245],
+      lineColor: [0, 0, 0],
+      lineWidth: 0.4,
+    },
+    columnStyles: {
+      0: { cellWidth: 12, halign: 'center' },
+      1: { cellWidth: 25 },
+      2: { cellWidth: 'auto' },
+      3: { cellWidth: 23, halign: 'right' },
+      4: { cellWidth: 25, halign: 'right' },
+      5: { cellWidth: 25, halign: 'right', fontStyle: 'bold' },
+    },
+  });
+
+  // Signatures at bottom of the last summary page
+  const afterTableY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 180;
+  let footerTopY = Math.max(afterTableY + 12, pageH - 34);
+  if (footerTopY > pageH - 28) {
+    doc.addPage();
+    footerTopY = 26;
+  }
+
+  doc.setDrawColor(80, 80, 80);
+  doc.setLineWidth(0.35);
+  doc.line(marginX, footerTopY, pageW - marginX, footerTopY);
+
+  doc.setFont(fontFamily, 'normal');
+  doc.setFontSize(7.6);
+  doc.setTextColor(40, 40, 40);
+  doc.text(
+    txt(
+      'Wycena zbiorcza obejmuje wszystkie projekty wyszczególnione powyżej. Szczegółowe karty techniczne oraz rysunki znajdują się na kolejnych stronach.'
+    ),
+    marginX,
+    footerTopY + 4.5,
+    { maxWidth: contentW }
+  );
+
+  const sigY = Math.min(pageH - 16, footerTopY + 18);
+  doc.setDrawColor(30, 30, 30);
+  doc.setLineWidth(0.35);
+  doc.line(marginX, sigY, marginX + 76, sigY);
+  doc.line(pageW - marginX - 76, sigY, pageW - marginX, sigY);
+
+  doc.setFontSize(8);
+  doc.setTextColor(20, 20, 20);
+  doc.text(txt('Podpis doradcy sklepu'), marginX + 38, sigY + 4.5, { align: 'center' });
+  doc.text(txt('Podpis klienta (akceptacja zlecenia)'), pageW - marginX - 38, sigY + 4.5, {
+    align: 'center',
+  });
+
+  // --- DEDICATED TECHNICAL SHEET PER PROJECT (PAGES 2..N+1) ---
+  projects.forEach((proj, pIdx) => {
+    doc.addPage();
+
+    doc.setFillColor(0, 0, 0);
+    doc.rect(marginX, 10, contentW, 1, 'F');
+
+    doc.setTextColor(0, 0, 0);
+    doc.setFont(fontFamily, 'bold');
+    doc.setFontSize(13);
+    doc.text(txt(`KARTA TECHNICZNA — PROJEKT #${pIdx + 1} z ${projects.length}`), marginX, 18.5);
+
+    doc.setFont(fontFamily, 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(40, 40, 40);
+    doc.text(
+      txt(
+        `${orderNumber ? `Zlecenie #${orderNumber} · ` : ''}Sklep ${storeNumer} ${storeName} · ${today}`
+      ),
+      pageW - marginX,
+      18.5,
+      { align: 'right' }
+    );
+
+    const kindDesc =
+      proj.kind === 'niestandardowa'
+        ? 'Usługa niestandardowa'
+        : proj.kind === 'skracanie'
+          ? proj.shorteningSide === 'gora'
+            ? `${proj.type} · Skracanie od góry (${proj.style})`
+            : `${proj.type} · Skracanie od dołu`
+          : `${proj.type} · ${proj.style}`;
+
+    const summaryText = proj.dimensionsSummary || 'Brak dodatkowych wymiarów';
+    doc.setFont(fontFamily, 'normal');
+    doc.setFontSize(8.8);
+    const dimLines = doc.splitTextToSize(txt(summaryText), contentW - 8) as string[];
+    const notesText = proj.seamstressNotes?.trim() || '';
+    const notesLines = notesText
+      ? (doc.splitTextToSize(txt(`Uwagi dla krawcowej: ${notesText}`), contentW - 8) as string[])
+      : [];
+
+    const specH = 12 + dimLines.length * 4.2 + (notesLines.length > 0 ? notesLines.length * 4.2 + 3 : 0);
+    doc.setFillColor(250, 250, 250);
+    doc.setDrawColor(30, 30, 30);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(marginX, 23, contentW, specH, 1.5, 1.5, 'FD');
+
+    doc.setTextColor(0, 0, 0);
+    doc.setFont(fontFamily, 'bold');
+    doc.setFontSize(10.5);
+    doc.text(txt(`${proj.label} (${kindDesc})`), marginX + 4, 29.5);
+
+    doc.setFont(fontFamily, 'normal');
+    doc.setFontSize(8.8);
+    doc.setTextColor(30, 30, 30);
+    doc.text(dimLines, marginX + 4, 34.5);
+
+    if (notesLines.length > 0) {
+      const notesY = 34.5 + dimLines.length * 4.2 + 2;
+      doc.setFont(fontFamily, 'bold');
+      doc.setTextColor(0, 0, 0);
+      doc.text(notesLines, marginX + 4, notesY);
+    }
+
+    // Compact items table for this project
+    autoTable(doc, {
+      startY: 23 + specH + 4,
+      margin: { left: marginX, right: marginX },
+      head: [[txt('Referencja'), txt('Pozycja'), txt('Ilość'), txt('Wartość')]],
+      body: proj.lineItems.map((li) => [
+        txt(li.referencja || '—'),
+        txt(li.opis),
+        txt(formatLineItemQuantity(li)),
+        txt(formatPln(li.suma)),
+      ]),
+      theme: 'grid',
+      styles: {
+        font: fontFamily,
+        fontSize: 8,
+        textColor: [15, 15, 15],
+        lineColor: [185, 185, 185],
+        lineWidth: 0.2,
+        cellPadding: 1.8,
+      },
+      headStyles: {
+        fillColor: [35, 35, 35],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+      },
+      columnStyles: {
+        0: { cellWidth: 28 },
+        1: { cellWidth: 'auto' },
+        2: { cellWidth: 28, halign: 'right' },
+        3: { cellWidth: 26, halign: 'right', fontStyle: 'bold' },
+      },
+    });
+
+    const tableEndY =
+      (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 110;
+    const drawTitleY = tableEndY + 7;
+    const boxTopY = drawTitleY + 3;
+    const maxBoxH = Math.max(50, pageH - 18 - boxTopY);
+
+    if (proj.previewImageDataUrl && maxBoxH >= 45) {
+      doc.setFont(fontFamily, 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(0, 0, 0);
+      doc.text(txt('WIZUALIZACJA TECHNICZNA / SZKIC'), marginX, drawTitleY);
+
+      doc.setDrawColor(170, 170, 170);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(marginX, boxTopY, contentW, maxBoxH, 1.5, 1.5, 'S');
+
+      const aspect = proj.previewAspectRatio && proj.previewAspectRatio > 0 ? proj.previewAspectRatio : 1.2;
+      const pad = 4;
+      const availW = contentW - pad * 2;
+      const availH = maxBoxH - pad * 2;
+      let imgW = availW;
+      let imgH = imgW / aspect;
+      if (imgH > availH) {
+        imgH = availH;
+        imgW = imgH * aspect;
+      }
+      const imgX = marginX + (contentW - imgW) / 2;
+      const imgY = boxTopY + (maxBoxH - imgH) / 2;
+      try {
+        doc.addImage(proj.previewImageDataUrl, 'PNG', imgX, imgY, imgW, imgH);
+      } catch {
+        // Ignore invalid data URL fallback
+      }
+    }
+  });
+
+  const fileName = orderNumber
+    ? `zlecenie_zbiorcze_${orderNumber}.pdf`
+    : `wycena_zbiorcza_${storeNumer}_${today.replace(/\./g, '-')}.pdf`;
   doc.save(fileName);
 }
 

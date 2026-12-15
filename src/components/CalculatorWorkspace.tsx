@@ -14,6 +14,7 @@ import {
   Save,
   ScanBarcode,
   Search,
+  ShoppingCart,
   Sparkles,
   Trash2,
   Undo2,
@@ -24,6 +25,7 @@ import {
   clampString,
   type CalculationFormula,
   type CalculatorFormState,
+  type CartProjectItem,
   type CurtainStyle,
   type CurtainType,
   type NumericFormInput,
@@ -188,6 +190,7 @@ interface CalculatorWorkspaceProps {
   onOpenProjects: () => void;
   loadedProject: SavedProjectRecord | null;
   onClearLoadedProject: () => void;
+  onAddToCart?: (item: CartProjectItem) => void;
 }
 
 export function CalculatorWorkspace({
@@ -207,6 +210,7 @@ export function CalculatorWorkspace({
   onOpenProjects,
   loadedProject,
   onClearLoadedProject,
+  onAddToCart,
 }: CalculatorWorkspaceProps) {
   const activeServiceDef = getTailoringService(activeService);
   const activeCalcMode = activeServiceDef.calculatorMode ?? 'szycie';
@@ -246,6 +250,8 @@ export function CalculatorWorkspace({
 
   // Export & undo states
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [addingToCart, setAddingToCart] = useState(false);
+  const [cartAddedBanner, setCartAddedBanner] = useState<string | null>(null);
   const [undoSnapshot, setUndoSnapshot] = useState<WorkspaceUndoSnapshot | null>(null);
 
   // Save project modal state
@@ -1080,6 +1086,47 @@ export function CalculatorWorkspace({
 
   const handlePrintA4 = () => {
     window.print();
+  };
+
+  const handleAddToCart = async () => {
+    if (!onAddToCart || quoteItems.length === 0 || addingToCart) return;
+    const snapType = calculatedSnapshot?.type ?? type;
+    const snapStyle = calculatedSnapshot?.style ?? style;
+    const snapForm = calculatedSnapshot?.form ?? form;
+    if (!snapType || !snapStyle) return;
+
+    setAddingToCart(true);
+    try {
+      const { captureSvgSnapshot } = await import('../lib/pdfExport');
+      const snapshot = await captureSvgSnapshot(svgRef.current);
+      const notes = clampString(form.uwagiKrawcowej, BLUEPRINT_LIMITS.UWAGI_MAX);
+      const isShort = snapForm.tryb === 'skracanie';
+      const defaultLabel = isShort
+        ? `${snapType} — skracanie (${snapForm.szerokosc || '—'}×${snapForm.wysokosc || '—'} cm)`
+        : `${snapType} · ${snapStyle} (${snapForm.szerokosc || '—'}×${snapForm.wysokosc || '—'} cm)`;
+
+      const newCartItem: CartProjectItem = {
+        id: `cart_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        label: defaultLabel,
+        kind: isShort ? 'skracanie' : 'szycie',
+        type: snapType,
+        style: snapStyle,
+        shorteningSide: snapForm.kierunekSkracania,
+        dimensionsSummary: buildDimensionsSummary(),
+        quantity: Math.max(1, Math.round(Number(snapForm.iloscZamowienia) || 1)),
+        seamstressNotes: notes || undefined,
+        lineItems: quoteItems.map((li) => ({ ...li })),
+        totalAmount,
+        previewImageDataUrl: snapshot?.dataUrl ?? null,
+        previewAspectRatio: snapshot?.aspectRatio,
+        addedAt: Date.now(),
+      };
+
+      onAddToCart(newCartItem);
+      setCartAddedBanner(`Dodano „${defaultLabel}” do koszyka klienta.`);
+    } finally {
+      setAddingToCart(false);
+    }
   };
 
   const handleSaveProject = async (e: React.FormEvent) => {
@@ -2519,7 +2566,23 @@ export function CalculatorWorkspace({
                 </div>
               </div>
               {hasCalculated && quoteItems.length > 0 && (
-                <div className="no-print flex items-center gap-1.5 shrink-0">
+                <div className="no-print flex flex-wrap items-center gap-1.5 shrink-0">
+                  {onAddToCart && (
+                    <button
+                      type="button"
+                      disabled={addingToCart}
+                      onClick={() => void handleAddToCart()}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                      title="Dodaj ten projekt do koszyka klienta, aby przygotować kolejny projekt w ramach jednego zlecenia"
+                    >
+                      {addingToCart ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ShoppingCart className="w-3.5 h-3.5" />
+                      )}
+                      <span>Do koszyka</span>
+                    </button>
+                  )}
                   {canSaveProjects && (
                     <button
                       type="button"
@@ -2555,6 +2618,23 @@ export function CalculatorWorkspace({
                 </div>
               )}
             </div>
+
+            {cartAddedBanner && (
+              <div className="no-print px-3.5 py-2 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between gap-2 text-xs text-emerald-950 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ShoppingCart className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span className="font-medium truncate">{cartAddedBanner}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCartAddedBanner(null)}
+                  className="p-1 text-emerald-700/70 hover:text-emerald-900 shrink-0"
+                  aria-label="Zamknij"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {isQuoteStale && (
               <div className="no-print px-3.5 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2 text-xs text-amber-900 shrink-0">

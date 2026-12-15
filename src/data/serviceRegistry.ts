@@ -21,7 +21,7 @@ export interface TailoringServiceDefinition {
   subtitle: string;
   description: string;
   highlights: string[];
-  icon: 'ruler' | 'scissors' | 'square' | 'wrench';
+  icon: 'ruler' | 'scissors' | 'pillowcase' | 'wrench';
   calculatorMode?: CalculatorMode;
 }
 
@@ -75,7 +75,7 @@ export const TAILORING_SERVICES: TailoringServiceDefinition[] = [
     description:
       'Wycena szycia poszewki na suwak z dowolnej tkaniny ze sklepu. Wybierz gotowy lub własny rozmiar, a kalkulator wyliczy metraż tkaniny i usługę z cennika.',
     highlights: ['Wybór tkaniny i skaner EAN', 'Popularne rozmiary (40×40 – 70×80) lub własny', 'Usługa za 1 szt. z cennika sklepu'],
-    icon: 'square',
+    icon: 'pillowcase',
   },
   {
     id: 'usluga_niestandardowa',

@@ -11,10 +11,10 @@ import {
   ShoppingCart,
   SlidersHorizontal,
   Smartphone,
-  Square,
   X,
   ZoomIn,
 } from 'lucide-react';
+import { PillowcaseIcon } from './ServiceIcons';
 
 type HelpFilterId = 'all' | 'quotes' | 'cart' | 'store' | 'pwa';
 
@@ -214,7 +214,7 @@ export function HelpView() {
       {show('quotes') && (
         <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-2.5 text-slate-900">
-            <Square className="w-5 h-5 text-emerald-700 shrink-0" />
+            <PillowcaseIcon className="w-5 h-5 text-emerald-700 shrink-0" />
             <h2 className="text-base font-bold">4. Poszewka na suwak</h2>
           </div>
           <p className="text-sm text-slate-600 leading-relaxed">

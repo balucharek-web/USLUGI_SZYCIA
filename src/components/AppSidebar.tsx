@@ -4,20 +4,16 @@ import {
   FolderOpen,
   LayoutGrid,
   Package,
-  PenTool,
-  Ruler,
-  Scissors,
   SlidersHorizontal,
-  Square,
   X,
 } from 'lucide-react';
 import {
   SERVICE_GROUPS,
   TAILORING_SERVICES,
-  type TailoringServiceDefinition,
   type TailoringServiceId,
 } from '../data/serviceRegistry';
 import type { StoreRecord } from '../types/domain';
+import { ServiceIcon } from './ServiceIcons';
 
 export type AppSectionTab = 'home' | 'calculator' | 'products' | 'formulas' | 'admin';
 
@@ -33,25 +29,6 @@ interface AppSidebarProps {
   onSelectService: (serviceId: TailoringServiceId) => void;
   onSelectTab: (tab: AppSectionTab) => void;
   onOpenProjects: () => void;
-}
-
-function ServiceIcon({
-  name,
-  className,
-}: {
-  name: TailoringServiceDefinition['icon'];
-  className: string;
-}) {
-  if (name === 'scissors') {
-    return <Scissors className={className} />;
-  }
-  if (name === 'square') {
-    return <Square className={className} />;
-  }
-  if (name === 'wrench') {
-    return <PenTool className={className} />;
-  }
-  return <Ruler className={className} />;
 }
 
 /**

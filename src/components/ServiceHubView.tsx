@@ -2,20 +2,16 @@ import {
   ArrowRight,
   Building2,
   Package,
-  PenTool,
-  Ruler,
-  Scissors,
   SlidersHorizontal,
-  Square,
 } from 'lucide-react';
 import {
   SERVICE_GROUPS,
   TAILORING_SERVICES,
-  type TailoringServiceDefinition,
   type TailoringServiceId,
 } from '../data/serviceRegistry';
 import type { StoreRecord } from '../types/domain';
 import type { AppSectionTab } from './AppSidebar';
+import { ServiceIcon } from './ServiceIcons';
 
 interface ServiceHubViewProps {
   store: StoreRecord;
@@ -25,25 +21,6 @@ interface ServiceHubViewProps {
   onSelectService: (serviceId: TailoringServiceId) => void;
   onSelectTab: (tab: AppSectionTab) => void;
   onOpenProjects: () => void;
-}
-
-function HubServiceIcon({
-  name,
-  className,
-}: {
-  name: TailoringServiceDefinition['icon'];
-  className: string;
-}) {
-  if (name === 'scissors') {
-    return <Scissors className={className} />;
-  }
-  if (name === 'square') {
-    return <Square className={className} />;
-  }
-  if (name === 'wrench') {
-    return <PenTool className={className} />;
-  }
-  return <Ruler className={className} />;
 }
 
 export function ServiceHubView({
@@ -100,7 +77,7 @@ export function ServiceHubView({
                 {/* Mobile compact horizontal content */}
                 <div className="flex sm:hidden items-center gap-3 min-w-0 flex-1">
                   <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 group-hover:bg-emerald-700 group-hover:text-white flex items-center justify-center transition-colors shrink-0">
-                    <HubServiceIcon name={svc.icon} className="w-5 h-5" />
+                    <ServiceIcon name={svc.icon} className="w-5 h-5" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="font-display text-[15px] font-bold text-slate-900 group-hover:text-emerald-900 leading-tight truncate">
@@ -118,7 +95,7 @@ export function ServiceHubView({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 group-hover:bg-emerald-700 group-hover:text-white flex items-center justify-center transition-colors shrink-0">
-                        <HubServiceIcon name={svc.icon} className="w-4.5 h-4.5" />
+                        <ServiceIcon name={svc.icon} className="w-4.5 h-4.5" />
                       </div>
                       {groupLabel && (
                         <span className="text-[11px] font-medium text-slate-500 truncate">

@@ -12,6 +12,7 @@ import {
   Printer,
   RotateCcw,
   Save,
+  ScanBarcode,
   Search,
   Sparkles,
   Trash2,
@@ -67,6 +68,9 @@ import { CurtainSvgPreview } from './CurtainSvgPreview';
 import { PrintableQuoteSheet } from './PrintableQuoteSheet';
 import { ThreadPickerModal } from './ThreadPickerModal';
 import { SaveProjectModal } from './SaveProjectModal';
+import { BarcodeScannerModal } from './BarcodeScannerModal';
+import { findProductByBarcode, playScanBeep } from '../lib/barcodeLookup';
+import { useUsbBarcodeScanner } from '../hooks/useUsbBarcodeScanner';
 
 const CURTAIN_TYPES: CurtainType[] = ['Zasłony', 'Firany'];
 const CURTAIN_STYLES: CurtainStyle[] = ['Kółka', 'Żabki', 'Szelki', 'Taśma', 'Tunel'];
@@ -253,6 +257,10 @@ export function CalculatorWorkspace({
     projects: SavedProjectRecord[];
     dateLabel: string;
   } | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanNotice, setScanNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null
+  );
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const quoteSectionRef = useRef<HTMLElement | null>(null);
@@ -332,6 +340,13 @@ export function CalculatorWorkspace({
     const timer = window.setTimeout(() => setUndoSnapshot(null), 6000);
     return () => window.clearTimeout(timer);
   }, [undoSnapshot]);
+
+  // Auto-dismiss barcode scan toast after 4.5 seconds
+  useEffect(() => {
+    if (!scanNotice) return;
+    const timer = window.setTimeout(() => setScanNotice(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [scanNotice]);
 
   const activeModeRef = useRef(activeCalcMode);
   useEffect(() => {
@@ -792,6 +807,132 @@ export function CalculatorWorkspace({
     }));
   };
 
+  const handleBarcodeScan = (rawCode: string, source: 'camera' | 'usb') => {
+    // Combine store products with fallback ready-made seed products (deduplicated by id)
+    const seenIds = new Set(products.map((p) => p.id));
+    const lookupPool = [
+      ...products,
+      ...readyMadeAll.filter((p) => !seenIds.has(p.id)),
+    ];
+    const match = findProductByBarcode(lookupPool, rawCode);
+
+    if (!match) {
+      if (source === 'usb') playScanBeep('error');
+      setScannerOpen(false);
+      setScanNotice({
+        kind: 'error',
+        text: `Nie znaleziono kodu „${rawCode}” w katalogu sklepu ${store.numer}.`,
+      });
+      return;
+    }
+
+    const { product } = match;
+    if (source === 'usb') playScanBeep('success');
+    setScannerOpen(false);
+
+    if (product.category === 'zaslony' || product.category === 'firany') {
+      const resolvedType: CurtainType = product.category === 'firany' ? 'Firany' : 'Zasłony';
+      if (form.tryb !== 'szycie') {
+        onSelectService?.('szycie_zaslon');
+      }
+      setType(resolvedType);
+      setMissingFields((prev) => ({ ...prev, type: false }));
+      setForm((prev) => ({
+        ...prev,
+        tryb: 'szycie',
+        selectedFabric: product,
+      }));
+      setFabricQuery(`${product.referencja} — ${product.opis || ''}`);
+      setFabricOpen(false);
+      setScanNotice({
+        kind: 'success',
+        text: `Zeskanowano tkaninę (${resolvedType}): ${product.referencja} — ${product.opis || ''}`,
+      });
+      return;
+    }
+
+    if (product.category === 'zaslonygotowe' || product.category === 'firanygotowe') {
+      const resolvedType: CurtainType = product.category === 'firanygotowe' ? 'Firany' : 'Zasłony';
+      const dims = parseReadyMadeDimensions(product);
+      if (form.tryb !== 'skracanie') {
+        onSelectService?.('skracanie_gotowca');
+      }
+      setType(resolvedType);
+      setMissingFields((prev) => ({ ...prev, type: false, szerokosc: dims.widthCm ? false : prev.szerokosc }));
+      setForm((prev) => ({
+        ...prev,
+        tryb: 'skracanie',
+        selectedReadyMade: product,
+        szerokosc: dims.widthCm ?? prev.szerokosc,
+      }));
+      setReadyMadeQuery(`${product.referencja} — ${product.opis || ''}`);
+      setReadyMadeOpen(false);
+      setScanNotice({
+        kind: 'success',
+        text: `Zeskanowano gotowiec: ${product.referencja} — ${product.opis || ''}`,
+      });
+      return;
+    }
+
+    if (product.category === 'kolkadozaslon') {
+      if (!style) {
+        setStyle('Kółka');
+        setMissingFields((prev) => ({ ...prev, style: false }));
+      }
+      setForm((prev) => ({ ...prev, selectedKolka: product }));
+      setScanNotice({
+        kind: 'success',
+        text: `Zeskanowano kółka: ${product.referencja} (${getKolkaColorLabel(product)})`,
+      });
+      return;
+    }
+
+    if (product.category === 'tasmykolka') {
+      if (!style) {
+        setStyle('Kółka');
+        setMissingFields((prev) => ({ ...prev, style: false }));
+      }
+      setForm((prev) => ({ ...prev, selectedTasmaKolka: product }));
+      setScanNotice({
+        kind: 'success',
+        text: `Zeskanowano taśmę do kółek: ${product.referencja} (${getTasmaKolkaShortLabel(product)})`,
+      });
+      return;
+    }
+
+    if (product.category === 'tasmymarszczace') {
+      if (!style) {
+        setStyle('Taśma');
+        setMissingFields((prev) => ({ ...prev, style: false }));
+      }
+      selectTasmaProduct(product);
+      setScanNotice({
+        kind: 'success',
+        text: `Zeskanowano taśmę marszczącą: ${product.referencja} — ${product.opis || ''}`,
+      });
+      return;
+    }
+
+    if (product.category === 'nici') {
+      handleAddThread(product);
+      setScanNotice({
+        kind: 'success',
+        text: `Dodano nici z kodu: ${product.referencja} — ${product.opis || product.kolor || ''}`,
+      });
+      return;
+    }
+
+    setScanNotice({
+      kind: 'error',
+      text: `Kod ${product.referencja} dotyczy pozycji cennika usług (${product.nazwa || product.opis || 'usługa'}).`,
+    });
+  };
+
+  useUsbBarcodeScanner({
+    enabled: !saveModalOpen && !scannerOpen,
+    onScan: (code) => handleBarcodeScan(code, 'usb'),
+  });
+
   const handleReset = () => {
     const hasAnythingToUndo = Boolean(
       type ||
@@ -1072,7 +1213,7 @@ export function CalculatorWorkspace({
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {canSaveProjects && (
             <button
               type="button"
@@ -1080,7 +1221,8 @@ export function CalculatorWorkspace({
               className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
             >
               <FolderOpen className="w-3.5 h-3.5 text-slate-500" />
-              <span>Zapisane projekty</span>
+              <span className="hidden sm:inline">Zapisane projekty</span>
+              <span className="sm:hidden">Projekty</span>
             </button>
           )}
           <button
@@ -1093,6 +1235,30 @@ export function CalculatorWorkspace({
           </button>
         </div>
       </div>
+
+      {/* Barcode Scan Toast Feedback */}
+      {scanNotice && (
+        <div
+          className={`no-print px-3.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 shrink-0 ${
+            scanNotice.kind === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-950'
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate font-medium">{scanNotice.text}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setScanNotice(null)}
+            className="p-0.5 hover:opacity-70 shrink-0"
+            aria-label="Zamknij komunikat skanera"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Undo Reset Toast Banner */}
       {undoSnapshot && (
@@ -1311,6 +1477,7 @@ export function CalculatorWorkspace({
                   <input
                     id="calc-fabric-search"
                     type="text"
+                    data-usb-direct="true"
                     value={fabricQuery}
                     onFocus={() => setFabricOpen(true)}
                     onBlur={() => setTimeout(() => setFabricOpen(false), 180)}
@@ -1323,6 +1490,26 @@ export function CalculatorWorkspace({
                       setFabricOpen(true);
                     }}
                     onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        const trimmed = fabricQuery.trim();
+                        if (!trimmed) return;
+                        e.preventDefault();
+                        const exact = findProductByBarcode(fabrics, trimmed);
+                        if (exact) {
+                          selectFabricProduct(exact.product);
+                          return;
+                        }
+                        if (filteredFabrics.length > 0) {
+                          const picked = filteredFabrics[fabricHighlightIdx] || filteredFabrics[0];
+                          if (picked) {
+                            selectFabricProduct(picked);
+                            return;
+                          }
+                        }
+                        // If a different category barcode (e.g. gotowiec, nici, kółka) was scanned here, route it
+                        handleBarcodeScan(trimmed, 'usb');
+                        return;
+                      }
                       if (!fabricOpen || filteredFabrics.length === 0) return;
                       if (e.key === 'ArrowDown') {
                         e.preventDefault();
@@ -1330,10 +1517,6 @@ export function CalculatorWorkspace({
                       } else if (e.key === 'ArrowUp') {
                         e.preventDefault();
                         setFabricHighlightIdx((i) => Math.max(0, i - 1));
-                      } else if (e.key === 'Enter') {
-                        e.preventDefault();
-                        const picked = filteredFabrics[fabricHighlightIdx];
-                        if (picked) selectFabricProduct(picked);
                       } else if (e.key === 'Escape') {
                         e.preventDefault();
                         setFabricOpen(false);
@@ -1346,7 +1529,7 @@ export function CalculatorWorkspace({
                     }
                     className="w-full min-h-[40px] lg:min-h-[36px] pl-9 pr-10 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                   />
-                  {(fabricQuery || form.selectedFabric) && (
+                  {fabricQuery || form.selectedFabric ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -1357,6 +1540,16 @@ export function CalculatorWorkspace({
                       aria-label="Wyczyść wybraną tkaninę"
                     >
                       <X className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setScannerOpen(true)}
+                      className="absolute right-0.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
+                      title="Zeskanuj kod EAN tkaniny"
+                      aria-label="Zeskanuj kod EAN tkaniny"
+                    >
+                      <ScanBarcode className="w-4 h-4" />
                     </button>
                   )}
                 </div>
@@ -1413,6 +1606,7 @@ export function CalculatorWorkspace({
                     <input
                       id="calc-readymade-search"
                       type="text"
+                      data-usb-direct="true"
                       value={readyMadeQuery}
                       onFocus={() => setReadyMadeOpen(true)}
                       onBlur={() => setTimeout(() => setReadyMadeOpen(false), 180)}
@@ -1425,6 +1619,26 @@ export function CalculatorWorkspace({
                         setReadyMadeOpen(true);
                       }}
                       onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          const trimmed = readyMadeQuery.trim();
+                          if (!trimmed) return;
+                          e.preventDefault();
+                          const exact = findProductByBarcode(readyMadeList, trimmed);
+                          if (exact) {
+                            selectReadyMadeProduct(exact.product);
+                            return;
+                          }
+                          if (filteredReadyMade.length > 0) {
+                            const picked =
+                              filteredReadyMade[readyMadeHighlightIdx] || filteredReadyMade[0];
+                            if (picked) {
+                              selectReadyMadeProduct(picked);
+                              return;
+                            }
+                          }
+                          handleBarcodeScan(trimmed, 'usb');
+                          return;
+                        }
                         if (!readyMadeOpen || filteredReadyMade.length === 0) return;
                         if (e.key === 'ArrowDown') {
                           e.preventDefault();
@@ -1432,10 +1646,6 @@ export function CalculatorWorkspace({
                         } else if (e.key === 'ArrowUp') {
                           e.preventDefault();
                           setReadyMadeHighlightIdx((i) => Math.max(0, i - 1));
-                        } else if (e.key === 'Enter') {
-                          e.preventDefault();
-                          const picked = filteredReadyMade[readyMadeHighlightIdx];
-                          if (picked) selectReadyMadeProduct(picked);
                         } else if (e.key === 'Escape') {
                           e.preventDefault();
                           setReadyMadeOpen(false);
@@ -1448,7 +1658,7 @@ export function CalculatorWorkspace({
                       }
                       className="w-full min-h-[40px] lg:min-h-[36px] pl-9 pr-10 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                     />
-                    {(readyMadeQuery || form.selectedReadyMade) && (
+                    {readyMadeQuery || form.selectedReadyMade ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -1459,6 +1669,16 @@ export function CalculatorWorkspace({
                         aria-label="Wyczyść wybrany gotowiec"
                       >
                         <X className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setScannerOpen(true)}
+                        className="absolute right-0.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
+                        title="Zeskanuj kod EAN gotowca"
+                        aria-label="Zeskanuj kod EAN gotowca"
+                      >
+                        <ScanBarcode className="w-4 h-4" />
                       </button>
                     )}
                   </div>
@@ -1946,6 +2166,7 @@ export function CalculatorWorkspace({
                     <input
                       id="calc-tasma-marsz"
                       type="text"
+                      data-usb-direct="true"
                       value={tasmaQuery}
                       onFocus={() => setTasmaOpen(true)}
                       onBlur={() => setTimeout(() => setTasmaOpen(false), 180)}
@@ -1958,6 +2179,25 @@ export function CalculatorWorkspace({
                         setTasmaOpen(true);
                       }}
                       onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          const trimmed = tasmaQuery.trim();
+                          if (!trimmed) return;
+                          e.preventDefault();
+                          const exact = findProductByBarcode(tasmyMarszczaceList, trimmed);
+                          if (exact) {
+                            selectTasmaProduct(exact.product);
+                            return;
+                          }
+                          if (filteredTasmy.length > 0) {
+                            const picked = filteredTasmy[tasmaHighlightIdx] || filteredTasmy[0];
+                            if (picked) {
+                              selectTasmaProduct(picked);
+                              return;
+                            }
+                          }
+                          handleBarcodeScan(trimmed, 'usb');
+                          return;
+                        }
                         if (!tasmaOpen || filteredTasmy.length === 0) return;
                         if (e.key === 'ArrowDown') {
                           e.preventDefault();
@@ -1965,10 +2205,6 @@ export function CalculatorWorkspace({
                         } else if (e.key === 'ArrowUp') {
                           e.preventDefault();
                           setTasmaHighlightIdx((i) => Math.max(0, i - 1));
-                        } else if (e.key === 'Enter') {
-                          e.preventDefault();
-                          const picked = filteredTasmy[tasmaHighlightIdx];
-                          if (picked) selectTasmaProduct(picked);
                         } else if (e.key === 'Escape') {
                           e.preventDefault();
                           setTasmaOpen(false);
@@ -1977,11 +2213,11 @@ export function CalculatorWorkspace({
                       placeholder={
                         catalogLoading
                           ? 'Ładowanie taśm...'
-                          : 'Wyszukaj taśmę marszczącą po ref. lub nazwie...'
+                          : 'Wyszukaj taśmę marszczącą po ref., EAN lub nazwie...'
                       }
                       className="w-full min-h-[40px] lg:min-h-[36px] pl-9 pr-10 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                     />
-                    {(tasmaQuery || form.selectedTasmaMarszczaca) && (
+                    {tasmaQuery || form.selectedTasmaMarszczaca ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -1992,6 +2228,16 @@ export function CalculatorWorkspace({
                         aria-label="Wyczyść wybraną taśmę"
                       >
                         <X className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setScannerOpen(true)}
+                        className="absolute right-0.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
+                        title="Zeskanuj kod EAN taśmy"
+                        aria-label="Zeskanuj kod EAN taśmy"
+                      >
+                        <ScanBarcode className="w-4 h-4" />
                       </button>
                     )}
                   </div>
@@ -2598,6 +2844,14 @@ export function CalculatorWorkspace({
             setSaveModalOpen(false);
             setDuplicateMatches(null);
           }}
+        />
+      )}
+
+      {/* Camera & USB Barcode Scanner Modal */}
+      {scannerOpen && (
+        <BarcodeScannerModal
+          onDetected={(code) => handleBarcodeScan(code, 'camera')}
+          onClose={() => setScannerOpen(false)}
         />
       )}
     </div>

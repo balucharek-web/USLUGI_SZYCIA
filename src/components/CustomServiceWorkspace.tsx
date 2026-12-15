@@ -12,6 +12,7 @@ import {
   Printer,
   RotateCcw,
   Save,
+  ScanBarcode,
   Search,
   Trash2,
   Undo2,
@@ -43,6 +44,9 @@ import {
 import { SaveProjectModal } from './SaveProjectModal';
 import { CustomSketchPad } from './CustomSketchPad';
 import { CustomPrintableSheet } from './CustomPrintableSheet';
+import { BarcodeScannerModal } from './BarcodeScannerModal';
+import { findProductByBarcode, playScanBeep } from '../lib/barcodeLookup';
+import { useUsbBarcodeScanner } from '../hooks/useUsbBarcodeScanner';
 
 type AdderTab = 'catalog' | 'services' | 'manual';
 type CustomUnit = 'szt' | 'mb' | 'usł' | 'kpl' | 'godz';
@@ -184,6 +188,10 @@ export function CustomServiceWorkspace({
 
   // Undo reset banner
   const [undoSnapshot, setUndoSnapshot] = useState<CustomUndoSnapshot | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanNotice, setScanNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null
+  );
   const quoteSectionRef = useRef<HTMLDivElement | null>(null);
 
   // Split products into catalog materials vs store service pricelist
@@ -278,6 +286,13 @@ export function CustomServiceWorkspace({
     return () => window.clearTimeout(timer);
   }, [undoSnapshot]);
 
+  // Auto-dismiss barcode scan toast after 4.5s
+  useEffect(() => {
+    if (!scanNotice) return;
+    const timer = window.setTimeout(() => setScanNotice(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [scanNotice]);
+
   const addBaseItem = (item: Omit<CustomBaseItem, 'id'>, idPrefix: string) => {
     if (baseItems.length >= BLUEPRINT_LIMITS.LINE_ITEMS_MAX) {
       setSaveFeedback({
@@ -350,6 +365,37 @@ export function CustomServiceWorkspace({
       'srv'
     );
   };
+
+  const handleBarcodeScan = (rawCode: string, source: 'camera' | 'usb') => {
+    const match = findProductByBarcode(products, rawCode);
+    setScannerOpen(false);
+    if (!match) {
+      if (source === 'usb') playScanBeep('error');
+      setScanNotice({
+        kind: 'error',
+        text: `Nie znaleziono kodu „${rawCode}” w katalogu sklepu ${store.numer}.`,
+      });
+      return;
+    }
+
+    const { product } = match;
+    if (source === 'usb') playScanBeep('success');
+
+    if (product.category === 'opcjeceny') {
+      handleAddServiceProduct(product);
+    } else {
+      handleQuickAddCatalogProduct(product);
+    }
+    setScanNotice({
+      kind: 'success',
+      text: `Dodano z kodu: ${product.referencja} — ${product.opis || product.nazwa || ''}`,
+    });
+  };
+
+  useUsbBarcodeScanner({
+    enabled: !saveModalOpen && !scannerOpen,
+    onScan: (code) => handleBarcodeScan(code, 'usb'),
+  });
 
   const handleAddManualItem = (e: React.FormEvent) => {
     e.preventDefault();
@@ -636,6 +682,30 @@ export function CustomServiceWorkspace({
         </div>
       </div>
 
+      {/* Barcode Scan Toast Feedback */}
+      {scanNotice && (
+        <div
+          className={`no-print px-3.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 shrink-0 ${
+            scanNotice.kind === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-950'
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <ScanBarcode className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate font-medium">{scanNotice.text}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setScanNotice(null)}
+            className="p-0.5 hover:opacity-70 shrink-0"
+            aria-label="Zamknij komunikat skanera"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Undo Reset Toast */}
       {undoSnapshot && (
         <div className="no-print bg-slate-900 text-white rounded-xl px-3.5 py-2 flex items-center justify-between gap-3 text-xs shadow-sm shrink-0">
@@ -775,12 +845,28 @@ export function CustomServiceWorkspace({
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
+                      data-usb-direct="true"
                       value={catalogQuery}
                       onChange={(e) => setCatalogQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          const trimmed = catalogQuery.trim();
+                          if (!trimmed) return;
+                          e.preventDefault();
+                          const match = findProductByBarcode(products, trimmed);
+                          if (match) {
+                            handleBarcodeScan(trimmed, 'usb');
+                            setCatalogQuery('');
+                          } else if (filteredCatalog.length === 1) {
+                            handleQuickAddCatalogProduct(filteredCatalog[0]);
+                            setCatalogQuery('');
+                          }
+                        }
+                      }}
                       placeholder="Szukaj tkaniny, nici, taśmy, ref. lub EAN..."
-                      className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
+                      className="w-full pl-8 pr-8 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
                     />
-                    {catalogQuery && (
+                    {catalogQuery ? (
                       <button
                         type="button"
                         onClick={() => setCatalogQuery('')}
@@ -788,6 +874,16 @@ export function CustomServiceWorkspace({
                         aria-label="Wyczyść wyszukiwanie"
                       >
                         <X className="w-3.5 h-3.5" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setScannerOpen(true)}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded transition-colors"
+                        title="Zeskanuj kod EAN z etykiety"
+                        aria-label="Zeskanuj kod EAN"
+                      >
+                        <ScanBarcode className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
@@ -1388,6 +1484,15 @@ export function CustomServiceWorkspace({
             setSaveModalOpen(false);
             setDuplicateMatches(null);
           }}
+        />
+      )}
+
+      {/* Camera & USB Barcode Scanner Modal */}
+      {scannerOpen && (
+        <BarcodeScannerModal
+          subtitle="Zeskanowany produkt od razu trafi do kosztorysu"
+          onDetected={(code) => handleBarcodeScan(code, 'camera')}
+          onClose={() => setScannerOpen(false)}
         />
       )}
     </div>

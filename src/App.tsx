@@ -15,7 +15,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { AppSidebar, MobileServiceBar, type AppSectionTab } from './components/AppSidebar';
+import { AppSidebar, type AppSectionTab } from './components/AppSidebar';
 import { ServiceHubView } from './components/ServiceHubView';
 import { CalculatorWorkspace } from './components/CalculatorWorkspace';
 import { CustomServiceWorkspace } from './components/CustomServiceWorkspace';
@@ -487,11 +487,6 @@ function AppShell() {
           )}
         </div>
       </header>
-
-      {/* Mobile quick service switcher (non-sticky so mobile sticky height stays compact) */}
-      {isCalculatorWideLayout && (
-        <MobileServiceBar activeService={activeService} onSelectService={handleSelectService} />
-      )}
 
       <div className="flex-1 flex min-h-0">
         {/* On-demand slide-over navigation drawer (never takes permanent screen width) */}

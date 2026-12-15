@@ -5,6 +5,7 @@ import {
   FileUp,
   Plus,
   RefreshCw,
+  ScanBarcode,
   Search,
   Trash2,
   X,
@@ -26,6 +27,9 @@ import {
 import { SEED_READY_MADE_PRODUCTS } from '../data/readyMadeSeed';
 import { parseStoreReportCsv } from '../lib/csvParser';
 import { filterAndRankProducts } from '../lib/productSearch';
+import { findProductByBarcode, playScanBeep } from '../lib/barcodeLookup';
+import { useUsbBarcodeScanner } from '../hooks/useUsbBarcodeScanner';
+import { BarcodeScannerModal } from './BarcodeScannerModal';
 
 const CATEGORIES: ProductCategory[] = [
   'zaslony',
@@ -143,6 +147,33 @@ export function ProductCatalogPanel({
   const [importingCsv, setImportingCsv] = useState(false);
   const [seedingCatalog, setSeedingCatalog] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+
+  const handleCatalogBarcodeScan = (rawCode: string, source: 'camera' | 'usb') => {
+    setScannerOpen(false);
+    const match = findProductByBarcode(products, rawCode);
+    if (!match) {
+      if (source === 'usb') playScanBeep('error');
+      setSearch(rawCode);
+      setFeedback({
+        kind: 'error',
+        text: `Nie znaleziono produktu o kodzie „${rawCode}” w katalogu sklepu ${store.numer}.`,
+      });
+      return;
+    }
+    if (source === 'usb') playScanBeep('success');
+    setActiveCategory(match.product.category);
+    setSearch(match.product.referencja);
+    setFeedback({
+      kind: 'success',
+      text: `Znaleziono w kategorii „${CATEGORY_META[match.product.category].label}”: ${match.product.referencja} — ${match.product.opis || match.product.nazwa || ''}`,
+    });
+  };
+
+  useUsbBarcodeScanner({
+    enabled: !addModalOpen && !scannerOpen,
+    onScan: (code) => handleCatalogBarcodeScan(code, 'usb'),
+  });
 
   // Defensive reset whenever store changes
   useEffect(() => {
@@ -563,16 +594,48 @@ export function ProductCatalogPanel({
       )}
 
       {/* Search bar */}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
+            data-usb-direct="true"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={`Szukaj w kategorii ${meta.label}...`}
-            className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                const trimmed = search.trim();
+                if (!trimmed) return;
+                const match = findProductByBarcode(products, trimmed);
+                if (match) {
+                  e.preventDefault();
+                  handleCatalogBarcodeScan(trimmed, 'usb');
+                }
+              }
+            }}
+            placeholder={`Szukaj w kategorii ${meta.label} lub zeskanuj EAN...`}
+            className="w-full pl-9 pr-10 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
           />
+          {search ? (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-md"
+              aria-label="Wyczyść wyszukiwanie"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
+              title="Zeskanuj kod EAN aparatem"
+              aria-label="Zeskanuj kod EAN aparatem"
+            >
+              <ScanBarcode className="w-4 h-4" />
+            </button>
+          )}
         </div>
         <span className="text-xs font-mono-num text-slate-500">
           Wyświetlono: {filteredProducts.length}
@@ -957,6 +1020,15 @@ export function ProductCatalogPanel({
             </div>
           </form>
         </div>
+      )}
+
+      {/* Camera & USB Barcode Scanner Modal */}
+      {scannerOpen && (
+        <BarcodeScannerModal
+          subtitle="Skan automatycznie otworzy właściwą kategorię i produkt"
+          onDetected={(code) => handleCatalogBarcodeScan(code, 'camera')}
+          onClose={() => setScannerOpen(false)}
+        />
       )}
     </div>
   );

@@ -711,15 +711,15 @@ export async function updateStoreProduct(params: {
     if (updates.marszczenie !== undefined) payload.marszczenie = clampNumber(updates.marszczenie, 0, 20);
   }
 
-  try {
-    await updateDoc(doc(db, 'stores', storeId, 'products', productId), payload);
-    invalidateStoreProductsCache(storeId);
-  } catch (err) {
-    const code = (err as { code?: string })?.code ?? '';
-    const msg = err instanceof Error ? err.message : '';
-    const isNotFound = code === 'not-found' || msg.includes('No document to update');
-    if (isNotFound && productId === DEFAULT_PILLOWCASE_SERVICE_SEED.id && category === 'opcjeceny') {
-      try {
+  const prodRef = doc(db, 'stores', storeId, 'products', productId);
+
+  // If editing the auto-injected Poszewka na suwak service before it exists in Firestore,
+  // check existence first so we invoke setDoc (allow create) cleanly instead of updateDoc
+  // failing rules evaluation when existing() is null.
+  if (productId === DEFAULT_PILLOWCASE_SERVICE_SEED.id && category === 'opcjeceny') {
+    try {
+      const existingSnap = await getDoc(prodRef);
+      if (!existingSnap.exists()) {
         const createPayload: Record<string, unknown> = {
           storeId,
           category: 'opcjeceny',
@@ -739,13 +739,19 @@ export async function updateStoreProduct(params: {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
-        await setDoc(doc(db, 'stores', storeId, 'products', productId), createPayload);
+        await setDoc(prodRef, createPayload);
         invalidateStoreProductsCache(storeId);
         return;
-      } catch (createErr) {
-        handleFirestoreError(createErr, OperationType.CREATE, `stores/${storeId}/products/${productId}`);
       }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `stores/${storeId}/products/${productId}`);
     }
+  }
+
+  try {
+    await updateDoc(prodRef, payload);
+    invalidateStoreProductsCache(storeId);
+  } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `stores/${storeId}/products/${productId}`);
   }
 }
@@ -1353,7 +1359,9 @@ export async function seedInitialDatabaseAdmin(adminUid: string): Promise<{
     // 3. Seed authentic per-store service prices (opcjeceny) & store 038 custom formulas
     for (const s of SEED_STORES) {
       const existingProds = await listStoreProducts(s.id, true);
-      const existingProdIds = new Set(existingProds.map((p) => p.id));
+      const existingProdIds = new Set(
+        existingProds.filter((p) => p.updatedBy !== 'system').map((p) => p.id)
+      );
 
       const servicePrices = getStoreServicePricesSeed(s.id);
       const sampleCatalog =

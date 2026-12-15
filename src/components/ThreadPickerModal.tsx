@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Check, Minus, Plus, X } from 'lucide-react';
 import type { SelectedThreadItem, StoreProduct } from '../types/domain';
 import { formatPln } from '../lib/quoteEngine';
+import { MIN_SEARCH_QUERY_LENGTH } from '../lib/productSearch';
 
 interface ThreadPickerModalProps {
   search: string;
@@ -78,7 +79,7 @@ export function ThreadPickerModal({
               type="text"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Szukaj po numerze ref., kolorze lub opisie..."
+              placeholder="Wpisz min. 3 znaki (ref., kolor lub opis)..."
               className="w-full px-3 pr-10 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
               autoFocus
             />
@@ -99,6 +100,10 @@ export function ThreadPickerModal({
           {loading ? (
             <div className="p-6 text-center text-sm text-slate-500">
               Ładowanie katalogu nici...
+            </div>
+          ) : search.trim().length < MIN_SEARCH_QUERY_LENGTH ? (
+            <div className="p-6 text-center text-sm text-slate-500">
+              Wpisz co najmniej 3 znaki (numer ref., kolor lub opis), aby wyszukać nici.
             </div>
           ) : threads.length === 0 ? (
             <div className="p-6 text-center text-sm text-slate-500">

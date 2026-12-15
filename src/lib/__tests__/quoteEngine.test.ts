@@ -28,6 +28,7 @@ import {
   filterAndRankProducts,
   getKolkaColorLabel,
   getTasmaKolkaShortLabel,
+  MIN_SEARCH_QUERY_LENGTH,
 } from '../productSearch';
 import { extractReadyMadeSize, parseStoreReportCsv } from '../csvParser';
 import { SEED_READY_MADE_PRODUCTS } from '../../data/readyMadeSeed';
@@ -802,6 +803,17 @@ describe('productSearch', () => {
   it('supports multi-word text queries across fields', () => {
     const results = filterAndRankProducts(catalog, 'welur zielony');
     expect(results.map((r) => r.referencja)).toEqual(['11223344']);
+  });
+
+  it('enforces minQueryLength when configured (returns empty for < 3 chars)', () => {
+    expect(filterAndRankProducts(catalog, '', { minQueryLength: MIN_SEARCH_QUERY_LENGTH })).toEqual([]);
+    expect(filterAndRankProducts(catalog, '45', { minQueryLength: MIN_SEARCH_QUERY_LENGTH })).toEqual([]);
+    expect(filterAndRankProducts(catalog, '  45 ', { minQueryLength: MIN_SEARCH_QUERY_LENGTH })).toEqual([]);
+    expect(
+      filterAndRankProducts(catalog, '451', { minQueryLength: MIN_SEARCH_QUERY_LENGTH }).map(
+        (r) => r.referencja
+      )
+    ).toEqual(['45190810', '99451000']);
   });
 
   it('extracts clean ring color labels', () => {

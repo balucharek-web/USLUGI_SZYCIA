@@ -45,7 +45,7 @@ import {
   recalculateLineItem,
   roundCurrency,
 } from '../lib/quoteEngine';
-import { filterAndRankProducts } from '../lib/productSearch';
+import { filterAndRankProducts, MIN_SEARCH_QUERY_LENGTH } from '../lib/productSearch';
 import { extractBoltSizeCm } from '../lib/tailorChecks';
 import { restoreSavedLineItem } from '../lib/savedProjectRestore';
 import {
@@ -163,12 +163,20 @@ export function PillowcaseWorkspace({
   );
 
   const filteredFabrics = useMemo(
-    () => filterAndRankProducts(fabricProducts, fabricQuery).slice(0, 30),
+    () =>
+      filterAndRankProducts(fabricProducts, fabricQuery, {
+        limit: 30,
+        minQueryLength: MIN_SEARCH_QUERY_LENGTH,
+      }),
     [fabricProducts, fabricQuery]
   );
 
   const filteredNici = useMemo(
-    () => filterAndRankProducts(niciProducts, niciQuery).slice(0, 25),
+    () =>
+      filterAndRankProducts(niciProducts, niciQuery, {
+        limit: 25,
+        minQueryLength: MIN_SEARCH_QUERY_LENGTH,
+      }),
     [niciProducts, niciQuery]
   );
 
@@ -811,12 +819,17 @@ export function PillowcaseWorkspace({
                     <input
                       type="text"
                       value={fabricQuery}
-                      onFocus={() => setFabricDropdownOpen(true)}
-                      onChange={(e) => {
-                        setFabricQuery(e.target.value);
-                        setFabricDropdownOpen(true);
+                      onFocus={() => {
+                        if (fabricQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH) {
+                          setFabricDropdownOpen(true);
+                        }
                       }}
-                      placeholder="Wpisz referencję, EAN lub nazwę tkaniny..."
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFabricQuery(val);
+                        setFabricDropdownOpen(val.trim().length >= MIN_SEARCH_QUERY_LENGTH);
+                      }}
+                      placeholder="Wpisz min. 3 znaki (ref., EAN lub nazwa)..."
                       className="w-full pl-9 pr-10 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15"
                     />
                     <button
@@ -829,7 +842,7 @@ export function PillowcaseWorkspace({
                       <ScanBarcode className="w-4 h-4" />
                     </button>
 
-                    {fabricDropdownOpen && (
+                    {fabricDropdownOpen && fabricQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH && (
                       <>
                         <div
                           className="fixed inset-0 z-10"
@@ -1012,11 +1025,15 @@ export function PillowcaseWorkspace({
                       type="text"
                       value={niciQuery}
                       onChange={(e) => setNiciQuery(e.target.value)}
-                      placeholder="Szukaj nici po kolorze lub referencji..."
+                      placeholder="Wpisz min. 3 znaki (kolor lub ref.)..."
                       className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:border-emerald-600"
                     />
                     <div className="max-h-32 overflow-y-auto divide-y divide-slate-200/70 bg-white rounded-md border border-slate-200">
-                      {filteredNici.length === 0 ? (
+                      {niciQuery.trim().length < MIN_SEARCH_QUERY_LENGTH ? (
+                        <div className="px-3 py-2 text-xs text-slate-500">
+                          Wpisz co najmniej 3 znaki, aby wyszukać nici.
+                        </div>
+                      ) : filteredNici.length === 0 ? (
                         <div className="px-3 py-2 text-xs text-slate-500">Brak nici w katalogu.</div>
                       ) : (
                         filteredNici.map((n) => (

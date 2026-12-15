@@ -46,6 +46,7 @@ import {
   filterAndRankProducts,
   getKolkaColorLabel,
   getTasmaKolkaShortLabel,
+  MIN_SEARCH_QUERY_LENGTH,
 } from '../lib/productSearch';
 import {
   extractTimestampMillis,
@@ -482,24 +483,39 @@ export function CalculatorWorkspace({
     onSelectService,
   ]);
 
-  // Filtered & relevance-ranked autocompletes
+  // Filtered & relevance-ranked autocompletes (minimum 3 characters before showing results)
   const filteredFabrics = useMemo(
-    () => filterAndRankProducts(fabrics, fabricQuery, { limit: 20 }),
+    () =>
+      filterAndRankProducts(fabrics, fabricQuery, {
+        limit: 20,
+        minQueryLength: MIN_SEARCH_QUERY_LENGTH,
+      }),
     [fabrics, fabricQuery]
   );
 
   const filteredReadyMade = useMemo(
-    () => filterAndRankProducts(readyMadeList, readyMadeQuery, { limit: 25 }),
+    () =>
+      filterAndRankProducts(readyMadeList, readyMadeQuery, {
+        limit: 25,
+        minQueryLength: MIN_SEARCH_QUERY_LENGTH,
+      }),
     [readyMadeList, readyMadeQuery]
   );
 
   const filteredTasmy = useMemo(
-    () => filterAndRankProducts(tasmyMarszczaceList, tasmaQuery, { limit: 20 }),
+    () =>
+      filterAndRankProducts(tasmyMarszczaceList, tasmaQuery, {
+        limit: 20,
+        minQueryLength: MIN_SEARCH_QUERY_LENGTH,
+      }),
     [tasmyMarszczaceList, tasmaQuery]
   );
 
   const filteredNici = useMemo(
-    () => filterAndRankProducts(niciList, threadSearch),
+    () =>
+      filterAndRankProducts(niciList, threadSearch, {
+        minQueryLength: MIN_SEARCH_QUERY_LENGTH,
+      }),
     [niciList, threadSearch]
   );
 
@@ -1523,7 +1539,11 @@ export function CalculatorWorkspace({
                     type="text"
                     data-usb-direct="true"
                     value={fabricQuery}
-                    onFocus={() => setFabricOpen(true)}
+                    onFocus={() => {
+                      if (!form.selectedFabric && fabricQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH) {
+                        setFabricOpen(true);
+                      }
+                    }}
                     onBlur={() => setTimeout(() => setFabricOpen(false), 180)}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -1531,7 +1551,7 @@ export function CalculatorWorkspace({
                       if (val.trim() === '') {
                         setForm((prev) => ({ ...prev, selectedFabric: null }));
                       }
-                      setFabricOpen(true);
+                      setFabricOpen(val.trim().length >= MIN_SEARCH_QUERY_LENGTH);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
@@ -1569,7 +1589,7 @@ export function CalculatorWorkspace({
                     placeholder={
                       catalogLoading
                         ? 'Ładowanie katalogu sklepu...'
-                        : 'Referencja, EAN lub nazwa tkaniny...'
+                        : 'Wpisz min. 3 znaki (ref., EAN lub nazwa)...'
                     }
                     className="w-full min-h-[40px] lg:min-h-[36px] pl-9 pr-10 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                   />
@@ -1579,6 +1599,7 @@ export function CalculatorWorkspace({
                       onClick={() => {
                         setForm((prev) => ({ ...prev, selectedFabric: null }));
                         setFabricQuery('');
+                        setFabricOpen(false);
                       }}
                       className="absolute right-0.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-md"
                       aria-label="Wyczyść wybraną tkaninę"
@@ -1597,7 +1618,7 @@ export function CalculatorWorkspace({
                     </button>
                   )}
                 </div>
-                {fabricOpen && (
+                {fabricOpen && fabricQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH && (
                   <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
                     {catalogLoading ? (
                       <div className="px-3 py-3 text-xs text-slate-500 flex items-center gap-2">
@@ -1652,7 +1673,11 @@ export function CalculatorWorkspace({
                       type="text"
                       data-usb-direct="true"
                       value={readyMadeQuery}
-                      onFocus={() => setReadyMadeOpen(true)}
+                      onFocus={() => {
+                        if (!form.selectedReadyMade && readyMadeQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH) {
+                          setReadyMadeOpen(true);
+                        }
+                      }}
                       onBlur={() => setTimeout(() => setReadyMadeOpen(false), 180)}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -1660,7 +1685,7 @@ export function CalculatorWorkspace({
                         if (val.trim() === '') {
                           setForm((prev) => ({ ...prev, selectedReadyMade: null }));
                         }
-                        setReadyMadeOpen(true);
+                        setReadyMadeOpen(val.trim().length >= MIN_SEARCH_QUERY_LENGTH);
                       }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
@@ -1698,7 +1723,7 @@ export function CalculatorWorkspace({
                       placeholder={
                         catalogLoading
                           ? 'Ładowanie katalogu sklepu...'
-                          : 'Wpisz referencję, EAN lub nazwę gotowca...'
+                          : 'Wpisz min. 3 znaki (ref., EAN lub gotowiec)...'
                       }
                       className="w-full min-h-[40px] lg:min-h-[36px] pl-9 pr-10 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                     />
@@ -1708,6 +1733,7 @@ export function CalculatorWorkspace({
                         onClick={() => {
                           setForm((prev) => ({ ...prev, selectedReadyMade: null }));
                           setReadyMadeQuery('');
+                          setReadyMadeOpen(false);
                         }}
                         className="absolute right-0.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-md"
                         aria-label="Wyczyść wybrany gotowiec"
@@ -1748,7 +1774,7 @@ export function CalculatorWorkspace({
                       </span>
                     </div>
                   )}
-                  {readyMadeOpen && (
+                  {readyMadeOpen && readyMadeQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH && (
                     <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
                       {catalogLoading ? (
                         <div className="px-3 py-3 text-xs text-slate-500 flex items-center gap-2">
@@ -2212,7 +2238,11 @@ export function CalculatorWorkspace({
                       type="text"
                       data-usb-direct="true"
                       value={tasmaQuery}
-                      onFocus={() => setTasmaOpen(true)}
+                      onFocus={() => {
+                        if (!form.selectedTasmaMarszczaca && tasmaQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH) {
+                          setTasmaOpen(true);
+                        }
+                      }}
                       onBlur={() => setTimeout(() => setTasmaOpen(false), 180)}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -2220,7 +2250,7 @@ export function CalculatorWorkspace({
                         if (val.trim() === '') {
                           setForm((prev) => ({ ...prev, selectedTasmaMarszczaca: null }));
                         }
-                        setTasmaOpen(true);
+                        setTasmaOpen(val.trim().length >= MIN_SEARCH_QUERY_LENGTH);
                       }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
@@ -2257,7 +2287,7 @@ export function CalculatorWorkspace({
                       placeholder={
                         catalogLoading
                           ? 'Ładowanie taśm...'
-                          : 'Wyszukaj taśmę marszczącą po ref., EAN lub nazwie...'
+                          : 'Wpisz min. 3 znaki (ref., EAN lub nazwa taśmy)...'
                       }
                       className="w-full min-h-[40px] lg:min-h-[36px] pl-9 pr-10 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                     />
@@ -2267,6 +2297,7 @@ export function CalculatorWorkspace({
                         onClick={() => {
                           setForm((prev) => ({ ...prev, selectedTasmaMarszczaca: null }));
                           setTasmaQuery('');
+                          setTasmaOpen(false);
                         }}
                         className="absolute right-0.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-md"
                         aria-label="Wyczyść wybraną taśmę"
@@ -2285,7 +2316,7 @@ export function CalculatorWorkspace({
                       </button>
                     )}
                   </div>
-                  {tasmaOpen && (
+                  {tasmaOpen && tasmaQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH && (
                     <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-52 overflow-y-auto">
                       {catalogLoading ? (
                         <div className="px-3 py-3 text-xs text-slate-500 flex items-center gap-2">

@@ -73,14 +73,21 @@ export function getTasmaKolkaShortLabel(t: StoreProduct): string {
  * of a reference number (e.g. "451") never surfaces unrelated items that happen to contain those
  * digits inside a 13-digit barcode.
  */
+export const MIN_SEARCH_QUERY_LENGTH = 3;
+
 export function filterAndRankProducts(
   list: StoreProduct[],
   rawQuery: string,
-  options?: { limit?: number; sortByReference?: boolean }
+  options?: { limit?: number; sortByReference?: boolean; minQueryLength?: number }
 ): StoreProduct[] {
   const limit = options?.limit;
   const sortByReference = options?.sortByReference ?? false;
+  const minQueryLength = options?.minQueryLength ?? 0;
   const q = rawQuery.trim().toLowerCase();
+
+  if (minQueryLength > 0 && q.length < minQueryLength) {
+    return [];
+  }
 
   if (!q) {
     const base = sortByReference

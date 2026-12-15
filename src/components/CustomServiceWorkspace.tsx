@@ -35,7 +35,7 @@ import {
   odmianaSztuka,
   roundCurrency,
 } from '../lib/quoteEngine';
-import { filterAndRankProducts } from '../lib/productSearch';
+import { filterAndRankProducts, MIN_SEARCH_QUERY_LENGTH } from '../lib/productSearch';
 import { restoreSavedLineItem } from '../lib/savedProjectRestore';
 import {
   extractTimestampMillis,
@@ -210,7 +210,11 @@ export function CustomServiceWorkspace({
   );
 
   const filteredCatalog = useMemo(
-    () => filterAndRankProducts(catalogProducts, catalogQuery, { limit: 24 }),
+    () =>
+      filterAndRankProducts(catalogProducts, catalogQuery, {
+        limit: 24,
+        minQueryLength: MIN_SEARCH_QUERY_LENGTH,
+      }),
     [catalogProducts, catalogQuery]
   );
 
@@ -893,7 +897,7 @@ export function CustomServiceWorkspace({
                           }
                         }
                       }}
-                      placeholder="Szukaj tkaniny, nici, taśmy, ref. lub EAN..."
+                      placeholder="Wpisz min. 3 znaki (ref., nazwa lub EAN)..."
                       className="w-full pl-8 pr-8 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
                     />
                     {catalogQuery ? (
@@ -977,7 +981,11 @@ export function CustomServiceWorkspace({
 
                   {/* Search results list */}
                   <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 bg-white border border-slate-200 rounded-lg">
-                    {filteredCatalog.length === 0 ? (
+                    {catalogQuery.trim().length < MIN_SEARCH_QUERY_LENGTH ? (
+                      <div className="p-3 text-center text-xs text-slate-500">
+                        Wpisz co najmniej 3 znaki (ref., nazwę lub zeskanuj EAN), aby wyświetlić produkty.
+                      </div>
+                    ) : filteredCatalog.length === 0 ? (
                       <div className="p-3 text-center text-xs text-slate-500">
                         {catalogProducts.length === 0
                           ? 'Brak produktów w katalogu sklepu.'

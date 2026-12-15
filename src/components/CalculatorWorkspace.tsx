@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   Calculator,
   FileDown,
-  FolderOpen,
   Loader2,
   Minus,
   Plus,
@@ -187,7 +186,6 @@ interface CalculatorWorkspaceProps {
   onSelectService?: (serviceId: TailoringServiceId) => void;
   onBackToMenu?: () => void;
   onRequestLogin: () => void;
-  onOpenProjects: () => void;
   loadedProject: SavedProjectRecord | null;
   onClearLoadedProject: () => void;
   onAddToCart?: (item: CartProjectItem) => void;
@@ -207,7 +205,6 @@ export function CalculatorWorkspace({
   onSelectService,
   onBackToMenu,
   onRequestLogin,
-  onOpenProjects,
   loadedProject,
   onClearLoadedProject,
   onAddToCart,
@@ -1272,17 +1269,6 @@ export function CalculatorWorkspace({
           </div>
         </div>
         <div className="flex items-center gap-1.5 sm:gap-2">
-          {canSaveProjects && (
-            <button
-              type="button"
-              onClick={onOpenProjects}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-slate-500" />
-              <span className="hidden sm:inline">Zapisane projekty</span>
-              <span className="sm:hidden">Projekty</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={handleReset}

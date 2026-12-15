@@ -11,6 +11,7 @@ import {
   buildStoreLoginEmail,
   googleProvider,
   isStoreLoginEmail,
+  waitForDocumentVisible,
 } from '../lib/firebase';
 import { ensureUserAccountRecords } from '../services/firestoreService';
 import type { UserProfile } from '../types/domain';
@@ -94,18 +95,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     const unsub = onAuthStateChanged(auth, async (user) => {
       if (user) {
+        await waitForDocumentVisible();
+        if (cancelled) return;
         const ok = await loadAccount(user);
+        if (cancelled) return;
         setFirebaseUser(ok ? user : null);
       } else {
         setFirebaseUser(null);
         setProfile(null);
         setIsAdmin(false);
       }
-      setLoading(false);
+      if (!cancelled) {
+        setLoading(false);
+      }
     });
-    return () => unsub();
+    return () => {
+      cancelled = true;
+      unsub();
+    };
   }, [loadAccount]);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);

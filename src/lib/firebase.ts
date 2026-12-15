@@ -31,9 +31,34 @@ export const FIRESTORE_DATABASE_ID = 'ai-studio-uslugiszycia-fa1c5179-ca46-4855-
 
 const app = getApps().find((a) => a.name === '[DEFAULT]') ?? initializeApp(firebaseConfig);
 
+function isEmbeddedIframe(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
 function initFirestoreClient(): Firestore {
   // Force HTTP long-polling to prevent 10s WebChannel stalls inside cross-origin iframes,
-  // mobile LTE carriers, and restrictive corporate proxies, while keeping persistent cache.
+  // mobile LTE carriers, and restrictive proxies.
+  // Inside embedded iframes (e.g. preview reloads on mobile), use memoryLocalCache to avoid
+  // IndexedDB multi-tab primary-lease lockups across suspended iframe instances.
+  if (isEmbeddedIframe()) {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          experimentalForceLongPolling: true,
+          localCache: memoryLocalCache(),
+        },
+        FIRESTORE_DATABASE_ID
+      );
+    } catch {
+      return getFirestore(app, FIRESTORE_DATABASE_ID);
+    }
+  }
+
   try {
     return initializeFirestore(
       app,
@@ -65,11 +90,18 @@ export const db = initFirestoreClient();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
-// Immediately nudge Firestore to reconnect when a mobile device regains connectivity
+// Immediately nudge Firestore to reconnect when a mobile device regains connectivity or resumes foreground
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     void enableNetwork(db).catch(() => {});
   });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void enableNetwork(db).catch(() => {});
+      }
+    });
+  }
 }
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'baluch.arek@gmail.com';
@@ -197,29 +229,32 @@ function isTransientOfflineError(error: unknown): boolean {
   );
 }
 
+export function waitForDocumentVisible(): Promise<void> {
+  if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'hidden') {
+        document.removeEventListener('visibilitychange', onVisible);
+        resolve();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+  });
+}
+
 export async function testConnection(): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return;
   }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (firstError) {
-    if (!isTransientOfflineError(firstError)) {
-      return;
-    }
-    // Retry once after initial network/iframe handshake settles
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return;
-    }
-    try {
-      await getDocFromServer(doc(db, 'test', 'connection'));
-    } catch (retryError) {
-      if (isTransientOfflineError(retryError)) {
-        console.warn('Firestore działa w trybie offline — oczekiwanie na połączenie z serwerem.');
-      }
+  } catch (error) {
+    if (isTransientOfflineError(error)) {
+      console.warn('Firestore działa w trybie offline — oczekiwanie na połączenie z serwerem.');
     }
   }
 }
 
-void testConnection();
+void waitForDocumentVisible().then(() => testConnection());

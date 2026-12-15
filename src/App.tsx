@@ -66,6 +66,7 @@ import {
   restoreCartFromSavedProject,
   saveStoreCartToStorage,
 } from './lib/cartHelpers';
+import { waitForDocumentVisible } from './lib/firebase';
 
 const SELECTED_STORE_STORAGE_KEY = 'szycie_selected_store_id';
 
@@ -140,6 +141,7 @@ function AppShell() {
 
   const loadStoresAndGlobals = useCallback(async () => {
     if (authLoading) return;
+    await waitForDocumentVisible();
     setDataLoading(true);
     setDataError(null);
     try {
@@ -709,7 +711,6 @@ function AppShell() {
                 clearAuthError();
                 setLoginModalOpen(true);
               }}
-              onOpenProjects={() => setProjectsModalOpen(true)}
               loadedProject={loadedProject}
               onClearLoadedProject={() => setLoadedProject(null)}
               onAddToCart={handleAddProjectToCart}
@@ -733,7 +734,6 @@ function AppShell() {
                 clearAuthError();
                 setLoginModalOpen(true);
               }}
-              onOpenProjects={() => setProjectsModalOpen(true)}
               loadedProject={loadedProject}
               onClearLoadedProject={() => setLoadedProject(null)}
               onAddToCart={handleAddProjectToCart}

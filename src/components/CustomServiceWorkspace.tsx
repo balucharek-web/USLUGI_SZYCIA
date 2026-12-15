@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ClipboardList,
   FileDown,
-  FolderOpen,
   Layers,
   Loader2,
   Minus,
@@ -86,7 +85,6 @@ interface CustomServiceWorkspaceProps {
   canManageProjects?: boolean;
   onBackToMenu: () => void;
   onRequestLogin: () => void;
-  onOpenProjects: () => void;
   loadedProject: SavedProjectRecord | null;
   onClearLoadedProject: () => void;
   onAddToCart?: (item: CartProjectItem) => void;
@@ -145,7 +143,6 @@ export function CustomServiceWorkspace({
   canManageProjects = false,
   onBackToMenu,
   onRequestLogin,
-  onOpenProjects,
   loadedProject,
   onClearLoadedProject,
   onAddToCart,
@@ -703,17 +700,6 @@ export function CustomServiceWorkspace({
         </div>
 
         <div className="flex items-center gap-1.5">
-          {canSaveProjects && (
-            <button
-              type="button"
-              onClick={onOpenProjects}
-              className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg shadow-2xs transition-colors"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-emerald-700" />
-              <span className="hidden sm:inline">Zapisane projekty</span>
-              <span className="sm:hidden">Projekty</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={handleReset}

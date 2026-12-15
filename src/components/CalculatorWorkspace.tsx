@@ -1098,6 +1098,7 @@ export function CalculatorWorkspace({
   };
 
   const handlePrintA4 = () => {
+    document.body.classList.remove('printing-cart');
     window.print();
   };
 

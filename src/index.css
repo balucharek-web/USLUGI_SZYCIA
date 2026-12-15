@@ -43,6 +43,21 @@
   .no-print {
     display: none !important;
   }
+  body.printing-cart .app-workspace-shell,
+  body.printing-cart .single-print-sheet {
+    display: none !important;
+  }
+  body:not(.printing-cart) .cart-print-sheet {
+    display: none !important;
+  }
+  .print-page-break {
+    break-after: page;
+    page-break-after: always;
+  }
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
   html,
   body {
     background: #ffffff !important;

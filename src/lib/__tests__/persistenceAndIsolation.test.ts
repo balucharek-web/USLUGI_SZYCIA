@@ -11,6 +11,7 @@ import {
   setCachedStoreProducts,
 } from '../storeDataCache';
 import { BLUEPRINT_LIMITS } from '../../types/domain';
+import { formatCartProjectDisplayTitle } from '../cartHelpers';
 
 describe('restoreSavedLineItem', () => {
   it('restores ring packs accurately and recalculates price by pack count, not piece count', () => {
@@ -103,5 +104,38 @@ describe('storeDataCache isolation', () => {
     expect(getCachedStoreProducts('store_004')?.[0].cena).toBe(14);
 
     invalidateStoreProductsCache('store_004');
+  });
+});
+
+describe('formatCartProjectDisplayTitle', () => {
+  it('avoids repeating kind label when project label already contains it', () => {
+    expect(
+      formatCartProjectDisplayTitle({
+        label: 'Poszewka na suwak (40×40 cm)',
+        kind: 'poszewka',
+        type: 'Zasłony',
+        style: 'Żabki',
+      })
+    ).toBe('Poszewka na suwak (40×40 cm)');
+
+    expect(
+      formatCartProjectDisplayTitle({
+        label: 'Zasłony · Kółka (140×250 cm)',
+        kind: 'szycie',
+        type: 'Zasłony',
+        style: 'Kółka',
+      })
+    ).toBe('Zasłony · Kółka (140×250 cm)');
+  });
+
+  it('appends kind label cleanly when user enters a custom room name', () => {
+    expect(
+      formatCartProjectDisplayTitle({
+        label: 'Salon okno prawe',
+        kind: 'szycie',
+        type: 'Firany',
+        style: 'Taśma',
+      })
+    ).toBe('Salon okno prawe — Firany · Taśma');
   });
 });

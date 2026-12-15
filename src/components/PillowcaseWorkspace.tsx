@@ -56,6 +56,13 @@ import {
 import { PillowcaseSvgPreview } from './PillowcaseSvgPreview';
 import { SaveProjectModal } from './SaveProjectModal';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
+import {
+  PrintCostTable,
+  PrintDocumentHeader,
+  PrintFooterSignatures,
+  PrintSpecAndNotes,
+  PrintVisualFrame,
+} from './UnifiedPrintParts';
 import { findProductByBarcode, playScanBeep } from '../lib/barcodeLookup';
 import { useUsbBarcodeScanner } from '../hooks/useUsbBarcodeScanner';
 
@@ -1245,7 +1252,10 @@ export function PillowcaseWorkspace({
                   </button>
                   <button
                     type="button"
-                    onClick={() => window.print()}
+                    onClick={() => {
+                      document.body.classList.remove('printing-cart');
+                      window.print();
+                    }}
                     className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Printer className="w-3.5 h-3.5" />
@@ -1571,106 +1581,50 @@ export function PillowcaseWorkspace({
         </section>
       </div>
 
-      {/* Print-Only Monochrome A4 Sheet */}
+      {/* Print-Only Monochrome A4 Sheet (Unified Style) */}
       {hasCalculated && (
-        <div className="hidden print:block text-black bg-white p-4 space-y-4">
-          <div className="border-t-4 border-black pt-3 flex items-start justify-between border-b border-neutral-400 pb-3">
-            <div>
-              <div className="flex items-baseline gap-3">
-                <span className="text-xl font-bold">Szycie+</span>
-                <span className="text-xs font-bold tracking-wide uppercase">
-                  USŁUGA SZYCIA — POSZEWKA NA SUWAK
-                </span>
+        <article className="single-print-sheet hidden print:flex print:flex-col print:h-[274mm] print:max-h-[274mm] print:overflow-hidden print:w-full print:bg-white print:text-black print:break-after-avoid">
+          <PrintDocumentHeader
+            badge="USŁUGA SZYCIA — POSZEWKA NA SUWAK"
+            subtitle="Wycena i specyfikacja techniczna dla klienta"
+            store={store}
+            today={new Date().toLocaleDateString('pl-PL')}
+            orderStatusText={
+              activeOrderNumber ? `Nr zlecenia: #${activeOrderNumber}` : 'Wycena wstępna'
+            }
+          />
+
+          <div className="flex-1 min-h-0 flex flex-col gap-2.5 py-2.5">
+            <PrintSpecAndNotes
+              titleLine={`Konfiguracja: Poszewka na suwak · ${Math.round(numericWidth)} × ${Math.round(numericHeight)} cm`}
+              detailText={dimensionsSummary}
+              notesText={notes}
+            />
+
+            <PrintCostTable
+              items={quoteItems}
+              totalAmount={totalAmount}
+              totalLabel="SUMA BRUTTO:"
+            />
+
+            <PrintVisualFrame label="WIZUALIZACJA TECHNICZNA / SZKIC">
+              <div className="w-full h-full max-w-[440px] flex items-center justify-center grayscale contrast-125">
+                <PillowcaseSvgPreview
+                  widthCm={numericWidth}
+                  heightCm={numericHeight}
+                  quantity={numericQty}
+                  zipperSide={zipperSide}
+                  layout={quoteLayout}
+                />
               </div>
-              <div className="text-xs text-neutral-600 mt-0.5">
-                Wycena i specyfikacja techniczna dla klienta
-              </div>
-            </div>
-            <div className="text-right text-xs">
-              <div className="font-bold">
-                Sklep {store.numer} {store.nazwa}
-              </div>
-              <div>Data: {new Date().toLocaleDateString('pl-PL')}</div>
-              <div className="font-bold">
-                {activeOrderNumber ? `Nr zlecenia: #${activeOrderNumber}` : 'Wycena wstępna'}
-              </div>
-            </div>
+            </PrintVisualFrame>
           </div>
 
-          <div className="border border-black rounded p-3 text-xs space-y-1">
-            <div className="font-bold text-sm">
-              Konfiguracja: Poszewka na suwak · {Math.round(numericWidth)} × {Math.round(numericHeight)} cm
-            </div>
-            <div>{dimensionsSummary}</div>
-            {notes.trim() && (
-              <div className="pt-1 border-t border-neutral-300 mt-1">
-                <strong>Uwagi dla krawcowej:</strong> {notes.trim()}
-              </div>
-            )}
-          </div>
-
-          <table className="w-full text-xs border-collapse border border-black">
-            <thead>
-              <tr className="bg-neutral-100">
-                <th className="border border-black px-2 py-1.5 text-center w-8">Lp.</th>
-                <th className="border border-black px-2 py-1.5 text-left w-24">Referencja</th>
-                <th className="border border-black px-2 py-1.5 text-left">Opis pozycji</th>
-                <th className="border border-black px-2 py-1.5 text-right w-24">Cena jedn.</th>
-                <th className="border border-black px-2 py-1.5 text-right w-24">Ilość</th>
-                <th className="border border-black px-2 py-1.5 text-right w-24">Wartość</th>
-              </tr>
-            </thead>
-            <tbody>
-              {quoteItems.map((item, idx) => (
-                <tr key={item.id}>
-                  <td className="border border-neutral-400 px-2 py-1.5 text-center">{idx + 1}</td>
-                  <td className="border border-neutral-400 px-2 py-1.5 font-mono font-semibold">
-                    {item.referencja}
-                  </td>
-                  <td className="border border-neutral-400 px-2 py-1.5">{item.opis}</td>
-                  <td className="border border-neutral-400 px-2 py-1.5 text-right font-mono">
-                    {formatPln(item.cenaJednostkowa)}
-                  </td>
-                  <td className="border border-neutral-400 px-2 py-1.5 text-right font-mono">
-                    {formatLineItemQuantity(item)}
-                  </td>
-                  <td className="border border-neutral-400 px-2 py-1.5 text-right font-mono font-bold">
-                    {formatPln(item.suma)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="bg-neutral-100 font-bold">
-                <td colSpan={5} className="border border-black px-2 py-2 text-right">
-                  SUMA BRUTTO:
-                </td>
-                <td className="border border-black px-2 py-2 text-right font-mono text-sm">
-                  {formatPln(totalAmount)}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-
-          <div className="border border-neutral-400 rounded p-3 flex justify-center">
-            <div className="w-[380px]">
-              <PillowcaseSvgPreview
-                widthCm={numericWidth}
-                heightCm={numericHeight}
-                quantity={numericQty}
-                zipperSide={zipperSide}
-                layout={quoteLayout}
-              />
-            </div>
-          </div>
-
-          <div className="pt-8 grid grid-cols-2 gap-16 text-center text-xs">
-            <div className="border-t border-black pt-1.5">Podpis doradcy sklepu</div>
-            <div className="border-t border-black pt-1.5">
-              Podpis klienta (akceptacja wymiarów i kosztorysu)
-            </div>
-          </div>
-        </div>
+          <PrintFooterSignatures
+            noteText="Wycena ma charakter kalkulacyjny na podstawie podanych wymiarów i wybranych materiałów. Prosimy o sprawdzenie wymiarów oraz pozycji kosztorysu przed akceptacją zlecenia."
+            clientSignatureLabel="Podpis klienta (akceptacja wymiarów i kosztorysu)"
+          />
+        </article>
       )}
 
       {/* Modals */}

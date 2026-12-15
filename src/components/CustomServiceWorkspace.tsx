@@ -537,6 +537,7 @@ export function CustomServiceWorkspace({
 
   const handlePrintA4 = () => {
     if (quoteItems.length === 0) return;
+    document.body.classList.remove('printing-cart');
     window.print();
   };
 

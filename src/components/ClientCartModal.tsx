@@ -5,6 +5,7 @@ import {
   FileDown,
   Loader2,
   Plus,
+  Printer,
   Save,
   ShoppingCart,
   Trash2,
@@ -39,6 +40,7 @@ interface ClientCartModalProps {
   onUpdateLabel: (itemId: string, label: string) => void;
   onRemoveItem: (itemId: string) => void;
   onClearCart: () => void;
+  onOrderNumberChange?: (orderNumber: string | undefined) => void;
   onAddAnotherProject: () => void;
   onClose: () => void;
 }
@@ -53,6 +55,7 @@ export function ClientCartModal({
   onUpdateLabel,
   onRemoveItem,
   onClearCart,
+  onOrderNumberChange,
   onAddAnotherProject,
   onClose,
 }: ClientCartModalProps) {
@@ -113,6 +116,12 @@ export function ClientCartModal({
     }
   };
 
+  const handlePrintCombinedA4 = async () => {
+    if (items.length === 0) return;
+    const { printCartQuoteA4 } = await import('../lib/pdfExport');
+    printCartQuoteA4();
+  };
+
   const handleSaveCartOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (items.length === 0) return;
@@ -166,6 +175,7 @@ export function ClientCartModal({
       const replacedOld = Boolean(isConfirmedDuplicate && duplicateMatches && canModifyExisting);
 
       setActiveOrderNumber(cleanNum);
+      onOrderNumberChange?.(cleanNum);
       setDuplicateMatches(null);
       setSaveModalOpen(false);
       setFeedback({
@@ -210,7 +220,7 @@ export function ClientCartModal({
       aria-labelledby="client-cart-title"
     >
       <div
-        className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+        className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -462,8 +472,8 @@ export function ClientCartModal({
 
         {/* Footer */}
         {items.length > 0 && (
-          <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
+          <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-t border-slate-200 bg-slate-50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="shrink-0">
               <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-500">
                 Łączna wartość zlecenia ({items.length} {odmianaProjekt(items.length)})
               </div>
@@ -476,10 +486,10 @@ export function ClientCartModal({
               <button
                 type="button"
                 onClick={onAddAnotherProject}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors whitespace-nowrap"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Dodaj kolejny projekt</span>
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Dodaj projekt</span>
               </button>
               <button
                 type="button"
@@ -488,23 +498,33 @@ export function ClientCartModal({
                   setOrderNumber(activeOrderNumber || '');
                   setSaveModalOpen(true);
                 }}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
               >
-                <Save className="w-3.5 h-3.5" />
+                <Save className="w-3.5 h-3.5 shrink-0" />
                 <span>Zapisz jako 1 zlecenie</span>
               </button>
               <button
                 type="button"
                 disabled={exportingPdf}
                 onClick={() => void handleExportCombinedPdf()}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+                title="Pobierz czarno-białe zbiorcze PDF (karty projektów + podsumowanie na końcu)"
               >
                 {exportingPdf ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                 ) : (
-                  <FileDown className="w-3.5 h-3.5" />
+                  <FileDown className="w-3.5 h-3.5 shrink-0" />
                 )}
                 <span>{exportingPdf ? 'Generuję PDF...' : 'Zbiorczy PDF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handlePrintCombinedA4()}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors whitespace-nowrap"
+                title="Drukuj zbiorczą wycenę A4 (karty projektów + podsumowanie na końcu)"
+              >
+                <Printer className="w-3.5 h-3.5 shrink-0" />
+                <span>Drukuj A4</span>
               </button>
             </div>
           </div>

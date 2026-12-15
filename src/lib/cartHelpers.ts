@@ -32,6 +32,50 @@ export function odmianaProjekt(count: number): string {
   return 'projektów';
 }
 
+export function getCartProjectKindLabel(proj: Pick<CartProjectItem, 'kind' | 'type' | 'style' | 'shorteningSide'>): string {
+  if (proj.kind === 'niestandardowa') return 'Usługa niestandardowa';
+  if (proj.kind === 'poszewka') return 'Poszewka na suwak';
+  if (proj.kind === 'skracanie') {
+    const side = proj.shorteningSide === 'gora' ? 'od góry' : 'od dołu';
+    return `Skracanie gotowca (${side}) · ${proj.type}`;
+  }
+  return `${proj.type} · ${proj.style}`;
+}
+
+/**
+ * Returns a clean, non-redundant project title for collective quotes (PDF & A4 print).
+ * Avoids duplicate labels such as "Poszewka na suwak (40×40 cm) — Poszewka na suwak".
+ */
+export function formatCartProjectDisplayTitle(
+  proj: Pick<CartProjectItem, 'label' | 'kind' | 'type' | 'style' | 'shorteningSide'>
+): string {
+  const rawLabel = (proj.label || '').trim();
+  const kindLabel = getCartProjectKindLabel(proj);
+  if (!rawLabel) return kindLabel;
+
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[·—–-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const normLabel = norm(rawLabel);
+  const normKind = norm(kindLabel);
+
+  if (normLabel.includes(normKind)) {
+    return rawLabel;
+  }
+
+  // Also avoid repeating shortening prefix if label already starts with "Skracanie"
+  if (proj.kind === 'skracanie' && normLabel.startsWith('skracanie')) {
+    return rawLabel;
+  }
+
+  return `${rawLabel} — ${kindLabel}`;
+}
+
+
 export function serializeCartForFirestore(items: CartProjectItem[]): {
   type: CurtainType;
   style: CurtainStyle;

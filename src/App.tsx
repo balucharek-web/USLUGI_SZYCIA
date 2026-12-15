@@ -25,6 +25,7 @@ import { CustomServiceWorkspace } from './components/CustomServiceWorkspace';
 import { PillowcaseWorkspace } from './components/PillowcaseWorkspace';
 import { StorePickerModal } from './components/StorePickerModal';
 import { LoginModal } from './components/LoginModal';
+import { PrintableCartSheet } from './components/PrintableCartSheet';
 import type { TailoringServiceId } from './data/serviceRegistry';
 
 const ProductCatalogPanel = lazy(() =>
@@ -587,7 +588,7 @@ function AppShell() {
         </div>
       </header>
 
-      <div className="flex-1 flex min-h-0">
+      <div className="app-workspace-shell flex-1 flex min-h-0">
         {/* On-demand slide-over navigation drawer (never takes permanent screen width) */}
         <AppSidebar
           activeTab={activeTab}
@@ -889,6 +890,7 @@ function AppShell() {
             onUpdateLabel={handleUpdateCartLabel}
             onRemoveItem={handleRemoveCartItem}
             onClearCart={handleClearCart}
+            onOrderNumberChange={setCartOrderNumber}
             onAddAnotherProject={() => {
               setCartModalOpen(false);
               if (activeTab !== 'calculator') {
@@ -898,6 +900,15 @@ function AppShell() {
             onClose={() => setCartModalOpen(false)}
           />
         </Suspense>
+      )}
+
+      {/* Print-Only Collective Cart Sheet (isolated via body.printing-cart) */}
+      {activeStore && cartItems.length > 0 && (
+        <PrintableCartSheet
+          store={activeStore}
+          orderNumber={cartOrderNumber}
+          projects={cartItems}
+        />
       )}
 
       {/* Help Modal (opened via top-right ? icon without losing calculator state) */}

@@ -1,124 +1,568 @@
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import type { jsPDF } from 'jspdf';
 import type {
-  CalculatorMode,
   CartProjectItem,
   CurtainStyle,
   CurtainType,
   QuoteLineItem,
   ShorteningSide,
 } from '../types/domain';
-import { formatLineItemQuantity, formatPln } from './quoteEngine';
+import { formatLineItemQuantity, formatPln, odmianaSztuka } from './quoteEngine';
+import { formatCartProjectDisplayTitle, getCartGrandTotal, odmianaProjekt } from './cartHelpers';
 
-// Safe ASCII transliteration fallback used only if custom UTF-8 TTF fonts fail to load
-function toAsciiFallback(input: string): string {
-  const map: Record<string, string> = {
-    ą: 'a', ć: 'c', ę: 'e', ł: 'l', ń: 'n', ó: 'o', ś: 's', ź: 'z', ż: 'z',
-    Ą: 'A', Ć: 'C', Ę: 'E', Ł: 'L', Ń: 'N', Ó: 'O', Ś: 'S', Ź: 'Z', Ż: 'Z',
-    '—': '-', '–': '-', '„': '"', '”': '"', '·': '|', '×': 'x',
-  };
-  return input.replace(/[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ—–„”·×]/g, (ch) => map[ch] ?? ch);
-}
+const FONT_NAME = 'LiberationSans';
+let cachedFonts: { regular: string; bold: string } | null = null;
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
+  let binary = '';
   const chunkSize = 0x8000;
-  const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += chunkSize) {
-    parts.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
-  return btoa(parts.join(''));
+  return btoa(binary);
 }
 
-let cachedPolishFonts: { regular: string; bold: string } | null = null;
+async function loadPolishFonts(): Promise<{ regular: string; bold: string }> {
+  if (cachedFonts) return cachedFonts;
 
-async function ensurePolishFonts(doc: jsPDF): Promise<boolean> {
+  const base = import.meta.env.BASE_URL || './';
+  const [regRes, boldRes] = await Promise.all([
+    fetch(`${base}fonts/LiberationSans-Regular.ttf`),
+    fetch(`${base}fonts/LiberationSans-Bold.ttf`),
+  ]);
+
+  if (!regRes.ok || !boldRes.ok) {
+    throw new Error('Nie udało się załadować czcionki z polskimi znakami.');
+  }
+
+  const [regBuf, boldBuf] = await Promise.all([regRes.arrayBuffer(), boldRes.arrayBuffer()]);
+  cachedFonts = {
+    regular: arrayBufferToBase64(regBuf),
+    bold: arrayBufferToBase64(boldBuf),
+  };
+  return cachedFonts;
+}
+
+function registerPolishFont(doc: jsPDF, fonts: { regular: string; bold: string }): void {
+  doc.addFileToVFS('LiberationSans-Regular.ttf', fonts.regular);
+  doc.addFont('LiberationSans-Regular.ttf', FONT_NAME, 'normal');
+  doc.addFileToVFS('LiberationSans-Bold.ttf', fonts.bold);
+  doc.addFont('LiberationSans-Bold.ttf', FONT_NAME, 'bold');
+  doc.setFont(FONT_NAME, 'normal');
+}
+
+/**
+ * Renders the live SVG visualization into a crisp, high-DPI MONOCHROME PNG data URL
+ * so PDFs print cleanly on black-and-white store laser printers.
+ */
+export async function renderSvgToMonochromePngDataUrl(
+  svgElement: SVGSVGElement | null | undefined,
+  widthPx = 1280,
+  heightPx = 880
+): Promise<string | null> {
+  if (!svgElement) return null;
+
   try {
-    if (!cachedPolishFonts) {
-      const [regRes, boldRes] = await Promise.all([
-        fetch('./fonts/LiberationSans-Regular.ttf'),
-        fetch('./fonts/LiberationSans-Bold.ttf'),
-      ]);
-      if (!regRes.ok || !boldRes.ok) {
-        return false;
+    const clone = svgElement.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('width', String(widthPx));
+    clone.setAttribute('height', String(heightPx));
+
+    // Convert emerald accent strokes/fills in the clone to pure black for B&W laser legibility
+    clone.querySelectorAll('*').forEach((node) => {
+      const el = node as Element;
+      const stroke = el.getAttribute('stroke');
+      const fill = el.getAttribute('fill');
+      if (stroke && /^#(047857|059669|10b981|0f766e|065f46)/i.test(stroke)) {
+        el.setAttribute('stroke', '#111111');
       }
-      const [regBuf, boldBuf] = await Promise.all([
-        regRes.arrayBuffer(),
-        boldRes.arrayBuffer(),
-      ]);
-      cachedPolishFonts = {
-        regular: arrayBufferToBase64(regBuf),
-        bold: arrayBufferToBase64(boldBuf),
-      };
-    }
-
-    doc.addFileToVFS('LiberationSans-Regular.ttf', cachedPolishFonts.regular);
-    doc.addFont('LiberationSans-Regular.ttf', 'LiberationSans', 'normal');
-    doc.addFileToVFS('LiberationSans-Bold.ttf', cachedPolishFonts.bold);
-    doc.addFont('LiberationSans-Bold.ttf', 'LiberationSans', 'bold');
-    doc.setFont('LiberationSans', 'normal');
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export async function captureSvgSnapshot(
-  svgEl: SVGSVGElement | null | undefined
-): Promise<{ dataUrl: string; aspectRatio: number } | null> {
-  if (!svgEl) return null;
-  return svgElementToPngDataUrl(svgEl);
-}
-
-async function svgElementToPngDataUrl(
-  svgEl: SVGSVGElement
-): Promise<{ dataUrl: string; aspectRatio: number } | null> {
-  try {
-    const viewBox = svgEl.viewBox?.baseVal;
-    const vbW = viewBox && viewBox.width > 0 ? viewBox.width : 480;
-    const vbH = viewBox && viewBox.height > 0 ? viewBox.height : 400;
-    const aspectRatio = vbW / vbH;
-
-    // Clone SVG with explicit width/height attributes for crisp 3x print rendering
-    const cloned = svgEl.cloneNode(true) as SVGSVGElement;
-    const targetW = 1440;
-    const targetH = Math.round(targetW / aspectRatio);
-    cloned.setAttribute('width', String(targetW));
-    cloned.setAttribute('height', String(targetH));
+      if (fill && /^#(047857|059669|10b981|0f766e|065f46)/i.test(fill)) {
+        el.setAttribute('fill', '#111111');
+      }
+      if (fill && /^#(ecfdf5|d1fae5)/i.test(fill)) {
+        el.setAttribute('fill', '#f2f2f2');
+      }
+    });
 
     const serializer = new XMLSerializer();
-    const svgString = serializer.serializeToString(cloned);
+    const svgString = serializer.serializeToString(clone);
     const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(svgBlob);
-    return await new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.filter = 'grayscale(100%) contrast(135%)';
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          URL.revokeObjectURL(url);
-          resolve({ dataUrl: canvas.toDataURL('image/png'), aspectRatio });
-        } else {
-          URL.revokeObjectURL(url);
-          resolve(null);
-        }
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(url);
-        resolve(null);
-      };
-      img.src = url;
-    });
+
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        image.src = url;
+      });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = widthPx;
+      canvas.height = heightPx;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, widthPx, heightPx);
+      ctx.filter = 'grayscale(100%) contrast(120%)';
+      ctx.drawImage(img, 0, 0, widthPx, heightPx);
+      return canvas.toDataURL('image/png');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   } catch {
     return null;
   }
 }
+
+export async function captureSvgSnapshot(
+  svgElement: SVGSVGElement | null | undefined
+): Promise<{ dataUrl: string; aspectRatio: number } | null> {
+  if (!svgElement) return null;
+  let widthPx = 1280;
+  let heightPx = 880;
+  const vb = svgElement.getAttribute('viewBox');
+  if (vb) {
+    const parts = vb
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
+    if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+      const ratio = parts[2] / parts[3];
+      widthPx = 1280;
+      heightPx = Math.max(400, Math.round(widthPx / ratio));
+    }
+  }
+  const dataUrl = await renderSvgToMonochromePngDataUrl(svgElement, widthPx, heightPx);
+  if (!dataUrl) return null;
+  return {
+    dataUrl,
+    aspectRatio: widthPx / heightPx,
+  };
+}
+
+/**
+ * Converts any raster data URL (sketch or uploaded customer photo) to a crisp monochrome PNG
+ * along with its natural dimensions for aspect-ratio-safe PDF placement.
+ */
+async function convertDataUrlToMonochromePng(
+  dataUrl: string | null | undefined
+): Promise<{ dataUrl: string; width: number; height: number } | null> {
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) return null;
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = dataUrl;
+    });
+
+    const maxDim = 1400;
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const width = Math.max(1, Math.round((img.naturalWidth || 1000) * scale));
+    const height = Math.max(1, Math.round((img.naturalHeight || 700) * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.filter = 'grayscale(100%) contrast(115%)';
+    ctx.drawImage(img, 0, 0, width, height);
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      width,
+      height,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// ============================================================================
+// UNIFIED MONOCHROME DOCUMENT PRIMITIVES (Shared across ALL Single & Cart PDFs)
+// ============================================================================
+
+const PAGE_MARGIN = 12;
+const PAGE_WIDTH = 210;
+const CONTENT_WIDTH = PAGE_WIDTH - PAGE_MARGIN * 2; // 186mm
+
+// Consistent 6-column widths summing to 186mm
+const UNIFIED_COL_WIDTHS = {
+  lp: 11,
+  ref: 24,
+  opis: 82,
+  cena: 22,
+  ilosc: 22,
+  wartosc: 25,
+} as const;
+
+interface UnifiedHeaderParams {
+  badge: string;
+  subtitle: string;
+  storeNumer: string;
+  storeName: string;
+  today: string;
+  orderStatusText: string;
+}
+
+/**
+ * Draws the identical top header bar on every PDF page (single or collective).
+ * Returns the next Y coordinate below the header divider.
+ */
+function drawUnifiedHeader(doc: jsPDF, p: UnifiedHeaderParams): number {
+  const margin = PAGE_MARGIN;
+
+  // Top solid black accent bar (1.2mm)
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(1.2);
+  doc.line(margin, 10, PAGE_WIDTH - margin, 10);
+
+  // Left: Szycie+ brand + bold uppercase badge + subtitle
+  doc.setFont(FONT_NAME, 'bold');
+  doc.setFontSize(17);
+  doc.setTextColor(0, 0, 0);
+  doc.text('Szycie+', margin, 17.8);
+
+  doc.setFont(FONT_NAME, 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(25, 25, 25);
+  doc.text(p.badge, margin + 25.5, 17.8);
+
+  doc.setFont(FONT_NAME, 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(75, 75, 75);
+  doc.text(p.subtitle, margin, 22.8);
+
+  // Right: Store number + name, issue date, order number / quote status
+  doc.setFont(FONT_NAME, 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(0, 0, 0);
+  doc.text(`Sklep ${p.storeNumer} ${p.storeName}`, PAGE_WIDTH - margin, 15.2, { align: 'right' });
+
+  doc.setFont(FONT_NAME, 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(45, 45, 45);
+  doc.text(`Data wystawienia: ${p.today}`, PAGE_WIDTH - margin, 19.6, { align: 'right' });
+
+  doc.setFont(FONT_NAME, 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(0, 0, 0);
+  doc.text(p.orderStatusText, PAGE_WIDTH - margin, 23.8, { align: 'right' });
+
+  // Bottom crisp header divider
+  doc.setDrawColor(160, 160, 160);
+  doc.setLineWidth(0.35);
+  doc.line(margin, 26.2, PAGE_WIDTH - margin, 26.2);
+
+  return 29.5;
+}
+
+/**
+ * Draws the unified rounded Configuration/Specification box and optional Seamstress Notes box.
+ * Returns the next Y coordinate below the boxes.
+ */
+function drawUnifiedSpecAndNotes(
+  doc: jsPDF,
+  startY: number,
+  params: {
+    titleLine: string;
+    detailText?: string;
+    notesLabel?: string;
+    notesText?: string;
+  }
+): number {
+  const margin = PAGE_MARGIN;
+  let y = startY;
+
+  doc.setFont(FONT_NAME, 'bold');
+  doc.setFontSize(9.5);
+  const titleLines = doc.splitTextToSize(params.titleLine, CONTENT_WIDTH - 8);
+
+  doc.setFont(FONT_NAME, 'normal');
+  doc.setFontSize(8);
+  const detailLines = params.detailText?.trim()
+    ? doc.splitTextToSize(params.detailText.trim(), CONTENT_WIDTH - 8)
+    : [];
+
+  const titleHeight = titleLines.length * 4.2;
+  const detailHeight = detailLines.length > 0 ? detailLines.length * 3.8 + 1.2 : 0;
+  const specBoxHeight = Math.max(12.5, 4.8 + titleHeight + detailHeight + 2.2);
+
+  doc.setFillColor(250, 250, 250);
+  doc.setDrawColor(30, 30, 30);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(margin, y, CONTENT_WIDTH, specBoxHeight, 1.5, 1.5, 'FD');
+
+  doc.setFont(FONT_NAME, 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(0, 0, 0);
+  doc.text(titleLines, margin + 4, y + 5.6);
+
+  if (detailLines.length > 0) {
+    doc.setFont(FONT_NAME, 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(35, 35, 35);
+    doc.text(detailLines, margin + 4, y + 5.6 + titleHeight + 0.8);
+  }
+
+  y += specBoxHeight + 2.8;
+
+  const cleanNotes = params.notesText?.trim() || '';
+  if (cleanNotes) {
+    doc.setFont(FONT_NAME, 'normal');
+    doc.setFontSize(8);
+    const noteLines = doc.splitTextToSize(cleanNotes, CONTENT_WIDTH - 8).slice(0, 4);
+    const notesBoxHeight = Math.max(10.5, 5.8 + noteLines.length * 3.8 + 2);
+
+    doc.setFillColor(244, 244, 245);
+    doc.setDrawColor(40, 40, 40);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(margin, y, CONTENT_WIDTH, notesBoxHeight, 1.5, 1.5, 'FD');
+
+    doc.setFont(FONT_NAME, 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(0, 0, 0);
+    doc.text(params.notesLabel || 'UWAGI DLA KRAWCOWEJ:', margin + 4, y + 4.4);
+
+    doc.setFont(FONT_NAME, 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(15, 15, 15);
+    doc.text(noteLines, margin + 4, y + 8.4);
+
+    y += notesBoxHeight + 3;
+  }
+
+  return y;
+}
+
+/**
+ * Draws the unified 6-column dark-header cost table for a single project (used in both single PDFs & cart project cards).
+ * Returns the finalY right below the table.
+ */
+function drawUnifiedProjectCostTable(
+  doc: jsPDF,
+  autoTable: (typeof import('jspdf-autotable'))['default'],
+  startY: number,
+  params: {
+    items: QuoteLineItem[];
+    totalAmount: number;
+    totalLabel: string;
+    compact?: boolean;
+  }
+): number {
+  const margin = PAGE_MARGIN;
+  const isCompact = params.compact ?? params.items.length > 6;
+
+  autoTable(doc, {
+    startY,
+    margin: { left: margin, right: margin },
+    head: [['Lp.', 'Referencja', 'Opis pozycji', 'Cena jedn.', 'Ilość', 'Wartość']],
+    body: params.items.map((item, idx) => [
+      String(idx + 1),
+      item.referencja || '—',
+      item.opis,
+      formatPln(item.cenaJednostkowa),
+      formatLineItemQuantity(item),
+      formatPln(item.suma),
+    ]),
+    foot: [
+      [
+        {
+          content: params.totalLabel,
+          colSpan: 5,
+          styles: { halign: 'right', fontStyle: 'bold', fontSize: 9 },
+        },
+        {
+          content: formatPln(params.totalAmount),
+          styles: { halign: 'right', fontStyle: 'bold', fontSize: 10 },
+        },
+      ],
+    ],
+    theme: 'grid',
+    styles: {
+      font: FONT_NAME,
+      fontSize: isCompact ? 7.8 : 8.3,
+      cellPadding: isCompact ? 1.8 : 2.3,
+      textColor: [15, 15, 15],
+      lineColor: [185, 185, 185],
+      lineWidth: 0.2,
+      valign: 'middle',
+    },
+    headStyles: {
+      fillColor: [25, 25, 25],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 8,
+      lineColor: [25, 25, 25],
+      lineWidth: 0.3,
+    },
+    footStyles: {
+      fillColor: [245, 245, 245],
+      textColor: [0, 0, 0],
+      lineColor: [20, 20, 20],
+      lineWidth: 0.4,
+    },
+    columnStyles: {
+      0: { cellWidth: UNIFIED_COL_WIDTHS.lp, halign: 'center' },
+      1: { cellWidth: UNIFIED_COL_WIDTHS.ref, fontStyle: 'bold' },
+      2: { cellWidth: UNIFIED_COL_WIDTHS.opis },
+      3: { cellWidth: UNIFIED_COL_WIDTHS.cena, halign: 'right' },
+      4: { cellWidth: UNIFIED_COL_WIDTHS.ilosc, halign: 'right' },
+      5: { cellWidth: UNIFIED_COL_WIDTHS.wartosc, halign: 'right', fontStyle: 'bold' },
+    },
+  });
+
+  const lastTable = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable;
+  return lastTable?.finalY ?? startY + 45;
+}
+
+/**
+ * Draws the framed technical visualization / sketch (or 5mm handwritten grid when emptyGrid is true).
+ */
+function drawUnifiedVisualFrame(
+  doc: jsPDF,
+  params: {
+    startY: number;
+    maxBottomY: number;
+    label: string;
+    image?: { dataUrl: string; width: number; height: number } | null;
+    emptyGrid?: boolean;
+  }
+): void {
+  const margin = PAGE_MARGIN;
+  const labelY = params.startY;
+  const boxTopY = labelY + 2.5;
+  const availableHeight = params.maxBottomY - boxTopY;
+
+  if (availableHeight < 28) return;
+
+  doc.setFont(FONT_NAME, 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(0, 0, 0);
+  doc.text(params.label, margin, labelY);
+
+  if (params.image) {
+    const imgPadding = 2.5;
+    const maxW = CONTENT_WIDTH - imgPadding * 2;
+    const maxH = availableHeight - imgPadding * 2;
+    const imgRatio = params.image.width / Math.max(1, params.image.height);
+
+    let drawW = maxW;
+    let drawH = drawW / imgRatio;
+    if (drawH > maxH) {
+      drawH = maxH;
+      drawW = drawH * imgRatio;
+    }
+
+    const boxHeight = Math.min(availableHeight, drawH + imgPadding * 2);
+    const drawX = margin + (CONTENT_WIDTH - drawW) / 2;
+    const drawY = boxTopY + (boxHeight - drawH) / 2;
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(160, 160, 160);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(margin, boxTopY, CONTENT_WIDTH, boxHeight, 1.5, 1.5, 'FD');
+
+    doc.addImage(params.image.dataUrl, 'PNG', drawX, drawY, drawW, drawH);
+    return;
+  }
+
+  if (params.emptyGrid) {
+    const boxHeight = availableHeight;
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(130, 130, 130);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(margin, boxTopY, CONTENT_WIDTH, boxHeight, 1.5, 1.5, 'FD');
+
+    doc.setDrawColor(220, 220, 220);
+    doc.setLineWidth(0.15);
+    const gridStep = 5;
+    for (let gx = margin + gridStep; gx < margin + CONTENT_WIDTH; gx += gridStep) {
+      doc.line(gx, boxTopY + 0.5, gx, boxTopY + boxHeight - 0.5);
+    }
+    for (let gy = boxTopY + gridStep; gy < boxTopY + boxHeight; gy += gridStep) {
+      doc.line(margin + 0.5, gy, margin + CONTENT_WIDTH - 0.5, gy);
+    }
+  }
+}
+
+/**
+ * Draws the standard footer disclaimer + two signature lines pinned to the bottom of the A4 page.
+ */
+function drawUnifiedFooterSignatures(
+  doc: jsPDF,
+  params: {
+    noteText: string;
+    clientSignatureLabel: string;
+    pageNumberLabel?: string;
+  }
+): void {
+  const margin = PAGE_MARGIN;
+  const footerDividerY = 262;
+
+  doc.setDrawColor(150, 150, 150);
+  doc.setLineWidth(0.3);
+  doc.line(margin, footerDividerY, PAGE_WIDTH - margin, footerDividerY);
+
+  doc.setFont(FONT_NAME, 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(60, 60, 60);
+  const noteLines = doc.splitTextToSize(params.noteText, CONTENT_WIDTH);
+  doc.text(noteLines, margin, footerDividerY + 4.2);
+
+  const sigY = 281;
+  doc.setDrawColor(40, 40, 40);
+  doc.setLineWidth(0.3);
+  doc.line(margin, sigY, margin + 72, sigY);
+  doc.line(PAGE_WIDTH - margin - 72, sigY, PAGE_WIDTH - margin, sigY);
+
+  doc.setFont(FONT_NAME, 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(40, 40, 40);
+  doc.text('Podpis doradcy sklepu', margin + 36, sigY + 3.8, { align: 'center' });
+  doc.text(params.clientSignatureLabel, PAGE_WIDTH - margin - 36, sigY + 3.8, { align: 'center' });
+
+  if (params.pageNumberLabel) {
+    doc.setFontSize(7);
+    doc.setTextColor(110, 110, 110);
+    doc.text(params.pageNumberLabel, PAGE_WIDTH - margin, 290, { align: 'right' });
+  }
+}
+
+/**
+ * Draws a clean, quiet bottom footer on intermediate technical cards in a collective cart PDF.
+ */
+function drawCardPageFooter(
+  doc: jsPDF,
+  pageIndex: number,
+  totalPages: number,
+  projectNumber: number
+): void {
+  const margin = PAGE_MARGIN;
+  doc.setDrawColor(180, 180, 180);
+  doc.setLineWidth(0.25);
+  doc.line(margin, 283, PAGE_WIDTH - margin, 283);
+
+  doc.setFont(FONT_NAME, 'normal');
+  doc.setFontSize(7.3);
+  doc.setTextColor(90, 90, 90);
+  doc.text(
+    `Karta techniczna projektu #${projectNumber} · Podsumowanie kosztów całego zlecenia znajduje się na ostatniej stronie.`,
+    margin,
+    287.5
+  );
+  doc.text(`Strona ${pageIndex} z ${totalPages}`, PAGE_WIDTH - margin, 287.5, { align: 'right' });
+}
+
+// ============================================================================
+// 1. SINGLE PROJECT PDF (Szycie / Skracanie / Poszewka na suwak)
+// ============================================================================
 
 export async function exportQuoteToPdf(params: {
   storeName: string;
@@ -126,7 +570,7 @@ export async function exportQuoteToPdf(params: {
   orderNumber?: string;
   type: CurtainType;
   style: CurtainStyle;
-  mode?: CalculatorMode;
+  mode?: 'szycie' | 'skracanie';
   shorteningSide?: ShorteningSide;
   customHeaderBadge?: string;
   customConfigTitle?: string;
@@ -137,323 +581,86 @@ export async function exportQuoteToPdf(params: {
   totalAmount: number;
   svgElement?: SVGSVGElement | null;
 }): Promise<void> {
-  const {
-    storeName,
-    storeNumer,
-    orderNumber,
-    type,
-    style,
-    mode = 'szycie',
-    shorteningSide = 'dol',
-    customHeaderBadge,
-    customConfigTitle,
-    customFilePrefix,
-    dimensionsSummary,
-    seamstressNotes,
-    items,
-    totalAmount,
-    svgElement,
-  } = params;
-  const isShortening = mode === 'skracanie';
+  const [{ jsPDF }, { default: autoTable }, fonts] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+    loadPolishFonts(),
+  ]);
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const hasUtf8Font = await ensurePolishFonts(doc);
-  const fontFamily = hasUtf8Font ? 'LiberationSans' : 'helvetica';
-  const txt = (s: string) => (hasUtf8Font ? s : toAsciiFallback(s));
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+  registerPolishFont(doc, fonts);
 
-  const pageW = 210;
-  const marginX = 14;
-  const contentW = pageW - marginX * 2;
   const today = new Date().toLocaleDateString('pl-PL');
+  const isShortening = params.mode === 'skracanie';
+  const shorteningSideLabel = params.shorteningSide === 'gora' ? 'od góry' : 'od dołu';
 
-  // Top crisp black header rule
-  doc.setFillColor(0, 0, 0);
-  doc.rect(marginX, 10, contentW, 1.2, 'F');
+  const headerBadge =
+    params.customHeaderBadge ||
+    (isShortening ? 'USŁUGA SKRACANIA GOTOWCA' : 'USŁUGA SZYCIA NA WYMIAR');
 
-  // Clean High-Contrast Monochrome Header
-  doc.setTextColor(0, 0, 0);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(17);
-  doc.text('Szycie+', marginX, 19.5);
-
-  doc.setTextColor(30, 30, 30);
-  doc.setFontSize(8.5);
-  doc.text(
-    txt(
-      customHeaderBadge ||
-        (isShortening ? 'USŁUGA SKRACANIA GOTOWCA' : 'USŁUGA SZYCIA NA WYMIAR')
-    ),
-    marginX + 27,
-    19.5
-  );
-
-  doc.setTextColor(64, 64, 64);
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(9.5);
-  doc.text(txt('Wycena i specyfikacja techniczna dla klienta'), marginX, 24.8);
-
-  // Right-aligned store & document info
-  doc.setTextColor(0, 0, 0);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(10);
-  doc.text(txt(`Sklep ${storeNumer} ${storeName}`), pageW - marginX, 18, {
-    align: 'right',
-  });
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(8.8);
-  doc.setTextColor(40, 40, 40);
-  doc.text(txt(`Data wystawienia: ${today}`), pageW - marginX, 22.8, { align: 'right' });
-  doc.setFont(fontFamily, 'bold');
-  doc.setTextColor(0, 0, 0);
-  doc.text(
-    txt(orderNumber ? `Nr zlecenia: #${orderNumber}` : 'Wycena wstępna'),
-    pageW - marginX,
-    27,
-    { align: 'right' }
-  );
-
-  // Header divider
-  doc.setDrawColor(160, 160, 160);
-  doc.setLineWidth(0.35);
-  doc.line(marginX, 29.8, pageW - marginX, 29.8);
-
-  // Project Specification Box (crisp B&W bordered)
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(8.8);
-  const summaryLines = doc.splitTextToSize(txt(dimensionsSummary), contentW - 7) as string[];
-  const specBoxH = Math.max(16, 11 + summaryLines.length * 4.1);
-
-  doc.setFillColor(250, 250, 250);
-  doc.setDrawColor(30, 30, 30);
-  doc.setLineWidth(0.35);
-  doc.roundedRect(marginX, 33, contentW, specBoxH, 1.5, 1.5, 'FD');
-
-  doc.setTextColor(0, 0, 0);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(10);
   const configTitle =
-    customConfigTitle ||
+    params.customConfigTitle ||
     (isShortening
-      ? shorteningSide === 'gora'
-        ? `Konfiguracja: ${type} · Skracanie od góry (${style})`
-        : `Konfiguracja: ${type} · Skracanie od dołu`
-      : `Konfiguracja: ${type} · ${style}`);
-  doc.text(txt(configTitle), marginX + 3.5, 38.8);
+      ? `Konfiguracja: Skracanie gotowca (${shorteningSideLabel}) · ${params.type}`
+      : `Konfiguracja: ${params.type} · ${params.style}`);
 
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(8.8);
-  doc.setTextColor(25, 25, 25);
-  doc.text(summaryLines, marginX + 3.5, 44);
+  const orderStatusText = params.orderNumber
+    ? `Nr zlecenia: #${params.orderNumber}`
+    : 'Wycena wstępna';
 
-  let nextSectionY = 33 + specBoxH + 6;
-
-  // Optional Seamstress Notes Box (monochrome high-contrast)
-  const trimmedNotes = seamstressNotes?.trim();
-  if (trimmedNotes) {
-    doc.setFont(fontFamily, 'normal');
-    doc.setFontSize(8.6);
-    const noteLines = doc.splitTextToSize(txt(trimmedNotes), contentW - 7) as string[];
-    const clampedLines = noteLines.slice(0, 5);
-    const notesBoxTopY = 33 + specBoxH + 2.5;
-    const notesBoxH = 8.5 + clampedLines.length * 4;
-
-    doc.setFillColor(244, 244, 245);
-    doc.setDrawColor(30, 30, 30);
-    doc.roundedRect(marginX, notesBoxTopY, contentW, notesBoxH, 1.5, 1.5, 'FD');
-
-    doc.setTextColor(0, 0, 0);
-    doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(8.2);
-    doc.text(txt('UWAGI DLA KRAWCOWEJ / DO ZLECENIA:'), marginX + 3.5, notesBoxTopY + 4.8);
-
-    doc.setTextColor(20, 20, 20);
-    doc.setFont(fontFamily, 'normal');
-    doc.setFontSize(8.6);
-    doc.text(clampedLines, marginX + 3.5, notesBoxTopY + 9.2);
-
-    nextSectionY = notesBoxTopY + notesBoxH + 5.5;
-  }
-
-  // Section 1: Cost Breakdown Table (high-contrast monochrome)
-  doc.setTextColor(0, 0, 0);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(9.5);
-  doc.text(txt('1. KOSZTORYS MATERIAŁÓW I USŁUG'), marginX, nextSectionY);
-
-  autoTable(doc, {
-    startY: nextSectionY + 2.2,
-    margin: { left: marginX, right: marginX },
-    head: [[txt('Lp.'), txt('Referencja'), txt('Opis pozycji'), txt('Cena jedn.'), txt('Ilość'), txt('Wartość')]],
-    body: items.map((item, idx) => [
-      String(idx + 1),
-      txt(item.referencja),
-      txt(item.opis),
-      txt(`${item.cenaJednostkowa.toFixed(2).replace('.', ',')} zł`),
-      txt(formatLineItemQuantity(item)),
-      txt(`${item.suma.toFixed(2).replace('.', ',')} zł`),
-    ]),
-    foot: [
-      [
-        '',
-        '',
-        '',
-        '',
-        txt('SUMA BRUTTO:'),
-        txt(`${totalAmount.toFixed(2).replace('.', ',')} zł`),
-      ],
-    ],
-    theme: 'grid',
-    headStyles: {
-      fillColor: [240, 240, 240],
-      textColor: [0, 0, 0],
-      lineColor: [30, 30, 30],
-      lineWidth: 0.35,
-      font: fontFamily,
-      fontSize: 8.5,
-      fontStyle: 'bold',
-      cellPadding: 2.2,
-    },
-    footStyles: {
-      fillColor: [240, 240, 240],
-      textColor: [0, 0, 0],
-      lineColor: [0, 0, 0],
-      lineWidth: 0.4,
-      font: fontFamily,
-      fontStyle: 'bold',
-      fontSize: 9.8,
-      cellPadding: 2.6,
-    },
-    alternateRowStyles: {
-      fillColor: [255, 255, 255],
-    },
-    styles: {
-      font: fontFamily,
-      fontSize: 8.5,
-      cellPadding: items.length > 6 ? 1.7 : 2.1,
-      lineColor: [180, 180, 180],
-      lineWidth: 0.2,
-      textColor: [0, 0, 0],
-    },
-    columnStyles: {
-      0: { halign: 'center', cellWidth: 10 },
-      1: { cellWidth: 24, fontStyle: 'bold' },
-      3: { halign: 'right', cellWidth: 24 },
-      4: { halign: 'right', cellWidth: 30 },
-      5: { halign: 'right', cellWidth: 26, fontStyle: 'bold' },
-    },
+  let cursorY = drawUnifiedHeader(doc, {
+    badge: headerBadge,
+    subtitle: 'Wycena i specyfikacja techniczna dla klienta',
+    storeNumer: params.storeNumer,
+    storeName: params.storeName,
+    today,
+    orderStatusText,
   });
 
-  const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 125;
-
-  // Section 2: Technical Visualization (exact aspect ratio, fitted neatly above footer)
-  const footerTopY = 262;
-  if (svgElement) {
-    const rendered = await svgElementToPngDataUrl(svgElement);
-    if (rendered) {
-      const sectionTitleY = finalY + 8;
-      const boxTopY = sectionTitleY + 2.5;
-      const availableH = footerTopY - boxTopY - 4;
-      if (availableH >= 48) {
-        doc.setTextColor(0, 0, 0);
-        doc.setFont(fontFamily, 'bold');
-        doc.setFontSize(9.5);
-        doc.text(txt('2. WIZUALIZACJA TECHNICZNA PRODUKTU'), marginX, sectionTitleY);
-
-        const maxImgH = Math.min(108, availableH - 6);
-        const maxImgW = Math.min(138, contentW - 10);
-        let drawH = maxImgH;
-        let drawW = drawH * rendered.aspectRatio;
-        if (drawW > maxImgW) {
-          drawW = maxImgW;
-          drawH = drawW / rendered.aspectRatio;
-        }
-
-        const boxH = drawH + 6;
-        doc.setDrawColor(120, 120, 120);
-        doc.setFillColor(255, 255, 255);
-        doc.roundedRect(marginX, boxTopY, contentW, boxH, 1.5, 1.5, 'FD');
-
-        const imgX = marginX + (contentW - drawW) / 2;
-        const imgY = boxTopY + 3;
-        doc.addImage(rendered.dataUrl, 'PNG', imgX, imgY, drawW, drawH);
-      }
-    }
-  }
-
-  // Footer note & client/advisor signature lines
-  doc.setDrawColor(80, 80, 80);
-  doc.setLineWidth(0.35);
-  doc.line(marginX, footerTopY, pageW - marginX, footerTopY);
-
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(7.6);
-  doc.setTextColor(40, 40, 40);
-  doc.text(
-    txt(
-      'Wycena ma charakter kalkulacyjny. Prosimy o sprawdzenie wymiarów, stylu zawieszenia oraz punktu pomiaru wysokości przed przekazaniem zlecenia do realizacji.'
-    ),
-    marginX,
-    footerTopY + 4.5,
-    { maxWidth: contentW }
-  );
-
-  const sigY = 281;
-  doc.setDrawColor(30, 30, 30);
-  doc.setLineWidth(0.35);
-  doc.line(marginX, sigY, marginX + 76, sigY);
-  doc.line(pageW - marginX - 76, sigY, pageW - marginX, sigY);
-
-  doc.setFontSize(8);
-  doc.setTextColor(20, 20, 20);
-  doc.text(txt('Podpis doradcy sklepu'), marginX + 38, sigY + 4.5, { align: 'center' });
-  doc.text(txt('Podpis klienta (akceptacja wymiarów i kosztorysu)'), pageW - marginX - 38, sigY + 4.5, {
-    align: 'center',
+  cursorY = drawUnifiedSpecAndNotes(doc, cursorY, {
+    titleLine: configTitle,
+    detailText: params.dimensionsSummary,
+    notesLabel: 'UWAGI DLA KRAWCOWEJ:',
+    notesText: params.seamstressNotes,
   });
 
-  const fileName = orderNumber
-    ? `zlecenie_${orderNumber}.pdf`
-    : customFilePrefix
-      ? `${customFilePrefix}_${today.replace(/\./g, '-')}.pdf`
-      : isShortening
-        ? `skracanie_${toAsciiFallback(type)}_${shorteningSide}_${today.replace(/\./g, '-')}.pdf`
-        : `wycena_${toAsciiFallback(type)}_${toAsciiFallback(style)}_${today.replace(/\./g, '-')}.pdf`;
-  doc.save(fileName);
-}
+  const tableEndY = drawUnifiedProjectCostTable(doc, autoTable, cursorY, {
+    items: params.items,
+    totalAmount: params.totalAmount,
+    totalLabel: 'SUMA BRUTTO:',
+  });
 
-async function rasterizeImageMonochrome(
-  srcUrl: string
-): Promise<{ dataUrl: string; aspectRatio: number } | null> {
-  try {
-    return await new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        const w = img.naturalWidth || 840;
-        const h = img.naturalHeight || 640;
-        const aspectRatio = w / h;
-        const maxW = 1260;
-        const targetW = Math.min(maxW, w);
-        const targetH = Math.round(targetW / aspectRatio);
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(null);
-          return;
-        }
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, targetW, targetH);
-        ctx.filter = 'grayscale(100%) contrast(120%)';
-        ctx.drawImage(img, 0, 0, targetW, targetH);
-        resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.85), aspectRatio });
-      };
-      img.onerror = () => resolve(null);
-      img.src = srcUrl;
+  // Monochrome Technical Visualization (fits cleanly above footer at y=262)
+  const svgPng = await renderSvgToMonochromePngDataUrl(params.svgElement);
+  if (svgPng) {
+    drawUnifiedVisualFrame(doc, {
+      startY: tableEndY + 6.5,
+      maxBottomY: 258,
+      label: 'WIZUALIZACJA TECHNICZNA / SZKIC',
+      image: { dataUrl: svgPng, width: 1280, height: 880 },
     });
-  } catch {
-    return null;
   }
+
+  drawUnifiedFooterSignatures(doc, {
+    noteText:
+      'Wycena ma charakter kalkulacyjny na podstawie podanych wymiarów i wybranych materiałów. Prosimy o sprawdzenie wymiarów oraz pozycji kosztorysu przed akceptacją zlecenia.',
+    clientSignatureLabel: 'Podpis klienta (akceptacja wymiarów i kosztorysu)',
+  });
+
+  const safeOrder = params.orderNumber ? `_${params.orderNumber.replace(/[^a-zA-Z0-9_-]/g, '')}` : '';
+  const safeDate = today.replace(/\./g, '-');
+  const filePrefix =
+    params.customFilePrefix || (isShortening ? 'skracanie_gotowca' : 'wycena_szycia');
+  doc.save(`${filePrefix}_${params.storeNumer}${safeOrder}_${safeDate}.pdf`);
 }
+
+// ============================================================================
+// 2. SINGLE CUSTOM SERVICE PDF (Usługa niestandardowa)
+// ============================================================================
 
 export async function exportCustomQuoteToPdf(params: {
   storeName: string;
@@ -467,638 +674,339 @@ export async function exportCustomQuoteToPdf(params: {
   totalAmount: number;
   sketchImageUrl?: string | null;
 }): Promise<void> {
-  const {
-    storeName,
-    storeNumer,
-    orderNumber,
-    title,
-    dimensionsText,
-    quantity,
-    seamstressNotes,
-    items,
-    totalAmount,
-    sketchImageUrl,
-  } = params;
+  const [{ jsPDF }, { default: autoTable }, fonts] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+    loadPolishFonts(),
+  ]);
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const hasUtf8Font = await ensurePolishFonts(doc);
-  const fontFamily = hasUtf8Font ? 'LiberationSans' : 'helvetica';
-  const txt = (s: string) => (hasUtf8Font ? s : toAsciiFallback(s));
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+  registerPolishFont(doc, fonts);
 
-  const pageW = 210;
-  const marginX = 14;
-  const contentW = pageW - marginX * 2;
   const today = new Date().toLocaleDateString('pl-PL');
-  const ilosc = Math.max(1, Math.round(quantity || 1));
+  const ilosc = Math.max(1, Math.round(params.quantity || 1));
+  const cleanTitle = params.title.trim() || 'Usługa krawiecka niestandardowa';
+  const cleanDims = params.dimensionsText?.trim() || '';
 
-  // Top crisp black rule
-  doc.setFillColor(0, 0, 0);
-  doc.rect(marginX, 10, contentW, 1.2, 'F');
+  const detailParts: string[] = [];
+  if (cleanDims) detailParts.push(`Wymiary / parametry: ${cleanDims}`);
+  detailParts.push(`Ilość: ${ilosc} ${odmianaSztuka(ilosc)}`);
 
-  doc.setTextColor(0, 0, 0);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(17);
-  doc.text('Szycie+', marginX, 19.5);
+  const orderStatusText = params.orderNumber
+    ? `Nr zlecenia: #${params.orderNumber}`
+    : 'Wycena wstępna';
 
-  doc.setTextColor(30, 30, 30);
-  doc.setFontSize(8.5);
-  doc.text(txt('USŁUGA NIESTANDARDOWA'), marginX + 27, 19.5);
-
-  doc.setTextColor(64, 64, 64);
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(9.5);
-  doc.text(txt('Wycena i specyfikacja zlecenia indywidualnego'), marginX, 24.8);
-
-  doc.setTextColor(0, 0, 0);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(10);
-  doc.text(txt(`Sklep ${storeNumer} ${storeName}`), pageW - marginX, 18, { align: 'right' });
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(8.8);
-  doc.setTextColor(40, 40, 40);
-  doc.text(txt(`Data wystawienia: ${today}`), pageW - marginX, 22.8, { align: 'right' });
-  doc.setFont(fontFamily, 'bold');
-  doc.setTextColor(0, 0, 0);
-  doc.text(
-    txt(orderNumber ? `Nr zlecenia: #${orderNumber}` : 'Wycena wstępna'),
-    pageW - marginX,
-    27,
-    { align: 'right' }
-  );
-
-  doc.setDrawColor(160, 160, 160);
-  doc.setLineWidth(0.35);
-  doc.line(marginX, 29.8, pageW - marginX, 29.8);
-
-  // Specification summary box
-  const cleanTitle = title.trim() || 'Usługa krawiecka niestandardowa';
-  const detailsText = [
-    dimensionsText?.trim() ? `Wymiary / parametry: ${dimensionsText.trim()}` : null,
-    `Ilość: ${ilosc} szt.`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(8.8);
-  const titleLines = doc.splitTextToSize(txt(cleanTitle), contentW - 7) as string[];
-  const detailLines = doc.splitTextToSize(txt(detailsText), contentW - 7) as string[];
-  const specBoxH = Math.max(16, 7 + titleLines.length * 4.4 + detailLines.length * 4.1);
-
-  doc.setFillColor(250, 250, 250);
-  doc.setDrawColor(30, 30, 30);
-  doc.setLineWidth(0.35);
-  doc.roundedRect(marginX, 33, contentW, specBoxH, 1.5, 1.5, 'FD');
-
-  doc.setTextColor(0, 0, 0);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(10);
-  doc.text(titleLines, marginX + 3.5, 38.8);
-
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(8.8);
-  doc.setTextColor(25, 25, 25);
-  doc.text(detailLines, marginX + 3.5, 38.8 + titleLines.length * 4.4 + 0.8);
-
-  let nextSectionY = 33 + specBoxH + 5.5;
-
-  const trimmedNotes = seamstressNotes?.trim();
-  if (trimmedNotes) {
-    doc.setFont(fontFamily, 'normal');
-    doc.setFontSize(8.6);
-    const noteLines = doc.splitTextToSize(txt(trimmedNotes), contentW - 7) as string[];
-    const clampedLines = noteLines.slice(0, 5);
-    const notesBoxTopY = 33 + specBoxH + 2.5;
-    const notesBoxH = 8.5 + clampedLines.length * 4;
-
-    doc.setFillColor(244, 244, 245);
-    doc.setDrawColor(30, 30, 30);
-    doc.roundedRect(marginX, notesBoxTopY, contentW, notesBoxH, 1.5, 1.5, 'FD');
-
-    doc.setTextColor(0, 0, 0);
-    doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(8.2);
-    doc.text(txt('UWAGI DLA KRAWCOWEJ / DO ZLECENIA:'), marginX + 3.5, notesBoxTopY + 4.8);
-
-    doc.setTextColor(20, 20, 20);
-    doc.setFont(fontFamily, 'normal');
-    doc.setFontSize(8.6);
-    doc.text(clampedLines, marginX + 3.5, notesBoxTopY + 9.2);
-
-    nextSectionY = notesBoxTopY + notesBoxH + 5.5;
-  }
-
-  // Section 1: Cost Breakdown Table
-  doc.setTextColor(0, 0, 0);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(9.5);
-  doc.text(txt('1. KOSZTORYS MATERIAŁÓW I USŁUG'), marginX, nextSectionY);
-
-  autoTable(doc, {
-    startY: nextSectionY + 2.2,
-    margin: { left: marginX, right: marginX },
-    head: [[txt('Lp.'), txt('Referencja'), txt('Opis pozycji'), txt('Cena jedn.'), txt('Ilość'), txt('Wartość')]],
-    body: items.map((item, idx) => [
-      String(idx + 1),
-      txt(item.referencja || '—'),
-      txt(item.opis),
-      txt(`${item.cenaJednostkowa.toFixed(2).replace('.', ',')} zł`),
-      txt(formatLineItemQuantity(item)),
-      txt(`${item.suma.toFixed(2).replace('.', ',')} zł`),
-    ]),
-    foot: [
-      [
-        '',
-        '',
-        '',
-        '',
-        txt('SUMA BRUTTO:'),
-        txt(`${totalAmount.toFixed(2).replace('.', ',')} zł`),
-      ],
-    ],
-    theme: 'grid',
-    headStyles: {
-      fillColor: [240, 240, 240],
-      textColor: [0, 0, 0],
-      lineColor: [30, 30, 30],
-      lineWidth: 0.35,
-      font: fontFamily,
-      fontSize: 8.5,
-      fontStyle: 'bold',
-      cellPadding: 2.2,
-    },
-    footStyles: {
-      fillColor: [240, 240, 240],
-      textColor: [0, 0, 0],
-      lineColor: [0, 0, 0],
-      lineWidth: 0.4,
-      font: fontFamily,
-      fontStyle: 'bold',
-      fontSize: 9.8,
-      cellPadding: 2.6,
-    },
-    alternateRowStyles: {
-      fillColor: [255, 255, 255],
-    },
-    styles: {
-      font: fontFamily,
-      fontSize: 8.5,
-      cellPadding: items.length > 6 ? 1.7 : 2.1,
-      lineColor: [180, 180, 180],
-      lineWidth: 0.2,
-      textColor: [0, 0, 0],
-    },
-    columnStyles: {
-      0: { halign: 'center', cellWidth: 10 },
-      1: { cellWidth: 24, fontStyle: 'bold' },
-      3: { halign: 'right', cellWidth: 24 },
-      4: { halign: 'right', cellWidth: 30 },
-      5: { halign: 'right', cellWidth: 26, fontStyle: 'bold' },
-    },
+  let cursorY = drawUnifiedHeader(doc, {
+    badge: 'USŁUGA NIESTANDARDOWA',
+    subtitle: 'Wycena i specyfikacja zlecenia indywidualnego',
+    storeNumer: params.storeNumer,
+    storeName: params.storeName,
+    today,
+    orderStatusText,
   });
 
-  const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 125;
-  const footerTopY = 262;
-  const sectionTitleY = finalY + 7.5;
-  const boxTopY = sectionTitleY + 2.5;
-  const availableH = footerTopY - boxTopY - 4;
-
-  // Section 2: Sketch / Photo OR Blank Grid Box for Handwriting
-  if (availableH >= 32) {
-    doc.setTextColor(0, 0, 0);
-    doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(9.5);
-    doc.text(
-      txt(
-        sketchImageUrl
-          ? '2. SZKIC TECHNICZNY / ZAŁĄCZONE ZDJĘCIE'
-          : '2. SZKIC TECHNICZNY / RYSUNEK ODRĘCZNY (MIEJSCE NA NOTATKI)'
-      ),
-      marginX,
-      sectionTitleY
-    );
-
-    const boxH = Math.min(110, availableH);
-    doc.setDrawColor(80, 80, 80);
-    doc.setFillColor(255, 255, 255);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(marginX, boxTopY, contentW, boxH, 1.5, 1.5, 'FD');
-
-    if (sketchImageUrl) {
-      const rendered = await rasterizeImageMonochrome(sketchImageUrl);
-      if (rendered) {
-        const maxImgH = boxH - 4;
-        const maxImgW = contentW - 4;
-        let drawH = maxImgH;
-        let drawW = drawH * rendered.aspectRatio;
-        if (drawW > maxImgW) {
-          drawW = maxImgW;
-          drawH = drawW / rendered.aspectRatio;
-        }
-        const imgX = marginX + (contentW - drawW) / 2;
-        const imgY = boxTopY + (boxH - drawH) / 2;
-        doc.addImage(rendered.dataUrl, 'JPEG', imgX, imgY, drawW, drawH);
-      }
-    } else {
-      // Crisp 5mm blank engineering grid for handwritten notes
-      doc.setDrawColor(218, 218, 218);
-      doc.setLineWidth(0.15);
-      for (let gx = marginX + 5; gx < marginX + contentW; gx += 5) {
-        doc.line(gx, boxTopY + 0.5, gx, boxTopY + boxH - 0.5);
-      }
-      for (let gy = boxTopY + 5; gy < boxTopY + boxH; gy += 5) {
-        doc.line(marginX + 0.5, gy, marginX + contentW - 0.5, gy);
-      }
-    }
-  }
-
-  // Footer note & signature lines
-  doc.setDrawColor(80, 80, 80);
-  doc.setLineWidth(0.35);
-  doc.line(marginX, footerTopY, pageW - marginX, footerTopY);
-
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(7.6);
-  doc.setTextColor(40, 40, 40);
-  doc.text(
-    txt(
-      'Wycena ma charakter kalkulacyjny. Prosimy o sprawdzenie zakresu prac, wymiarów oraz pozycji kosztorysu przed przekazaniem zlecenia do realizacji.'
-    ),
-    marginX,
-    footerTopY + 4.5,
-    { maxWidth: contentW }
-  );
-
-  const sigY = 281;
-  doc.setDrawColor(30, 30, 30);
-  doc.setLineWidth(0.35);
-  doc.line(marginX, sigY, marginX + 76, sigY);
-  doc.line(pageW - marginX - 76, sigY, pageW - marginX, sigY);
-
-  doc.setFontSize(8);
-  doc.setTextColor(20, 20, 20);
-  doc.text(txt('Podpis doradcy sklepu'), marginX + 38, sigY + 4.5, { align: 'center' });
-  doc.text(txt('Podpis klienta (akceptacja zakresu i kosztorysu)'), pageW - marginX - 38, sigY + 4.5, {
-    align: 'center',
+  cursorY = drawUnifiedSpecAndNotes(doc, cursorY, {
+    titleLine: `Przedmiot zlecenia: ${cleanTitle}`,
+    detailText: detailParts.join(' · '),
+    notesLabel: 'UWAGI DLA KRAWCOWEJ:',
+    notesText: params.seamstressNotes,
   });
 
-  const fileName = orderNumber
-    ? `zlecenie_${orderNumber}.pdf`
-    : `usluga_niestandardowa_${today.replace(/\./g, '-')}.pdf`;
-  doc.save(fileName);
+  const tableEndY = drawUnifiedProjectCostTable(doc, autoTable, cursorY, {
+    items: params.items,
+    totalAmount: params.totalAmount,
+    totalLabel: `SUMA BRUTTO (${ilosc} ${odmianaSztuka(ilosc)}):`,
+  });
+
+  const monoSketch = await convertDataUrlToMonochromePng(params.sketchImageUrl);
+  drawUnifiedVisualFrame(doc, {
+    startY: tableEndY + 6.5,
+    maxBottomY: 258,
+    label: monoSketch
+      ? 'WIZUALIZACJA TECHNICZNA / ZAŁĄCZONY SZKIC'
+      : 'SZKIC TECHNICZNY / RYSUNEK ODRĘCZNY (MIEJSCE NA NOTATKI)',
+    image: monoSketch,
+    emptyGrid: !monoSketch,
+  });
+
+  drawUnifiedFooterSignatures(doc, {
+    noteText:
+      'Wycena ma charakter kalkulacyjny na podstawie podanych parametrów i wybranych materiałów. Prosimy o sprawdzenie zakresu prac, wymiarów oraz pozycji kosztorysu przed akceptacją zlecenia.',
+    clientSignatureLabel: 'Podpis klienta (akceptacja zakresu i kosztorysu)',
+  });
+
+  const safeOrder = params.orderNumber ? `_${params.orderNumber.replace(/[^a-zA-Z0-9_-]/g, '')}` : '';
+  const safeDate = today.replace(/\./g, '-');
+  doc.save(`usluga_niestandardowa_${params.storeNumer}${safeOrder}_${safeDate}.pdf`);
 }
 
-/**
- * Exports a multi-project client cart into one unified A4 monochrome PDF:
- * - Page 1: Combined client order quote with all projects' items grouped cleanly + Grand Total + signatures
- * - Following pages: Dedicated technical sheet + SVG/sketch drawing for each project in the cart
- */
+// ============================================================================
+// 3. COLLECTIVE CLIENT CART PDF (Project Technical Cards FIRST -> Summary LAST)
+// ============================================================================
+
 export async function exportCartToPdf(params: {
   storeName: string;
   storeNumer: string;
   orderNumber?: string;
   projects: CartProjectItem[];
 }): Promise<void> {
-  const { storeName, storeNumer, orderNumber, projects } = params;
-  if (projects.length === 0) return;
+  if (params.projects.length === 0) return;
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const hasUtf8Font = await ensurePolishFonts(doc);
-  const fontFamily = hasUtf8Font ? 'LiberationSans' : 'helvetica';
-  const txt = (s: string) => (hasUtf8Font ? s : toAsciiFallback(s));
+  const [{ jsPDF }, { default: autoTable }, fonts] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+    loadPolishFonts(),
+  ]);
 
-  const pageW = 210;
-  const pageH = 297;
-  const marginX = 14;
-  const contentW = pageW - marginX * 2;
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+  registerPolishFont(doc, fonts);
+
   const today = new Date().toLocaleDateString('pl-PL');
-  const grandTotal = Number(
-    projects.reduce((acc, p) => acc + (Number(p.totalAmount) || 0), 0).toFixed(2)
+  const grandTotal = getCartGrandTotal(params.projects);
+  const projCount = params.projects.length;
+  const totalPages = projCount + 1;
+  const orderStatusText = params.orderNumber
+    ? `Nr zlecenia: #${params.orderNumber}`
+    : 'Wycena zbiorcza';
+
+  // Pre-convert all project preview images to crisp monochrome in parallel
+  const monoPreviews = await Promise.all(
+    params.projects.map((p) => convertDataUrlToMonochromePng(p.previewImageDataUrl))
   );
 
-  // --- PAGE 1: COMBINED SUMMARY QUOTE ---
-  doc.setFillColor(0, 0, 0);
-  doc.rect(marginX, 10, contentW, 1.2, 'F');
+  // ==========================================================================
+  // PAGES 1..N — INDIVIDUAL PROJECT TECHNICAL CARDS (FIRST)
+  // ==========================================================================
+  for (let i = 0; i < projCount; i++) {
+    if (i > 0) {
+      doc.addPage();
+    }
 
-  doc.setTextColor(0, 0, 0);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(17);
-  doc.text('Szycie+', marginX, 19.5);
+    const proj = params.projects[i];
+    const displayTitle = formatCartProjectDisplayTitle(proj);
+    const monoImg = monoPreviews[i];
 
-  doc.setTextColor(30, 30, 30);
-  doc.setFontSize(8.5);
-  doc.text(
-    txt(`ZBIORCZA WYCENA ZLECENIA (${projects.length} PROJ.)`),
-    marginX + 27,
-    19.5
-  );
+    let cardY = drawUnifiedHeader(doc, {
+      badge: `KARTA TECHNICZNA — PROJEKT #${i + 1} Z ${projCount}`,
+      subtitle: 'Wycena i specyfikacja techniczna dla klienta',
+      storeNumer: params.storeNumer,
+      storeName: params.storeName,
+      today,
+      orderStatusText,
+    });
 
-  doc.setTextColor(64, 64, 64);
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(9.2);
-  doc.text(txt('Podsumowanie kosztorysu wszystkich projektów klienta'), marginX, 24.8);
+    cardY = drawUnifiedSpecAndNotes(doc, cardY, {
+      titleLine: `Projekt #${i + 1}: ${displayTitle}`,
+      detailText:
+        proj.dimensionsSummary ||
+        `Ilość: ${proj.quantity} ${odmianaSztuka(proj.quantity)}`,
+      notesLabel: 'UWAGI DLA KRAWCOWEJ:',
+      notesText: proj.seamstressNotes,
+    });
 
-  doc.setTextColor(0, 0, 0);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(10);
-  doc.text(txt(`Sklep ${storeNumer} ${storeName}`), pageW - marginX, 18, { align: 'right' });
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(8.8);
-  doc.setTextColor(40, 40, 40);
-  doc.text(txt(`Data wystawienia: ${today}`), pageW - marginX, 22.8, { align: 'right' });
-  doc.setFont(fontFamily, 'bold');
-  doc.setTextColor(0, 0, 0);
-  doc.text(
-    txt(orderNumber ? `Nr zlecenia: #${orderNumber}` : 'Wycena zbiorcza'),
-    pageW - marginX,
-    27,
-    { align: 'right' }
-  );
+    const cardTableEndY = drawUnifiedProjectCostTable(doc, autoTable, cardY, {
+      items: proj.lineItems,
+      totalAmount: proj.totalAmount,
+      totalLabel: `SUMA PROJEKTU #${i + 1} (BRUTTO):`,
+    });
 
-  doc.setDrawColor(160, 160, 160);
-  doc.setLineWidth(0.35);
-  doc.line(marginX, 29.8, pageW - marginX, 29.8);
+    // Technical visualization / sketch (or 5mm handwritten grid for custom services without image)
+    if (monoImg) {
+      drawUnifiedVisualFrame(doc, {
+        startY: cardTableEndY + 6.5,
+        maxBottomY: 279,
+        label: 'WIZUALIZACJA TECHNICZNA / SZKIC',
+        image: monoImg,
+      });
+    } else if (proj.kind === 'niestandardowa') {
+      drawUnifiedVisualFrame(doc, {
+        startY: cardTableEndY + 6.5,
+        maxBottomY: 279,
+        label: 'SZKIC TECHNICZNY / RYSUNEK ODRĘCZNY (MIEJSCE NA NOTATKI)',
+        emptyGrid: true,
+      });
+    }
 
-  // Build grouped table rows: a subtle project subheader row followed by that project's line items
-  type TableRow = Array<string | { content: string; colSpan?: number; styles?: Record<string, unknown> }>;
-  const tableBody: TableRow[] = [];
+    drawCardPageFooter(doc, i + 1, totalPages, i + 1);
+  }
 
-  projects.forEach((proj, pIdx) => {
-    const kindDesc =
-      proj.kind === 'niestandardowa'
-        ? 'Usługa niestandardowa'
-        : proj.kind === 'poszewka'
-          ? 'Poszewka na suwak'
-          : proj.kind === 'skracanie'
-            ? proj.shorteningSide === 'gora'
-              ? `${proj.type} · Skracanie od góry (${proj.style})`
-              : `${proj.type} · Skracanie od dołu`
-            : `${proj.type} · ${proj.style}`;
+  // ==========================================================================
+  // FINAL PAGE (N+1) — COLLECTIVE COST SUMMARY & SIGNATURES (LAST)
+  // ==========================================================================
+  doc.addPage();
 
-    tableBody.push([
+  const summaryStartY = drawUnifiedHeader(doc, {
+    badge: `ZBIORCZA WYCENA ZLECENIA (${projCount} ${odmianaProjekt(projCount).toUpperCase()})`,
+    subtitle: 'Podsumowanie kosztorysu wszystkich projektów klienta',
+    storeNumer: params.storeNumer,
+    storeName: params.storeName,
+    today,
+    orderStatusText,
+  });
+
+  // Build grouped table rows: Project subheader + individual line items (k.1, k.2, ...)
+  type CellDef =
+    | string
+    | {
+        content: string;
+        colSpan?: number;
+        styles?: Record<string, unknown>;
+      };
+
+  const summaryBody: CellDef[][] = [];
+  params.projects.forEach((proj, pIdx) => {
+    const displayTitle = formatCartProjectDisplayTitle(proj);
+    const subParts = [`PROJEKT #${pIdx + 1}: ${displayTitle}`];
+    if (proj.dimensionsSummary) {
+      subParts.push(`(${proj.dimensionsSummary})`);
+    }
+    summaryBody.push([
       {
-        content: txt(`PROJEKT #${pIdx + 1}: ${proj.label} — ${kindDesc}`),
+        content: subParts.join('  '),
         colSpan: 5,
         styles: {
           fillColor: [238, 240, 242],
           textColor: [0, 0, 0],
           fontStyle: 'bold',
-          fontSize: 8.3,
+          halign: 'left',
+          fontSize: 8,
           cellPadding: { top: 2.2, bottom: 2.2, left: 2.5, right: 2.5 },
         },
       },
       {
-        content: txt(formatPln(proj.totalAmount)),
+        content: formatPln(proj.totalAmount),
         styles: {
           fillColor: [238, 240, 242],
           textColor: [0, 0, 0],
           fontStyle: 'bold',
-          fontSize: 8.3,
           halign: 'right',
-          cellPadding: { top: 2.2, bottom: 2.2, left: 2.5, right: 2.5 },
+          fontSize: 8.2,
+          cellPadding: { top: 2.2, bottom: 2.2, left: 2, right: 2.5 },
         },
       },
     ]);
 
     proj.lineItems.forEach((li, liIdx) => {
-      tableBody.push([
+      summaryBody.push([
         `${pIdx + 1}.${liIdx + 1}`,
-        txt(li.referencja || '—'),
-        txt(li.opis),
-        txt(formatPln(li.cenaJednostkowa)),
-        txt(formatLineItemQuantity(li)),
-        txt(formatPln(li.suma)),
+        li.referencja || '—',
+        li.opis,
+        formatPln(li.cenaJednostkowa),
+        formatLineItemQuantity(li),
+        formatPln(li.suma),
       ]);
     });
   });
 
+  const totalRowCount = summaryBody.length;
+  const compactSummary = totalRowCount > 14;
+
   autoTable(doc, {
-    startY: 34,
-    margin: { left: marginX, right: marginX, bottom: 32 },
-    head: [[txt('Lp.'), txt('Referencja'), txt('Opis pozycji'), txt('Cena jedn.'), txt('Ilość'), txt('Wartość')]],
-    body: tableBody,
+    startY: summaryStartY,
+    margin: { left: PAGE_MARGIN, right: PAGE_MARGIN, bottom: 40 },
+    head: [['Lp.', 'Referencja', 'Opis pozycji', 'Cena jedn.', 'Ilość', 'Wartość']],
+    body: summaryBody,
     foot: [
       [
         {
-          content: txt(`SUMA CAŁKOWITA ZLECENIA (${projects.length} PROJ., BRUTTO):`),
+          content: `SUMA CAŁKOWITA ZLECENIA (${projCount} ${odmianaProjekt(projCount).toUpperCase()}, BRUTTO):`,
           colSpan: 5,
-          styles: { halign: 'right', fontStyle: 'bold', fontSize: 9.5, textColor: [0, 0, 0] },
+          styles: { halign: 'right', fontStyle: 'bold', fontSize: 9.2 },
         },
         {
-          content: txt(formatPln(grandTotal)),
-          styles: { halign: 'right', fontStyle: 'bold', fontSize: 10.5, textColor: [0, 0, 0] },
+          content: formatPln(grandTotal),
+          styles: { halign: 'right', fontStyle: 'bold', fontSize: 10.5 },
         },
       ],
     ],
     theme: 'grid',
     styles: {
-      font: fontFamily,
-      fontSize: 8,
+      font: FONT_NAME,
+      fontSize: compactSummary ? 7.5 : 8.2,
+      cellPadding: compactSummary ? 1.6 : 2.2,
       textColor: [15, 15, 15],
       lineColor: [185, 185, 185],
       lineWidth: 0.2,
-      cellPadding: 2,
+      valign: 'middle',
     },
     headStyles: {
       fillColor: [25, 25, 25],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
       fontSize: 8,
+      lineColor: [25, 25, 25],
+      lineWidth: 0.3,
     },
     footStyles: {
       fillColor: [245, 245, 245],
-      lineColor: [0, 0, 0],
-      lineWidth: 0.4,
+      textColor: [0, 0, 0],
+      lineColor: [20, 20, 20],
+      lineWidth: 0.45,
     },
     columnStyles: {
-      0: { cellWidth: 12, halign: 'center' },
-      1: { cellWidth: 25 },
-      2: { cellWidth: 'auto' },
-      3: { cellWidth: 23, halign: 'right' },
-      4: { cellWidth: 25, halign: 'right' },
-      5: { cellWidth: 25, halign: 'right', fontStyle: 'bold' },
+      0: { cellWidth: UNIFIED_COL_WIDTHS.lp, halign: 'center' },
+      1: { cellWidth: UNIFIED_COL_WIDTHS.ref, fontStyle: 'bold' },
+      2: { cellWidth: UNIFIED_COL_WIDTHS.opis },
+      3: { cellWidth: UNIFIED_COL_WIDTHS.cena, halign: 'right' },
+      4: { cellWidth: UNIFIED_COL_WIDTHS.ilosc, halign: 'right' },
+      5: { cellWidth: UNIFIED_COL_WIDTHS.wartosc, halign: 'right', fontStyle: 'bold' },
     },
   });
 
-  // Signatures at bottom of the last summary page
-  const afterTableY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 180;
-  let footerTopY = Math.max(afterTableY + 12, pageH - 34);
-  if (footerTopY > pageH - 28) {
+  // If the summary table spilled onto an extra page, ensure footer goes cleanly at the bottom of the final page
+  const lastTable = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable;
+  const summaryEndY = lastTable?.finalY ?? 150;
+  if (summaryEndY > 255) {
     doc.addPage();
-    footerTopY = 26;
   }
 
-  doc.setDrawColor(80, 80, 80);
-  doc.setLineWidth(0.35);
-  doc.line(marginX, footerTopY, pageW - marginX, footerTopY);
-
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(7.6);
-  doc.setTextColor(40, 40, 40);
-  doc.text(
-    txt(
-      'Wycena zbiorcza obejmuje wszystkie projekty wyszczególnione powyżej. Szczegółowe karty techniczne oraz rysunki znajdują się na kolejnych stronach.'
-    ),
-    marginX,
-    footerTopY + 4.5,
-    { maxWidth: contentW }
-  );
-
-  const sigY = Math.min(pageH - 16, footerTopY + 18);
-  doc.setDrawColor(30, 30, 30);
-  doc.setLineWidth(0.35);
-  doc.line(marginX, sigY, marginX + 76, sigY);
-  doc.line(pageW - marginX - 76, sigY, pageW - marginX, sigY);
-
-  doc.setFontSize(8);
-  doc.setTextColor(20, 20, 20);
-  doc.text(txt('Podpis doradcy sklepu'), marginX + 38, sigY + 4.5, { align: 'center' });
-  doc.text(txt('Podpis klienta (akceptacja zlecenia)'), pageW - marginX - 38, sigY + 4.5, {
-    align: 'center',
+  const finalPageCount = doc.getNumberOfPages();
+  drawUnifiedFooterSignatures(doc, {
+    noteText:
+      'Wycena zbiorcza obejmuje wszystkie projekty wyszczególnione powyżej. Szczegółowe karty techniczne oraz rysunki poszczególnych projektów znajdują się na poprzednich stronach.',
+    clientSignatureLabel: 'Podpis klienta (akceptacja zlecenia)',
+    pageNumberLabel: `Strona ${finalPageCount} z ${finalPageCount}`,
   });
 
-  // --- DEDICATED TECHNICAL SHEET PER PROJECT (PAGES 2..N+1) ---
-  projects.forEach((proj, pIdx) => {
-    doc.addPage();
-
-    doc.setFillColor(0, 0, 0);
-    doc.rect(marginX, 10, contentW, 1, 'F');
-
-    doc.setTextColor(0, 0, 0);
-    doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(13);
-    doc.text(txt(`KARTA TECHNICZNA — PROJEKT #${pIdx + 1} z ${projects.length}`), marginX, 18.5);
-
-    doc.setFont(fontFamily, 'normal');
-    doc.setFontSize(9);
-    doc.setTextColor(40, 40, 40);
-    doc.text(
-      txt(
-        `${orderNumber ? `Zlecenie #${orderNumber} · ` : ''}Sklep ${storeNumer} ${storeName} · ${today}`
-      ),
-      pageW - marginX,
-      18.5,
-      { align: 'right' }
-    );
-
-    const kindDesc =
-      proj.kind === 'niestandardowa'
-        ? 'Usługa niestandardowa'
-        : proj.kind === 'poszewka'
-          ? 'Poszewka na suwak'
-          : proj.kind === 'skracanie'
-            ? proj.shorteningSide === 'gora'
-              ? `${proj.type} · Skracanie od góry (${proj.style})`
-              : `${proj.type} · Skracanie od dołu`
-            : `${proj.type} · ${proj.style}`;
-
-    const summaryText = proj.dimensionsSummary || 'Brak dodatkowych wymiarów';
-    doc.setFont(fontFamily, 'normal');
-    doc.setFontSize(8.8);
-    const dimLines = doc.splitTextToSize(txt(summaryText), contentW - 8) as string[];
-    const notesText = proj.seamstressNotes?.trim() || '';
-    const notesLines = notesText
-      ? (doc.splitTextToSize(txt(`Uwagi dla krawcowej: ${notesText}`), contentW - 8) as string[])
-      : [];
-
-    const specH = 12 + dimLines.length * 4.2 + (notesLines.length > 0 ? notesLines.length * 4.2 + 3 : 0);
-    doc.setFillColor(250, 250, 250);
-    doc.setDrawColor(30, 30, 30);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(marginX, 23, contentW, specH, 1.5, 1.5, 'FD');
-
-    doc.setTextColor(0, 0, 0);
-    doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(10.5);
-    doc.text(txt(`${proj.label} (${kindDesc})`), marginX + 4, 29.5);
-
-    doc.setFont(fontFamily, 'normal');
-    doc.setFontSize(8.8);
-    doc.setTextColor(30, 30, 30);
-    doc.text(dimLines, marginX + 4, 34.5);
-
-    if (notesLines.length > 0) {
-      const notesY = 34.5 + dimLines.length * 4.2 + 2;
-      doc.setFont(fontFamily, 'bold');
-      doc.setTextColor(0, 0, 0);
-      doc.text(notesLines, marginX + 4, notesY);
-    }
-
-    // Compact items table for this project
-    autoTable(doc, {
-      startY: 23 + specH + 4,
-      margin: { left: marginX, right: marginX },
-      head: [[txt('Referencja'), txt('Pozycja'), txt('Ilość'), txt('Wartość')]],
-      body: proj.lineItems.map((li) => [
-        txt(li.referencja || '—'),
-        txt(li.opis),
-        txt(formatLineItemQuantity(li)),
-        txt(formatPln(li.suma)),
-      ]),
-      theme: 'grid',
-      styles: {
-        font: fontFamily,
-        fontSize: 8,
-        textColor: [15, 15, 15],
-        lineColor: [185, 185, 185],
-        lineWidth: 0.2,
-        cellPadding: 1.8,
-      },
-      headStyles: {
-        fillColor: [35, 35, 35],
-        textColor: [255, 255, 255],
-        fontStyle: 'bold',
-      },
-      columnStyles: {
-        0: { cellWidth: 28 },
-        1: { cellWidth: 'auto' },
-        2: { cellWidth: 28, halign: 'right' },
-        3: { cellWidth: 26, halign: 'right', fontStyle: 'bold' },
-      },
-    });
-
-    const tableEndY =
-      (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 110;
-    const drawTitleY = tableEndY + 7;
-    const boxTopY = drawTitleY + 3;
-    const maxBoxH = Math.max(50, pageH - 18 - boxTopY);
-
-    if (proj.previewImageDataUrl && maxBoxH >= 45) {
-      doc.setFont(fontFamily, 'bold');
-      doc.setFontSize(9);
-      doc.setTextColor(0, 0, 0);
-      doc.text(txt('WIZUALIZACJA TECHNICZNA / SZKIC'), marginX, drawTitleY);
-
-      doc.setDrawColor(170, 170, 170);
-      doc.setLineWidth(0.3);
-      doc.roundedRect(marginX, boxTopY, contentW, maxBoxH, 1.5, 1.5, 'S');
-
-      const aspect = proj.previewAspectRatio && proj.previewAspectRatio > 0 ? proj.previewAspectRatio : 1.2;
-      const pad = 4;
-      const availW = contentW - pad * 2;
-      const availH = maxBoxH - pad * 2;
-      let imgW = availW;
-      let imgH = imgW / aspect;
-      if (imgH > availH) {
-        imgH = availH;
-        imgW = imgH * aspect;
-      }
-      const imgX = marginX + (contentW - imgW) / 2;
-      const imgY = boxTopY + (maxBoxH - imgH) / 2;
-      try {
-        doc.addImage(proj.previewImageDataUrl, 'PNG', imgX, imgY, imgW, imgH);
-      } catch {
-        // Ignore invalid data URL fallback
-      }
-    }
-  });
-
-  const fileName = orderNumber
-    ? `zlecenie_zbiorcze_${orderNumber}.pdf`
-    : `wycena_zbiorcza_${storeNumer}_${today.replace(/\./g, '-')}.pdf`;
-  doc.save(fileName);
+  const safeOrder = params.orderNumber ? `_${params.orderNumber.replace(/[^a-zA-Z0-9_-]/g, '')}` : '';
+  const safeDate = today.replace(/\./g, '-');
+  doc.save(`wycena_zbiorcza_${params.storeNumer}${safeOrder}_${safeDate}.pdf`);
 }
 
+// ============================================================================
+// 4. BROWSER A4 PRINT TRIGGERS (Isolated Single vs Collective Cart Print)
+// ============================================================================
+
 export function printCurrentQuoteA4(): void {
+  document.body.classList.remove('printing-cart');
   window.print();
+}
+
+export function printCartQuoteA4(): void {
+  document.body.classList.add('printing-cart');
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    document.body.classList.remove('printing-cart');
+    window.removeEventListener('afterprint', cleanup);
+  };
+
+  window.addEventListener('afterprint', cleanup, { once: true });
+
+  // Wait one frame so the browser applies body.printing-cart before snapshotting print layout
+  requestAnimationFrame(() => {
+    window.print();
+    // Safety cleanup for browsers that don't reliably fire afterprint
+    window.setTimeout(cleanup, 1500);
+  });
 }

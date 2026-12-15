@@ -50,7 +50,14 @@ export function SavedProjectsModal({
       const list = await listStoreProjects(store.id);
       setProjects(list);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Nie udało się pobrać listy projektów.');
+      const rawMsg = err instanceof Error ? err.message : '';
+      if (rawMsg.includes('Missing or insufficient permissions') || rawMsg.includes('permission-denied')) {
+        setErrorMsg(
+          'Brak uprawnień w bazie Firebase (uslugi-szycia) — opublikuj zaktualizowany plik firestore.rules w Firebase Console (Firestore → Rules → Publish), aby odblokować projekty bez logowania.'
+        );
+      } else {
+        setErrorMsg(rawMsg || 'Nie udało się pobrać listy projektów.');
+      }
     } finally {
       setLoading(false);
     }

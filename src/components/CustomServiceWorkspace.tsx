@@ -632,9 +632,13 @@ export function CustomServiceWorkspace({
               : `Zapisano zlecenie #${cleanNum} w bazie sklepu.`,
       });
     } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : '';
       setSaveFeedback({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'Nie udało się zapisać zlecenia.',
+        text:
+          rawMsg.includes('Missing or insufficient permissions') || rawMsg.includes('permission-denied')
+            ? 'Brak uprawnień w bazie Firebase (uslugi-szycia) — opublikuj zaktualizowany plik firestore.rules w Firebase Console (Firestore → Rules → Publish).'
+            : rawMsg || 'Nie udało się zapisać zlecenia.',
       });
     } finally {
       setSavingProject(false);

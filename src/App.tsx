@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   Building2,
   Database,
+  FolderOpen,
   HelpCircle,
   LogIn,
   LogOut,
@@ -333,12 +334,12 @@ function AppShell() {
       <OfflineIndicator />
 
       {/* Top Bar */}
-      <header className="no-print sticky top-0 z-30 h-12 bg-white border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+      <header className="no-print sticky top-0 z-30 h-12 bg-white border-b border-slate-200 px-2.5 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => setDrawerOpen((v) => !v)}
-            className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-600 hover:bg-slate-100 rounded-lg shrink-0 transition-colors"
+            className="min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center text-slate-600 hover:bg-slate-100 rounded-lg shrink-0 transition-colors"
             title="Otwórz menu nawigacji"
             aria-label="Otwórz menu usług"
           >
@@ -347,11 +348,11 @@ function AppShell() {
           <button
             type="button"
             onClick={() => setActiveTab('home')}
-            className="flex items-center gap-1.5 sm:gap-2 shrink-0 rounded-lg py-0.5 pr-1 hover:opacity-85 transition-opacity"
+            className="flex items-center gap-1.5 sm:gap-2 shrink-0 rounded-lg py-0.5 pr-0.5 sm:pr-1 hover:opacity-85 transition-opacity"
             title="Przejdź do menu usług"
           >
             <img src="./ico-192.png" alt="Szycie+" className="w-7 h-7 rounded-lg shrink-0" />
-            <span className="font-display font-bold text-sm sm:text-base text-slate-900 tracking-tight whitespace-nowrap">
+            <span className="hidden min-[400px]:inline font-display font-bold text-sm sm:text-base text-slate-900 tracking-tight whitespace-nowrap">
               Szycie+
             </span>
           </button>
@@ -434,19 +435,30 @@ function AppShell() {
         </div>
 
         {/* Right utility controls */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <PWAInstallButton />
           {activeStore && (
-            <button
-              type="button"
-              disabled={storeDataLoading}
-              onClick={() => void handleForceRefreshStoreData()}
-              className="inline-flex items-center justify-center w-8 h-8 text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 disabled:opacity-50 border border-slate-200 rounded-lg transition-colors"
-              title="Odśwież cennik, katalog i wzory bezpośrednio z bazy Firebase"
-              aria-label="Odśwież dane sklepu z bazy"
-            >
-              <RefreshCw className={`w-4 h-4 ${storeDataLoading ? 'animate-spin text-emerald-700' : ''}`} />
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setProjectsModalOpen(true)}
+                className="inline-flex items-center justify-center w-8 h-8 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-lg transition-colors"
+                title={`Zapisane projekty — Sklep ${activeStore.numer} ${activeStore.nazwa}`}
+                aria-label="Zapisane projekty sklepu"
+              >
+                <FolderOpen className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={storeDataLoading}
+                onClick={() => void handleForceRefreshStoreData()}
+                className="inline-flex items-center justify-center w-8 h-8 text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 disabled:opacity-50 border border-slate-200 rounded-lg transition-colors"
+                title="Odśwież cennik, katalog i wzory bezpośrednio z bazy Firebase"
+                aria-label="Odśwież dane sklepu z bazy"
+              >
+                <RefreshCw className={`w-4 h-4 ${storeDataLoading ? 'animate-spin text-emerald-700' : ''}`} />
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -468,7 +480,7 @@ function AppShell() {
               <button
                 type="button"
                 onClick={() => void handleLogout()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Wyloguj</span>
@@ -481,7 +493,7 @@ function AppShell() {
                 clearAuthError();
                 setLoginModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>Zaloguj</span>
@@ -511,7 +523,7 @@ function AppShell() {
           className={`flex-1 min-w-0 w-full ${
             isCalculatorWideLayout
               ? 'p-3 lg:px-4 lg:py-2.5 lg:h-[calc(100vh-3rem)] lg:overflow-hidden flex flex-col print:p-0 print:h-auto print:overflow-visible'
-              : 'px-4 py-4 sm:px-6 sm:py-5 lg:px-8 lg:py-5 max-w-7xl mx-auto'
+              : 'px-3.5 py-3 sm:px-6 sm:py-5 lg:px-8 lg:py-5 max-w-7xl mx-auto'
           }`}
         >
           {dataError && (

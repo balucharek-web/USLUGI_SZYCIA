@@ -132,67 +132,75 @@ export function ServiceHubView({
         </div>
       </section>
 
-      {/* Quiet Secondary Store Tools Row (authenticated store staff / admin only) */}
-      {canManageActiveStore && (
-        <section className="pt-4 border-t border-slate-200/80 space-y-2.5" aria-label="Narzędzia sklepu">
-          <h2 className="text-xs font-semibold text-slate-500 tracking-tight">
-            Zlecenia i zarządzanie sklepem
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            <button
-              type="button"
-              onClick={onOpenProjects}
-              className="min-h-[44px] px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl flex items-center gap-3 text-left transition-colors"
-            >
-              <FolderOpen className="w-4 h-4 text-emerald-700 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-900 truncate">Zapisane projekty</div>
-                <div className="text-[11px] text-slate-500 truncate">Wczytaj lub sprawdź zlecenia</div>
+      {/* Quiet Secondary Store Tools Row (Saved projects always available for active store; management tools for logged-in staff/admin) */}
+      <section className="pt-4 border-t border-slate-200/80 space-y-2.5" aria-label="Narzędzia sklepu">
+        <h2 className="text-xs font-semibold text-slate-500 tracking-tight">
+          {canManageActiveStore ? 'Zlecenia i zarządzanie sklepem' : 'Zlecenia sklepu'}
+        </h2>
+        <div
+          className={`grid grid-cols-1 gap-2.5 ${
+            canManageActiveStore ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2 lg:grid-cols-3'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={onOpenProjects}
+            className="min-h-[44px] px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl flex items-center gap-3 text-left transition-colors"
+          >
+            <FolderOpen className="w-4 h-4 text-emerald-700 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 truncate">Zapisane projekty</div>
+              <div className="text-[11px] text-slate-500 truncate">
+                Wczytaj lub sprawdź zlecenia sklepu {store.numer}
               </div>
-            </button>
+            </div>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => onSelectTab('products')}
-              className="min-h-[44px] px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl flex items-center gap-3 text-left transition-colors"
-            >
-              <Package className="w-4 h-4 text-slate-500 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-900 truncate">
-                  {isStoreAccount ? 'Panel sklepu' : 'Katalog produktów'}
-                </div>
-                <div className="text-[11px] text-slate-500 truncate">Tkaniny, gotowce i cennik</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onSelectTab('formulas')}
-              className="min-h-[44px] px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl flex items-center gap-3 text-left transition-colors"
-            >
-              <SlidersHorizontal className="w-4 h-4 text-slate-500 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-900 truncate">Konfigurator wzorów</div>
-                <div className="text-[11px] text-slate-500 truncate">Wzory obliczeniowe sklepu</div>
-              </div>
-            </button>
-
-            {isAdmin && (
+          {canManageActiveStore && (
+            <>
               <button
                 type="button"
-                onClick={() => onSelectTab('admin')}
+                onClick={() => onSelectTab('products')}
                 className="min-h-[44px] px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl flex items-center gap-3 text-left transition-colors"
               >
-                <Building2 className="w-4 h-4 text-slate-500 shrink-0" />
+                <Package className="w-4 h-4 text-slate-500 shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 truncate">Sklepy i dostępy</div>
-                  <div className="text-[11px] text-slate-500 truncate">Konta sklepów i importy</div>
+                  <div className="text-xs font-semibold text-slate-900 truncate">
+                    {isStoreAccount ? 'Panel sklepu' : 'Katalog produktów'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">Tkaniny, gotowce i cennik</div>
                 </div>
               </button>
-            )}
-          </div>
-        </section>
-      )}
+
+              <button
+                type="button"
+                onClick={() => onSelectTab('formulas')}
+                className="min-h-[44px] px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl flex items-center gap-3 text-left transition-colors"
+              >
+                <SlidersHorizontal className="w-4 h-4 text-slate-500 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 truncate">Konfigurator wzorów</div>
+                  <div className="text-[11px] text-slate-500 truncate">Wzory obliczeniowe sklepu</div>
+                </div>
+              </button>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('admin')}
+                  className="min-h-[44px] px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl flex items-center gap-3 text-left transition-colors"
+                >
+                  <Building2 className="w-4 h-4 text-slate-500 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-900 truncate">Sklepy i dostępy</div>
+                    <div className="text-[11px] text-slate-500 truncate">Konta sklepów i importy</div>
+                  </div>
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

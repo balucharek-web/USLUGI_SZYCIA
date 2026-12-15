@@ -271,6 +271,7 @@ function AppShell() {
     persistSelectedStoreId(store.id);
     setActiveStoreId(store.id);
     setStorePickerOpen(false);
+    setProjectsModalOpen(false);
     setActiveTab('home');
     setLoadedProject(null);
   };
@@ -278,6 +279,7 @@ function AppShell() {
   const handleAdminSwitchStore = (storeId: string) => {
     persistSelectedStoreId(storeId);
     setActiveStoreId(storeId);
+    setProjectsModalOpen(false);
     setLoadedProject(null);
   };
 
@@ -606,7 +608,8 @@ function AppShell() {
               catalogLoading={storeDataLoading}
               uid={firebaseUser?.uid || null}
               isAdmin={isAdmin}
-              canSaveProjects={canManageActiveStore}
+              canSaveProjects={Boolean(activeStore)}
+              canManageProjects={canManageActiveStore}
               onBackToMenu={() => setActiveTab('home')}
               onRequestLogin={() => {
                 clearAuthError();
@@ -626,7 +629,8 @@ function AppShell() {
               catalogLoading={storeDataLoading}
               uid={firebaseUser?.uid || null}
               isAdmin={isAdmin}
-              canSaveProjects={canManageActiveStore}
+              canSaveProjects={Boolean(activeStore)}
+              canManageProjects={canManageActiveStore}
               activeService={activeService}
               onSelectService={handleSelectService}
               onBackToMenu={() => setActiveTab('home')}
@@ -721,14 +725,15 @@ function AppShell() {
         />
       )}
 
-      {/* Saved Projects Modal (authenticated store staff or admin only) */}
-      {projectsModalOpen && activeStore && firebaseUser && canManageActiveStore && (
+      {/* Saved Projects Modal (per-store read/open/PDF for everyone; archive & delete for authenticated store staff/admin) */}
+      {projectsModalOpen && activeStore && (
         <Suspense fallback={null}>
           <SavedProjectsModal
             key={activeStore.id}
             store={activeStore}
-            uid={firebaseUser.uid}
+            uid={firebaseUser?.uid || null}
             isAdmin={isAdmin}
+            canManage={canManageActiveStore}
             onClose={() => setProjectsModalOpen(false)}
             onLoadProject={(proj) => {
               const targetService: TailoringServiceId =

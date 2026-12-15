@@ -180,6 +180,7 @@ interface CalculatorWorkspaceProps {
   uid: string | null;
   isAdmin?: boolean;
   canSaveProjects: boolean;
+  canManageProjects?: boolean;
   activeService?: TailoringServiceId;
   onSelectService?: (serviceId: TailoringServiceId) => void;
   onBackToMenu?: () => void;
@@ -198,6 +199,7 @@ export function CalculatorWorkspace({
   uid,
   isAdmin = false,
   canSaveProjects,
+  canManageProjects = false,
   activeService = 'szycie_zaslon',
   onSelectService,
   onBackToMenu,
@@ -1082,11 +1084,13 @@ export function CalculatorWorkspace({
 
   const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!uid || !canSaveProjects) {
+    if (!canSaveProjects) {
       setSaveModalOpen(false);
       onRequestLogin();
       return;
     }
+    const canModifyExisting = Boolean(canManageProjects && uid);
+    const effectiveUid = canModifyExisting && uid ? uid : 'kiosk';
     const cleanNum = orderNumber.trim();
     if (!BLUEPRINT_LIMITS.ORDER_NUMBER_REGEX.test(cleanNum)) {
       setSaveFeedback({ kind: 'error', text: 'Numer zlecenia musi składać się dokładnie z 6 cyfr (np. 123456).' });
@@ -1161,9 +1165,10 @@ export function CalculatorWorkspace({
           suma: item.suma,
         })),
         totalAmount,
-        uid,
+        uid: effectiveUid,
         isAdmin,
-        replaceExistingProjects: confirmedReplace ?? [],
+        canModifyExisting,
+        replaceExistingProjects: canModifyExisting && confirmedReplace ? confirmedReplace : [],
       });
       setActiveOrderNumber(cleanNum);
       setOrderNumber('');
@@ -1172,7 +1177,9 @@ export function CalculatorWorkspace({
       setSaveFeedback({
         kind: 'success',
         text: confirmedReplace
-          ? `Zlecenie nr ${cleanNum} zostało zaktualizowane w bazie sklepu.`
+          ? canModifyExisting
+            ? `Zlecenie nr ${cleanNum} zostało zaktualizowane w bazie sklepu.`
+            : `Zapisano nową wersję zlecenia nr ${cleanNum} w bazie sklepu.`
           : `Zlecenie nr ${cleanNum} zostało zapisane w bazie sklepu.`,
       });
     } catch (err) {
@@ -2830,6 +2837,7 @@ export function CalculatorWorkspace({
             }
           }}
           saving={savingProject}
+          canReplaceExisting={Boolean(canManageProjects && uid)}
           duplicateInfo={
             duplicateMatches
               ? {

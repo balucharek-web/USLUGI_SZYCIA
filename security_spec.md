@@ -2,17 +2,17 @@
 
 ## 1. Data Invariants & Master Source of Truth
 
-1. **Identity & Email Verification**: Every read and write across the entire Firestore database requires an authenticated user with `request.auth.token.email_verified == true`. No unauthenticated reads or writes exist.
+1. **Identity & Store Kiosk Boundary**: Active store catalogs, formulas, and saved projects (`/stores/{storeId}/projects`) support per-store kiosk reads (and strictly schema-validated kiosk project creation with `createdBy == 'kiosk'` when `active == true`). All catalog/formula writes, project updates/archives/deletes, user profiles, and admin operations require authentication (`email_verified == true` for Google admin accounts).
 2. **Admin Bootstrap & Registry**: An administrator is either the bootstrapped project owner (`baluch.arek@gmail.com` with `email_verified == true`) or a UID present in `/admins/{uid}`. Users can NEVER self-assign `admin` or `store` roles.
-3. **Store Master Gate**: Every subcollection under `/stores/{storeId}` (`members`, `products`, `formulas`, `projects`) validates parent store existence via `get(/databases/$(database)/documents/stores/$(storeId))` and enforces membership synchronously via `stores/{storeId}.memberUids` or `stores/{storeId}/members/{uid}`.
+3. **Store Master Gate**: Every subcollection under `/stores/{storeId}` (`members`, `products`, `formulas`, `projects`) validates parent store existence via `get(/databases/$(database)/documents/stores/$(storeId))` and enforces either store membership synchronously or `active == true` where kiosk access is explicitly enabled.
 4. **Tiered Identity Updates**:
    - Regular `users/{uid}` updates only allow the owner to update `displayName` and `updatedAt` (never `role` or `assignedStoreId`).
    - Store editors (`role == 'store'`) can modify store products, formulas, and service prices, EXCEPT on `category == 'opcjeceny'` where only an `admin` may alter `nazwa` (preserving original `update_opcjeceny.php` business rules).
-   - `SavedProject` documents become immutable once `status == 'archived'` unless overridden by an `admin`.
+   - `SavedProject` updates, archiving, and deletions are restricted to authenticated store staff / admins; documents become immutable once `status == 'archived'` unless overridden by an `admin`.
 5. **PII Isolation**: User emails live exclusively in `/users/{uid}/private/info` readable/writable only by `isOwner(uid)` or `isAdmin()`.
 6. **Zero Raw HTML Storage**: `SavedProject` stores strictly typed `formData` and bounded `lineItems` (max 30 entries) instead of raw HTML, eliminating Stored XSS.
 7. **Temporal & Immutable Fields**: `createdAt` must equal `request.time` on creation and never change on update. `updatedAt` must equal `request.time` on every write. `storeId`, `ownerId`, `createdBy`, `uid`, and `category` are immutable after creation.
-8. **Secure List Queries**: Every `allow list` rule evaluates `resource.data` or parent path binding + RBAC (`isAdmin()` or membership) so unauthorized collection scraping is impossible.
+8. **Secure List Queries**: Every `allow list` rule evaluates `resource.data` (e.g., `existing().storeId == storeId`) combined with RBAC (`isStoreMember(storeId)`) or `isActiveStore(storeId)` so cross-store collection scraping is impossible.
 
 ---
 

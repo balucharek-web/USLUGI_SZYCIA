@@ -1069,6 +1069,7 @@ export async function saveProjectToStore(params: {
   totalAmount: number;
   uid: string;
   isAdmin?: boolean;
+  canModifyExisting?: boolean;
   replaceExistingProjects?: SavedProjectRecord[];
 }): Promise<SavedProjectRecord> {
   const {
@@ -1082,6 +1083,7 @@ export async function saveProjectToStore(params: {
     totalAmount,
     uid,
     isAdmin = false,
+    canModifyExisting = uid !== 'kiosk',
     replaceExistingProjects = [],
   } = params;
   if (!BLUEPRINT_LIMITS.ORDER_NUMBER_REGEX.test(orderNumber)) {
@@ -1127,22 +1129,25 @@ export async function saveProjectToStore(params: {
     // 1. Write the new version FIRST so data is never lost if network drops mid-save
     await setDoc(doc(db, 'stores', storeId, 'projects', projectId), payload);
 
-    // 2. Clean up replaced previous versions of the same orderNumber respecting firestore.rules
-    for (const prev of replaceExistingProjects) {
-      if (prev.id === projectId) continue;
-      try {
-        const canDeletePrev =
-          isAdmin || (prev.createdBy === uid && prev.status !== 'archived');
-        if (canDeletePrev) {
-          await deleteDoc(doc(db, 'stores', storeId, 'projects', prev.id));
-        } else if (prev.status !== 'archived') {
-          await updateDoc(doc(db, 'stores', storeId, 'projects', prev.id), {
-            status: 'archived',
-            updatedAt: serverTimestamp(),
-          });
+    // 2. Clean up replaced previous versions only for authenticated store staff / admin
+    if (canModifyExisting && uid !== 'kiosk') {
+      for (const prev of replaceExistingProjects) {
+        if (prev.id === projectId) continue;
+        try {
+          const canDeletePrev =
+            isAdmin ||
+            ((prev.createdBy === uid || prev.createdBy === 'kiosk') && prev.status !== 'archived');
+          if (canDeletePrev) {
+            await deleteDoc(doc(db, 'stores', storeId, 'projects', prev.id));
+          } else if (prev.status !== 'archived') {
+            await updateDoc(doc(db, 'stores', storeId, 'projects', prev.id), {
+              status: 'archived',
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch {
+          // Non-fatal: the new version is already safely stored
         }
-      } catch {
-        // Non-fatal: the new version is already safely stored
       }
     }
 

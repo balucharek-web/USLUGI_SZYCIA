@@ -81,6 +81,7 @@ interface CustomServiceWorkspaceProps {
   uid: string | null;
   isAdmin: boolean;
   canSaveProjects: boolean;
+  canManageProjects?: boolean;
   onBackToMenu: () => void;
   onRequestLogin: () => void;
   onOpenProjects: () => void;
@@ -138,6 +139,7 @@ export function CustomServiceWorkspace({
   uid,
   isAdmin,
   canSaveProjects,
+  canManageProjects = false,
   onBackToMenu,
   onRequestLogin,
   onOpenProjects,
@@ -534,11 +536,13 @@ export function CustomServiceWorkspace({
 
   const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!uid || !canSaveProjects) {
+    if (!canSaveProjects) {
       setSaveModalOpen(false);
       onRequestLogin();
       return;
     }
+    const canModifyExisting = Boolean(canManageProjects && uid);
+    const effectiveUid = canModifyExisting && uid ? uid : 'kiosk';
     const cleanNum = orderNumber.trim();
     if (!BLUEPRINT_LIMITS.ORDER_NUMBER_REGEX.test(cleanNum)) {
       setSaveFeedback({
@@ -606,9 +610,10 @@ export function CustomServiceWorkspace({
           suma: item.suma,
         })),
         totalAmount,
-        uid,
+        uid: effectiveUid,
         isAdmin,
-        replaceExistingProjects: confirmedReplace ?? [],
+        canModifyExisting,
+        replaceExistingProjects: canModifyExisting && confirmedReplace ? confirmedReplace : [],
       });
 
       setActiveOrderNumber(cleanNum);
@@ -621,7 +626,9 @@ export function CustomServiceWorkspace({
           sketchImageUrl && !sketchFitsInDb
             ? `Zlecenie #${cleanNum} zapisane (zdjęcie było zbyt duże do zapisu w chmurze — wydrukuj lub pobierz PDF).`
             : confirmedReplace
-              ? `Zastąpiono zlecenie #${cleanNum} w bazie sklepu.`
+              ? canModifyExisting
+                ? `Zastąpiono zlecenie #${cleanNum} w bazie sklepu.`
+                : `Zapisano nową wersję zlecenia #${cleanNum} w bazie sklepu.`
               : `Zapisano zlecenie #${cleanNum} w bazie sklepu.`,
       });
     } catch (err) {
@@ -1470,6 +1477,7 @@ export function CustomServiceWorkspace({
             }
           }}
           saving={savingProject}
+          canReplaceExisting={Boolean(canManageProjects && uid)}
           duplicateInfo={
             duplicateMatches
               ? {

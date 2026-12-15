@@ -367,15 +367,17 @@ service cloud.firestore {
         allow delete: if isSignedIn() && isValidId(storeId) && isValidId(formulaId) && isStoreEditor(storeId);
       }
 
-      // Saved sewing projects / orders (strictly private to authenticated store staff & admin)
+      // Saved sewing projects / orders (per-store kiosk read & create for active stores; archive/update/delete locked to authenticated store staff & admin)
       match /projects/{projectId} {
-        allow get: if isSignedIn() && isValidId(storeId) && isValidId(projectId) && isStoreMember(storeId);
-        allow list: if isSignedIn() && isStoreMember(storeId) && existing().storeId == storeId;
-        allow create: if isSignedIn() && isValidId(storeId) && isValidId(projectId) &&
-          isValidSavedProject(incoming(), storeId) && isStoreMember(storeId) &&
+        allow get: if isValidId(storeId) && isValidId(projectId) && (isStoreMember(storeId) || isActiveStore(storeId));
+        allow list: if existing().storeId == storeId && (isStoreMember(storeId) || isActiveStore(storeId));
+        allow create: if isValidId(storeId) && isValidId(projectId) &&
+          isValidSavedProject(incoming(), storeId) &&
           incoming().status == 'active' &&
-          incoming().createdBy == request.auth.uid &&
-          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+          incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+            (isSignedIn() && isStoreMember(storeId) && incoming().createdBy == request.auth.uid) ||
+            (!isSignedIn() && isActiveStore(storeId) && incoming().createdBy == 'kiosk')
+          );
         allow update: if isSignedIn() && isValidId(storeId) && isValidId(projectId) &&
           isValidSavedProject(incoming(), storeId) &&
           incoming().storeId == existing().storeId &&
@@ -386,7 +388,11 @@ service cloud.firestore {
             (isStoreMember(storeId) && existing().status != 'archived' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           );
         allow delete: if isSignedIn() && isValidId(storeId) && isValidId(projectId) && (
-          isAdmin() || (isStoreMember(storeId) && existing().createdBy == request.auth.uid && existing().status != 'archived')
+          isAdmin() || (
+            isStoreMember(storeId) &&
+            existing().status != 'archived' &&
+            (existing().createdBy == request.auth.uid || existing().createdBy == 'kiosk')
+          )
         );
       }
     }

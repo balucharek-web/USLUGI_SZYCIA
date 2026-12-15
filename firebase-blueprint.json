@@ -422,7 +422,7 @@
     },
     "/stores/{storeId}/projects/{projectId}": {
       "schema": { "$ref": "#/entities/SavedProject" },
-      "description": "Saved sewing orders and quotes for each store."
+      "description": "Saved sewing orders and quotes scoped strictly per store (active-store kiosk read/create with createdBy='kiosk'; archive/update/delete restricted to authenticated store staff and admin)."
     }
   }
 }

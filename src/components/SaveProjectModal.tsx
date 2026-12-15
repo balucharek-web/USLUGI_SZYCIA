@@ -11,6 +11,7 @@ interface SaveProjectModalProps {
   orderNumber: string;
   onOrderNumberChange: (val: string) => void;
   saving: boolean;
+  canReplaceExisting?: boolean;
   duplicateInfo?: DuplicateOrderInfo | null;
   onSubmit: (e: React.FormEvent) => void;
   onClose: () => void;
@@ -20,6 +21,7 @@ export function SaveProjectModal({
   orderNumber,
   onOrderNumberChange,
   saving,
+  canReplaceExisting = true,
   duplicateInfo = null,
   onSubmit,
   onClose,
@@ -66,7 +68,7 @@ export function SaveProjectModal({
           </button>
         </div>
         <p className="text-xs text-slate-500 leading-relaxed">
-          Podaj 6-cyfrowy numer zlecenia (np. z systemu sklepowego). Zlecenie zostanie zapisane w bazie wybranego sklepu.
+          Podaj 6-cyfrowy numer zlecenia (np. z systemu sklepowego). Zlecenie zostanie zapisane wyłącznie w bazie wybranego sklepu.
         </p>
         <div>
           <label
@@ -96,8 +98,16 @@ export function SaveProjectModal({
             <div className="leading-relaxed">
               Zlecenie nr <strong className="font-mono-num">#{duplicateInfo.orderNumber}</strong> już
               istnieje w tym sklepie (z dnia <strong>{duplicateInfo.dateLabel}</strong>
-              {duplicateInfo.count > 1 ? `, ${duplicateInfo.count} wpisy` : ''}). Kliknij{' '}
-              <strong>„Zastąp zlecenie”</strong>, aby zapisać nową wycenę i zastąpić poprzednią wersję.
+              {duplicateInfo.count > 1 ? `, ${duplicateInfo.count} wpisy` : ''}).{' '}
+              {canReplaceExisting ? (
+                <>
+                  Kliknij <strong>„Zastąp zlecenie”</strong>, aby zapisać nową wycenę i zastąpić poprzednią wersję.
+                </>
+              ) : (
+                <>
+                  Kliknij <strong>„Zapisz nową wersję”</strong>, aby dodać zaktualizowany wpis (usuwanie starszych wersji wymaga logowania sklepu).
+                </>
+              )}
             </div>
           </div>
         )}
@@ -125,7 +135,9 @@ export function SaveProjectModal({
               {saving
                 ? 'Zapisywanie...'
                 : isConfirmingReplace
-                  ? 'Zastąp zlecenie'
+                  ? canReplaceExisting
+                    ? 'Zastąp zlecenie'
+                    : 'Zapisz nową wersję'
                   : 'Zapisz zlecenie'}
             </span>
           </button>

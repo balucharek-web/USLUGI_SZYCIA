@@ -22,8 +22,9 @@ const SIX_MONTHS_MS = 180 * 24 * 60 * 60 * 1000;
 
 interface SavedProjectsModalProps {
   store: StoreRecord;
-  uid: string;
+  uid: string | null;
   isAdmin: boolean;
+  canManage: boolean;
   onClose: () => void;
   onLoadProject: (project: SavedProjectRecord) => void;
 }
@@ -32,6 +33,7 @@ export function SavedProjectsModal({
   store,
   uid,
   isAdmin,
+  canManage,
   onClose,
   onLoadProject,
 }: SavedProjectsModalProps) {
@@ -188,7 +190,9 @@ export function SavedProjectsModal({
               Zapisane projekty — Sklep {store.numer} {store.nazwa}
             </h2>
             <p className="text-xs text-slate-500">
-              Zlecenia starsze niż 6 miesięcy oznaczane są do archiwizacji
+              {canManage
+                ? 'Wyłącznie zlecenia tego sklepu · Starsze niż 6 miesięcy oznaczane są do archiwizacji'
+                : 'Wyłącznie zlecenia tego sklepu · Archiwizacja i usuwanie wymagają logowania sklepu'}
             </p>
           </div>
           <button
@@ -243,8 +247,13 @@ export function SavedProjectsModal({
               const dateLabel = createdMs
                 ? new Date(createdMs).toLocaleDateString('pl-PL')
                 : 'Dziś';
+              const canArchive = canManage && p.status !== 'archived';
               const canDelete =
-                isAdmin || (p.createdBy === uid && p.status !== 'archived');
+                canManage &&
+                (isAdmin ||
+                  (Boolean(uid) &&
+                    (p.createdBy === uid || p.createdBy === 'kiosk') &&
+                    p.status !== 'archived'));
 
               const isCustom = p.formData?.tryb === 'niestandardowa';
               const customTitle = String(p.formData?.customTitle ?? '').trim();
@@ -315,7 +324,7 @@ export function SavedProjectsModal({
                     >
                       <FileDown className="w-4 h-4" />
                     </button>
-                    {p.status !== 'archived' && (
+                    {canArchive && (
                       <button
                         type="button"
                         onClick={() => void handleArchive(p)}

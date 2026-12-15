@@ -1,5 +1,11 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { SafeMathParser, normalizeAndMigrateFormula } from '../safeMathParser';
+import {
+  SafeMathParser,
+  normalizeAndMigrateFormula,
+  normalizeFormulaExpression,
+  simulateFormulaForCalculator,
+  validateFormulaAcrossScenarios,
+} from '../safeMathParser';
 import {
   calculateSewingQuote,
   formatLineItemQuantity,
@@ -12,6 +18,7 @@ import {
   checkFabricBoltLimits,
   EYELET_ROD_OFFSET_CM,
   extractBoltSizeCm,
+  normalizeShorteningServiceName,
   parseReadyMadeDimensions,
   resolveShorteningTier,
   roundToEvenRings,
@@ -175,6 +182,114 @@ describe('SafeMathParser & formula migration', () => {
     expect(() => parser.evaluate('unknown_var + 1')).toThrow('Nieznana zmienna');
     expect(() => parser.evaluate('1 + '.repeat(200) + '1')).toThrow('limit 500 znaków');
     expect(() => parser.evaluate('sqrt(-9)')).toThrow('ujemnej');
+  });
+
+  it('respects algebraic precedence for unary minus/plus and exponentiation', () => {
+    const parser = new SafeMathParser({ a: 2, b: 3 });
+    expect(parser.evaluate('-2^2')).toBe(-4);
+    expect(parser.evaluate('(-2)^2')).toBe(4);
+    expect(parser.evaluate('2^-3')).toBeCloseTo(0.125, 10);
+    expect(parser.evaluate('2^-3^2')).toBeCloseTo(Math.pow(2, -9), 10);
+    expect(parser.evaluate('-2 * 3')).toBe(-6);
+    expect(parser.evaluate('2 * -3 + 4')).toBe(-2);
+    expect(parser.evaluate('--5')).toBe(5);
+    expect(parser.evaluate('+5 + (+a)')).toBe(7);
+    expect(parser.evaluate('2 * +b')).toBe(6);
+    expect(parser.evaluate('2^-3 * 8')).toBeCloseTo(1, 10);
+  });
+
+  it('evaluates discrete tailoring math functions (ceil, floor, round, even, min, max, abs) and enforces arity', () => {
+    const parser = new SafeMathParser({ szerokosc: 140, wysokosc: 250 });
+    expect(parser.evaluate('ceil(1.2)')).toBe(2);
+    expect(parser.evaluate('floor(1.8)')).toBe(1);
+    expect(parser.evaluate('round(2.5)')).toBe(3);
+    expect(parser.evaluate('even(szerokosc * 6 / 100)')).toBe(8);
+    expect(parser.evaluate('even(9)')).toBe(10);
+    expect(parser.evaluate('abs(-12.5)')).toBe(12.5);
+    expect(parser.evaluate('min(10, 4, 7)')).toBe(4);
+    expect(parser.evaluate('max(even(szerokosc * 6 / 100), 10)')).toBe(10);
+
+    expect(() => parser.evaluate('sqrt(4, 9)')).toThrow('dokładnie 1 argumentu');
+    expect(() => parser.evaluate('ceil()')).toThrow('wymaga argumentów');
+    expect(() => parser.evaluate('min(5)')).toThrow('co najmniej 2 argumentów');
+    expect(() => parser.evaluate('max(1, )')).toThrow('Brak argumentu');
+    expect(() => parser.evaluate('2(szerokosc)')).toThrow('Brak operatora');
+    expect(() => parser.evaluate('()')).toThrow('Puste nawiasy');
+  });
+
+  it('detects Polish decimal commas and preserves exact user math during non-destructive normalization', () => {
+    const parser = new SafeMathParser({ szerokosc: 200 });
+    expect(() => parser.evaluate('szerokosc * 1,5')).toThrow('użyj kropki (1.5)');
+    expect(() => parser.evaluate('ceil(1,5)')).toThrow('użyj kropki');
+
+    // Non-destructive normalization does NOT silently rewrite 8/1.4 (+5% drift) or /100
+    expect(normalizeFormulaExpression('  (szerokosc * (8 / 1.4)) / 100;  ')).toBe(
+      '(szerokosc * (8 / 1.4)) / 100'
+    );
+  });
+
+  it('synchronizes configurator simulator with calculator rules and runs multi-scenario validation', () => {
+    const baseVars = {
+      szerokosc: 140,
+      wysokosc: 250,
+      obszycie: 5,
+      cm_na_metr: 100,
+      kolka_na_metr: 6,
+      ilosc_w_paczce: 8,
+    };
+
+    // Kółka: 140 * 6 / 100 = 8.4 raw -> 8 even rings (1 pack) in calculator
+    const simRings = simulateFormulaForCalculator({
+      expr: '(szerokosc / cm_na_metr) * kolka_na_metr',
+      typ: 'zasłony',
+      styl: 'kółka',
+      formulaKey: 'ilosc_kolek',
+      testVars: baseVars,
+    });
+    expect(simRings.ok).toBe(true);
+    expect(simRings.rawValue).toBeCloseTo(8.4, 4);
+    expect(simRings.calculatorValue).toBe(8);
+    expect(simRings.impliedPacks).toBe(1);
+
+    // Kółka measured from rod adds +3 cm to wysokosc
+    const simRod = simulateFormulaForCalculator({
+      expr: '(wysokosc + 15 + obszycie * 2) / cm_na_metr',
+      typ: 'zasłony',
+      styl: 'kółka',
+      formulaKey: 'ilosc_tkaniny',
+      testVars: baseVars,
+      pomiarKolka: 'drazek',
+    });
+    expect(simRod.calculatorValue).toBeCloseTo(2.78, 2);
+
+    // Firany force obszycie = 0
+    const simFirana = simulateFormulaForCalculator({
+      expr: '(szerokosc + obszycie * 2) / cm_na_metr',
+      typ: 'firany',
+      styl: 'taśma',
+      formulaKey: 'ilosc_tkaniny',
+      testVars: baseVars,
+    });
+    expect(simFirana.calculatorValue).toBeCloseTo(1.4, 2);
+    expect(simFirana.appliedRules.some((r) => r.includes('obszycie = 0'))).toBe(true);
+
+    // Multi-scenario validation warns on division by zero at boundary and on negative outputs
+    const divZeroReport = validateFormulaAcrossScenarios({
+      expr: '100 / szerokosc',
+      typ: 'zasłony',
+      styl: 'kółka',
+      testVars: baseVars,
+    });
+    expect(divZeroReport.valid).toBe(true);
+    expect(divZeroReport.warnings.some((w) => w.message.includes('Dzielenie przez zero'))).toBe(true);
+
+    const negReport = validateFormulaAcrossScenarios({
+      expr: '(wysokosc - 200) / cm_na_metr',
+      typ: 'zasłony',
+      styl: 'taśma',
+      testVars: baseVars,
+    });
+    expect(negReport.warnings.some((w) => w.message.includes('Wynik ujemny'))).toBe(true);
   });
 });
 
@@ -469,6 +584,22 @@ describe('calculateSewingQuote', () => {
       exceedsMaxTier: false,
     });
     expect(resolveShorteningTier(360, STORE_PRODUCTS).exceedsMaxTier).toBe(true);
+
+    // Works seamlessly with both new readable names and legacy DB names (even with custom refs/prices)
+    expect(normalizeShorteningServiceName('skracanie150')).toBe('Skracanie do 150 cm');
+    expect(normalizeShorteningServiceName('skrac200')).toBe('Skracanie do 200 cm');
+    expect(normalizeShorteningServiceName('skrac300')).toBe('Skracanie do 300 cm');
+    expect(normalizeShorteningServiceName('skracanie do 300cm')).toBe('Skracanie do 300 cm');
+    expect(normalizeShorteningServiceName('SZYCIE PROSTE')).toBe('SZYCIE PROSTE');
+
+    const customNamedServices: StoreProduct[] = [
+      { id: 'c1', storeId: 's1', category: 'opcjeceny', referencja: '111', nazwa: 'skracanie do 150cm', cena: 27, updatedBy: 'u' },
+      { id: 'c2', storeId: 's1', category: 'opcjeceny', referencja: '222', nazwa: 'Skracanie do 200 cm', cena: 33, updatedBy: 'u' },
+      { id: 'c3', storeId: 's1', category: 'opcjeceny', referencja: '333', nazwa: 'skrac300', cena: 41, updatedBy: 'u' },
+    ];
+    expect(resolveShorteningTier(140, customNamedServices)).toMatchObject({ referencja: '111', cena: 27 });
+    expect(resolveShorteningTier(180, customNamedServices)).toMatchObject({ referencja: '222', cena: 33 });
+    expect(resolveShorteningTier(260, customNamedServices)).toMatchObject({ referencja: '333', cena: 41 });
 
     // Bottom shortening: even if style='Kółka' and fabric/accessories exist in form, ONLY shortening + threads are billed
     const outBottom = calculateSewingQuote({

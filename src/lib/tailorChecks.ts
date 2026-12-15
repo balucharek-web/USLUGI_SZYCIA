@@ -31,27 +31,77 @@ export interface ShorteningTierInfo {
   exceedsMaxTier: boolean;
 }
 
+const SHORTENING_NAME_ALIASES: Record<'skracanie150' | 'skrac200' | 'skrac300', {
+  canonicalName: string;
+  docId: string;
+  normalizedAliases: string[];
+}> = {
+  skracanie150: {
+    canonicalName: 'Skracanie do 150 cm',
+    docId: 'opt_skracanie150',
+    normalizedAliases: ['skracanie150', 'skracaniedo150cm', 'skracaniedo150', 'skrac150'],
+  },
+  skrac200: {
+    canonicalName: 'Skracanie do 200 cm',
+    docId: 'opt_skrac200',
+    normalizedAliases: ['skrac200', 'skracanie200', 'skracaniedo200cm', 'skracaniedo200'],
+  },
+  skrac300: {
+    canonicalName: 'Skracanie do 300 cm',
+    docId: 'opt_skrac300',
+    normalizedAliases: ['skrac300', 'skracanie300', 'skracaniedo300cm', 'skracaniedo300'],
+  },
+};
+
+function compactServiceKey(value: string | undefined): string {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '');
+}
+
+/**
+ * Maps legacy shortening service names (`skracanie150`, `skrac200`, `skrac300`)
+ * to clean Polish labels (`Skracanie do 150 cm`, `Skracanie do 200 cm`, `Skracanie do 300 cm`).
+ * Leaves all other service names untouched.
+ */
+export function normalizeShorteningServiceName(rawName: string | undefined): string {
+  const trimmed = String(rawName ?? '').trim();
+  if (!trimmed) return trimmed;
+  const compact = compactServiceKey(trimmed);
+  for (const cfg of Object.values(SHORTENING_NAME_ALIASES)) {
+    if (cfg.normalizedAliases.includes(compact)) {
+      return cfg.canonicalName;
+    }
+  }
+  return trimmed;
+}
+
 function findShorteningOption(
   products: StoreProduct[],
-  targetName: string,
+  tierKey: 'skracanie150' | 'skrac200' | 'skrac300',
   fallbackRef: string
 ): StoreProduct | undefined {
-  const norm = targetName.trim().toLowerCase();
-  return products.find(
-    (p) =>
-      p.category === 'opcjeceny' &&
-      (p.nazwa?.trim().toLowerCase() === norm ||
-        p.opis?.trim().toLowerCase() === norm ||
-        p.referencja?.trim() === fallbackRef)
-  );
+  const cfg = SHORTENING_NAME_ALIASES[tierKey];
+  return products.find((p) => {
+    if (p.category !== 'opcjeceny') return false;
+    const compactName = compactServiceKey(p.nazwa);
+    const compactOpis = compactServiceKey(p.opis);
+    return (
+      p.id === cfg.docId ||
+      cfg.normalizedAliases.includes(compactName) ||
+      cfg.normalizedAliases.includes(compactOpis) ||
+      p.referencja?.trim() === fallbackRef
+    );
+  });
 }
 
 /**
  * Resolves the store's ready-made curtain shortening service tier (opcjeceny)
  * based on the ready-made panel width in cm:
- * - <= 150 cm -> skracanie150 (ref 49321132, default 25 zł)
- * - 151..200 cm -> skrac200 (ref 49994047, default 30 zł)
- * - > 200 cm -> skrac300 (ref 49321181, default 35 zł; flags exceedsMaxTier when > 300 cm)
+ * - <= 150 cm -> Skracanie do 150 cm / skracanie150 (ref 49321132, default 25 zł)
+ * - 151..200 cm -> Skracanie do 200 cm / skrac200 (ref 49994047, default 30 zł)
+ * - > 200 cm -> Skracanie do 300 cm / skrac300 (ref 49321181, default 35 zł; flags exceedsMaxTier when > 300 cm)
  */
 export function resolveShorteningTier(
   szerokoscCm: number,

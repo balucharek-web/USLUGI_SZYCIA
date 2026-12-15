@@ -1,21 +1,30 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
+  CheckCircle2,
   Copy,
+  Info,
   Play,
   Plus,
   RefreshCw,
   Save,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
 import {
+  ACTIVE_QUOTE_FORMULA_KEYS,
+  FORMULA_FUNCTIONS,
   FORMULA_VARIABLES,
-  SafeMathParser,
   SUGGESTED_VARS_BY_STYLE,
   extractVariablesFromFormula,
-  normalizeAndMigrateFormula,
+  isFormulaKeyUsedByCalculator,
+  normalizeFormulaExpression,
+  simulateFormulaForCalculator,
+  validateFormulaAcrossScenarios,
 } from '../lib/safeMathParser';
+import type { KolkaHeightOrigin } from '../lib/tailorChecks';
 import type {
   CalculationFormula,
   FormulaStyle,
@@ -48,9 +57,11 @@ const KEYPAD_BUTTONS = [
   { label: '−', insert: ' - ' },
   { label: '0', insert: '0' },
   { label: '.', insert: '.' },
-  { label: '(', insert: '(' },
+  { label: ',', insert: ', ' },
   { label: '+', insert: ' + ' },
+  { label: '(', insert: '(' },
   { label: ')', insert: ')' },
+  { label: '^', insert: ' ^ ' },
   { label: '√', insert: 'sqrt(' },
 ];
 
@@ -91,7 +102,8 @@ export function FormulaConfiguratorPanel({
   const [newNazwa, setNewNazwa] = useState('');
   const [newWzor, setNewWzor] = useState('');
 
-  // Live Test Vars
+  // Live Test Vars + Kółka rod measurement toggle (matches calculator behavior)
+  const [simPomiarKolka, setSimPomiarKolka] = useState<KolkaHeightOrigin>('gora');
   const [testVars, setTestVars] = useState<Record<string, number>>(() => {
     const init: Record<string, number> = {};
     for (const v of FORMULA_VARIABLES) init[v.key] = v.defaultValue;
@@ -128,19 +140,43 @@ export function FormulaConfiguratorPanel({
 
   const detectedVars = useMemo(() => extractVariablesFromFormula(draftWzor), [draftWzor]);
 
-  const liveTestResult = useMemo(() => {
-    if (!draftWzor.trim()) return { ok: false, text: 'Wpisz wyrażenie, aby przetestować.' };
-    try {
-      const parser = new SafeMathParser(testVars);
-      const val = parser.evaluate(draftWzor);
-      return { ok: true, text: `${val.toFixed(4)} (zaokr. ${val.toFixed(2)})` };
-    } catch (err) {
-      return {
-        ok: false,
-        text: err instanceof Error ? err.message : 'Błąd składni wzoru',
-      };
-    }
-  }, [draftWzor, testVars]);
+  const liveSimulation = useMemo(
+    () =>
+      simulateFormulaForCalculator({
+        expr: draftWzor,
+        typ: selectedFormula?.typ ?? filterType,
+        styl: selectedFormula?.styl ?? filterStyle,
+        formulaKey: draftNazwa || selectedFormula?.nazwa || '',
+        testVars,
+        pomiarKolka: simPomiarKolka,
+      }),
+    [draftWzor, selectedFormula, filterType, filterStyle, draftNazwa, testVars, simPomiarKolka]
+  );
+
+  const validationReport = useMemo(
+    () =>
+      validateFormulaAcrossScenarios({
+        expr: draftWzor,
+        typ: selectedFormula?.typ ?? filterType,
+        styl: selectedFormula?.styl ?? filterStyle,
+        formulaKey: draftNazwa || selectedFormula?.nazwa || '',
+        testVars,
+        pomiarKolka: simPomiarKolka,
+      }),
+    [draftWzor, selectedFormula, filterType, filterStyle, draftNazwa, testVars, simPomiarKolka]
+  );
+
+  const newFormulaValidation = useMemo(() => {
+    if (!addOpen || !newWzor.trim()) return null;
+    return validateFormulaAcrossScenarios({
+      expr: newWzor,
+      typ: filterType,
+      styl: filterStyle,
+      formulaKey: newNazwa,
+      testVars,
+      pomiarKolka: simPomiarKolka,
+    });
+  }, [addOpen, newWzor, newNazwa, filterType, filterStyle, testVars, simPomiarKolka]);
 
   const insertAtCursor = (snippet: string) => {
     const el = textareaRef.current;
@@ -180,15 +216,20 @@ export function FormulaConfiguratorPanel({
       return;
     }
 
-    // Validate before saving
-    const migrated = normalizeAndMigrateFormula(draftWzor);
-    try {
-      const parser = new SafeMathParser(testVars);
-      parser.evaluate(migrated);
-    } catch (err) {
+    // Non-destructive normalization + multi-scenario validation before saving
+    const cleaned = normalizeFormulaExpression(draftWzor);
+    const report = validateFormulaAcrossScenarios({
+      expr: cleaned,
+      typ: selectedFormula.typ,
+      styl: selectedFormula.styl,
+      formulaKey: draftNazwa,
+      testVars,
+      pomiarKolka: simPomiarKolka,
+    });
+    if (!report.valid) {
       setFeedback({
         kind: 'error',
-        text: `Wzór zawiera błąd: ${err instanceof Error ? err.message : 'niepoprawna składnia'}`,
+        text: `Wzór zawiera błąd: ${report.blockingError || 'niepoprawna składnia'}`,
       });
       return;
     }
@@ -202,7 +243,7 @@ export function FormulaConfiguratorPanel({
           typ: selectedFormula.typ,
           styl: selectedFormula.styl,
           nazwa: draftNazwa,
-          wzor: migrated,
+          wzor: cleaned,
           active: true,
           uid,
         });
@@ -215,7 +256,7 @@ export function FormulaConfiguratorPanel({
           typ: selectedFormula.typ,
           styl: selectedFormula.styl,
           nazwa: draftNazwa,
-          wzor: migrated,
+          wzor: cleaned,
           uid,
         });
         setSelectedFormula(updated);
@@ -266,14 +307,19 @@ export function FormulaConfiguratorPanel({
 
   const handleCreateFormula = async (e: React.FormEvent) => {
     e.preventDefault();
-    const migrated = normalizeAndMigrateFormula(newWzor);
-    try {
-      const parser = new SafeMathParser(testVars);
-      parser.evaluate(migrated);
-    } catch (err) {
+    const cleaned = normalizeFormulaExpression(newWzor);
+    const report = validateFormulaAcrossScenarios({
+      expr: cleaned,
+      typ: filterType,
+      styl: filterStyle,
+      formulaKey: newNazwa,
+      testVars,
+      pomiarKolka: simPomiarKolka,
+    });
+    if (!report.valid) {
       setFeedback({
         kind: 'error',
-        text: `Błąd składni nowego wzoru: ${err instanceof Error ? err.message : 'sprawdź zmienne'}`,
+        text: `Błąd składni nowego wzoru: ${report.blockingError || 'sprawdź zmienne'}`,
       });
       return;
     }
@@ -286,7 +332,7 @@ export function FormulaConfiguratorPanel({
               typ: filterType,
               styl: filterStyle,
               nazwa: newNazwa,
-              wzor: migrated,
+              wzor: cleaned,
               active: true,
               uid,
             })
@@ -295,7 +341,7 @@ export function FormulaConfiguratorPanel({
               typ: filterType,
               styl: filterStyle,
               nazwa: newNazwa,
-              wzor: migrated,
+              wzor: cleaned,
               uid,
             });
       setAddOpen(false);
@@ -361,6 +407,24 @@ export function FormulaConfiguratorPanel({
 
   const suggestedVars = SUGGESTED_VARS_BY_STYLE[filterStyle] || [];
   const canEditCurrentScope = scopeMode === 'global' ? isAdmin : canEdit;
+  const activeType = selectedFormula?.typ ?? filterType;
+  const activeStyle = selectedFormula?.styl ?? filterStyle;
+
+  const formattedCalcResult = useMemo(() => {
+    if (!liveSimulation.ok || liveSimulation.calculatorValue === undefined) return '';
+    const v = liveSimulation.calculatorValue;
+    if (liveSimulation.unit === 'szt') {
+      const base = `${v} szt.`;
+      if (liveSimulation.impliedPacks !== undefined) {
+        return `${base} (${liveSimulation.impliedPacks} opak.)`;
+      }
+      return base;
+    }
+    if (liveSimulation.unit === 'mb') {
+      return `${v.toFixed(2).replace('.', ',')} mb`;
+    }
+    return v.toFixed(2).replace('.', ',');
+  }, [liveSimulation]);
 
   return (
     <div className="space-y-5">
@@ -514,6 +578,7 @@ export function FormulaConfiguratorPanel({
             ) : (
               visibleFormulas.map((f) => {
                 const isSelected = selectedFormula?.id === f.id;
+                const usedInCalc = isFormulaKeyUsedByCalculator(f.nazwa);
                 return (
                   <button
                     key={f.id}
@@ -523,8 +588,18 @@ export function FormulaConfiguratorPanel({
                       isSelected ? 'bg-emerald-50' : 'hover:bg-slate-50'
                     }`}
                   >
-                    <div className="text-xs font-mono-num font-bold text-slate-900">
-                      {f.nazwa}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-mono-num font-bold text-slate-900">
+                        {f.nazwa}
+                      </span>
+                      {!usedInCalc && (
+                        <span
+                          className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded"
+                          title="Kalkulator wylicza tę pozycję wewnętrznie i nie czyta bezpośrednio tego wzoru"
+                        >
+                          pomocniczy
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] font-mono-num text-slate-500 truncate mt-0.5">
                       {f.wzor}
@@ -546,9 +621,17 @@ export function FormulaConfiguratorPanel({
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold font-mono-num text-slate-900">
-                    {selectedFormula.nazwa}
-                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-bold font-mono-num text-slate-900">
+                      {selectedFormula.nazwa}
+                    </h2>
+                    {!liveSimulation.isUsedByCalculator && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                        <Info className="w-3 h-3" />
+                        Nieodczytywany bezpośrednio przez kalkulator
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500">
                     Zakres: {scopeMode === 'global' ? 'Globalny (wszystkie sklepy)' : `Sklep ${store.numer} ${store.nazwa}`}
                   </p>
@@ -584,7 +667,7 @@ export function FormulaConfiguratorPanel({
                     )}
                     <button
                       type="button"
-                      disabled={saving}
+                      disabled={saving || !validationReport.valid}
                       onClick={() => void handleSaveFormula()}
                       className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg"
                     >
@@ -597,7 +680,7 @@ export function FormulaConfiguratorPanel({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Wyrażenie matematyczne (SafeMathParser)
+                  Wyrażenie matematyczne (SafeMathParser — kropka w ułamkach, bez auto-zamian stałych)
                 </label>
                 <textarea
                   ref={textareaRef}
@@ -609,35 +692,56 @@ export function FormulaConfiguratorPanel({
                 />
               </div>
 
-              {/* Variables + Keypad */}
+              {/* Variables + Functions + Keypad */}
               {canEditCurrentScope && (
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                  <div className="md:col-span-7 space-y-2">
-                    <div className="text-xs font-semibold text-slate-600">
-                      Zmienne (kliknij, aby wstawić do wzoru)
+                  <div className="md:col-span-7 space-y-3">
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-semibold text-slate-600">
+                        Zmienne (kliknij, aby wstawić do wzoru)
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {FORMULA_VARIABLES.filter((v) => v.key !== 'ilosc').map((v) => {
+                          const isSuggested = suggestedVars.includes(v.key);
+                          return (
+                            <button
+                              key={v.key}
+                              type="button"
+                              onClick={() => insertAtCursor(v.key)}
+                              title={v.label}
+                              className={`px-2 py-1 text-xs font-mono-num rounded-md border transition-colors ${
+                                isSuggested
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100'
+                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              {v.key}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {FORMULA_VARIABLES.filter((v) => v.key !== 'ilosc').map((v) => {
-                        const isSuggested = suggestedVars.includes(v.key);
-                        return (
+
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-semibold text-slate-600">
+                        Funkcje matematyczne
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {FORMULA_FUNCTIONS.map((fn) => (
                           <button
-                            key={v.key}
+                            key={fn.name}
                             type="button"
-                            onClick={() => insertAtCursor(v.key)}
-                            title={v.label}
-                            className={`px-2 py-1 text-xs font-mono-num rounded-md border transition-colors ${
-                              isSuggested
-                                ? 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100'
-                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                            }`}
+                            onClick={() => insertAtCursor(fn.insert)}
+                            title={`${fn.signature} — ${fn.description}`}
+                            className="px-2 py-1 text-xs font-mono-num rounded-md border bg-sky-50 border-sky-200 text-sky-900 hover:bg-sky-100 transition-colors"
                           >
-                            {v.key}
+                            {fn.signature}
                           </button>
-                        );
-                      })}
+                        ))}
+                      </div>
                     </div>
                   </div>
-                  <div className="md:col-span-5 space-y-2">
+                  <div className="md:col-span-5 space-y-1.5">
                     <div className="text-xs font-semibold text-slate-600">Klawiatura</div>
                     <div className="grid grid-cols-4 gap-1.5">
                       {KEYPAD_BUTTONS.map((btn) => (
@@ -655,45 +759,153 @@ export function FormulaConfiguratorPanel({
                 </div>
               )}
 
-              {/* Live Test Panel */}
+              {/* Live Test Panel — synchronized with quoteEngine.ts rules */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    <Play className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Symulator testowy na żywo</span>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wider">
+                      <Play className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>Symulator testowy (zgodny z kalkulatorem)</span>
+                    </div>
+                    {activeStyle === 'kółka' && (
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <span className="text-[11px] text-slate-500">Pomiar kółek:</span>
+                        <button
+                          type="button"
+                          onClick={() => setSimPomiarKolka('gora')}
+                          className={`px-2 py-0.5 text-[11px] font-medium rounded border transition-colors ${
+                            simPomiarKolka === 'gora'
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Od góry tkaniny
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSimPomiarKolka('drazek')}
+                          className={`px-2 py-0.5 text-[11px] font-medium rounded border transition-colors ${
+                            simPomiarKolka === 'drazek'
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Od drążka (+3 cm)
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <div
-                    className={`text-sm font-mono-num font-bold ${
-                      liveTestResult.ok ? 'text-emerald-700' : 'text-rose-600'
-                    }`}
-                  >
-                    {liveTestResult.ok ? `Wynik: ${liveTestResult.text}` : liveTestResult.text}
-                  </div>
+
+                  {liveSimulation.ok ? (
+                    <div className="text-right">
+                      <div className="text-sm font-mono-num font-bold text-emerald-700">
+                        Kalkulator: {formattedCalcResult}
+                      </div>
+                      <div className="text-[11px] font-mono-num text-slate-500">
+                        Wynik surowy: {liveSimulation.rawValue?.toFixed(4)}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-xs font-mono-num font-semibold text-rose-600 max-w-md text-right">
+                      {liveSimulation.error}
+                    </div>
+                  )}
                 </div>
 
-                {detectedVars.length > 0 && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-                    {detectedVars.map((vKey) => (
-                      <div key={vKey}>
-                        <label className="block text-[11px] font-mono-num text-slate-500 mb-0.5">
-                          {vKey}
-                        </label>
-                        <input
-                          type="number"
-                          step="any"
-                          value={testVars[vKey] ?? 0}
-                          onChange={(e) =>
-                            setTestVars((prev) => ({
-                              ...prev,
-                              [vKey]: parseFloat(e.target.value) || 0,
-                            }))
-                          }
-                          className="w-full px-2 py-1 text-xs font-mono-num bg-white border border-slate-300 rounded-md"
-                        />
-                      </div>
+                {liveSimulation.appliedRules.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {liveSimulation.appliedRules.map((rule) => (
+                      <span
+                        key={rule}
+                        className="inline-flex items-center gap-1 text-[11px] text-slate-700 bg-white border border-slate-200 px-2 py-0.5 rounded-md"
+                      >
+                        <Info className="w-3 h-3 text-emerald-700 shrink-0" />
+                        <span>{rule}</span>
+                      </span>
                     ))}
                   </div>
                 )}
+
+                {detectedVars.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+                    {detectedVars.map((vKey) => {
+                      const isForcedZeroFirany = activeType === 'firany' && vKey === 'obszycie';
+                      return (
+                        <div key={vKey}>
+                          <label className="block text-[11px] font-mono-num text-slate-500 mb-0.5">
+                            {vKey}
+                            {isForcedZeroFirany && (
+                              <span className="ml-1 text-[10px] text-amber-700">(firany = 0)</span>
+                            )}
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            disabled={isForcedZeroFirany}
+                            value={isForcedZeroFirany ? 0 : (testVars[vKey] ?? 0)}
+                            onChange={(e) =>
+                              setTestVars((prev) => ({
+                                ...prev,
+                                [vKey]: parseFloat(e.target.value) || 0,
+                              }))
+                            }
+                            className={`w-full px-2 py-1 text-xs font-mono-num border rounded-md ${
+                              isForcedZeroFirany
+                                ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                                : 'bg-white border-slate-300 text-slate-900'
+                            }`}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Multi-point boundary validation summary */}
+                <div className="pt-2 border-t border-slate-200 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-slate-700">
+                      <ShieldCheck className="w-3.5 h-3.5 text-slate-600" />
+                      <span>Walidacja wielopunktowa ({validationReport.checkedScenarios} scenariuszy)</span>
+                    </div>
+                    {validationReport.valid && validationReport.minResult !== null && validationReport.maxResult !== null && (
+                      <span className="text-[11px] font-mono-num text-slate-500">
+                        Zakres wyników: {validationReport.minResult.toFixed(2)} – {validationReport.maxResult.toFixed(2)}
+                      </span>
+                    )}
+                  </div>
+
+                  {validationReport.errors.length > 0 ? (
+                    <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 space-y-1">
+                      {validationReport.errors.map((issue, idx) => (
+                        <div key={idx} className="flex items-start gap-1.5 text-xs text-rose-800">
+                          <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                          <span>
+                            <strong className="font-semibold">{issue.scenario}:</strong> {issue.message}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : validationReport.warnings.length > 0 ? (
+                    <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 space-y-1">
+                      {validationReport.warnings.map((issue, idx) => (
+                        <div key={idx} className="flex items-start gap-1.5 text-xs text-amber-900">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                          <span>
+                            <strong className="font-semibold">{issue.scenario}:</strong> {issue.message}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-xs text-emerald-700">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Wzór przeszedł wszystkie testy składniowe i brzegowe bez błędów ani wartości ujemnych.
+                      </span>
+                    </div>
+                  )}
+                </div>
               </div>
             </>
           )}
@@ -721,9 +933,9 @@ export function FormulaConfiguratorPanel({
                 <X className="w-5 h-5 text-slate-400" />
               </button>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Klucz wzoru (np. ilosc_tkaniny, szycie_proste)
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-slate-600">
+                Klucz wzoru (aktywne klucze kalkulatora poniżej)
               </label>
               <input
                 type="text"
@@ -733,6 +945,27 @@ export function FormulaConfiguratorPanel({
                 placeholder="ilosc_tkaniny"
                 className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
               />
+              <div className="flex flex-wrap gap-1">
+                {ACTIVE_QUOTE_FORMULA_KEYS.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setNewNazwa(key)}
+                    className={`px-1.5 py-0.5 text-[11px] font-mono-num rounded border transition-colors ${
+                      newNazwa === key
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {key}
+                  </button>
+                ))}
+              </div>
+              {newNazwa.trim() && !isFormulaKeyUsedByCalculator(newNazwa) && (
+                <p className="text-[11px] text-amber-700">
+                  Uwaga: klucz „{newNazwa.trim()}” nie jest bezpośrednio odczytywany przez silnik kalkulatora.
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -746,6 +979,17 @@ export function FormulaConfiguratorPanel({
                 placeholder="(szerokosc + 10) / cm_na_metr"
                 className="w-full px-3 py-2 text-sm font-mono-num border border-slate-300 rounded-lg"
               />
+              {newFormulaValidation && (
+                <div className="mt-1.5 text-xs">
+                  {newFormulaValidation.valid ? (
+                    <span className="text-emerald-700">
+                      ✓ Poprawne wyrażenie ({newFormulaValidation.checkedScenarios} testów brzegowych)
+                    </span>
+                  ) : (
+                    <span className="text-rose-600">{newFormulaValidation.blockingError}</span>
+                  )}
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2">
               <button
@@ -757,8 +1001,8 @@ export function FormulaConfiguratorPanel({
               </button>
               <button
                 type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+                disabled={saving || (newFormulaValidation !== null && !newFormulaValidation.valid)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg"
               >
                 <Check className="w-4 h-4" />
                 <span>Dodaj wzór</span>

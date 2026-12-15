@@ -7,6 +7,7 @@ import {
   type ProductCategory,
 } from '../types/domain';
 import { normalizeAndMigrateFormula } from './safeMathParser';
+import { normalizeShorteningServiceName } from './tailorChecks';
 
 export interface SqlParsedStore {
   sqlId: string;
@@ -243,7 +244,10 @@ export function parseSewingSqlDump(sqlText: string): SqlMigrationData {
       };
 
       if (category === 'opcjeceny') {
-        prod.nazwa = clampString(repairPolishText(String(row.nazwa ?? '')), BLUEPRINT_LIMITS.NAZWA_MAX);
+        prod.nazwa = clampString(
+          normalizeShorteningServiceName(repairPolishText(String(row.nazwa ?? ''))),
+          BLUEPRINT_LIMITS.NAZWA_MAX
+        );
       } else {
         const ean = clampString(row.ean ?? '', BLUEPRINT_LIMITS.EAN_MAX);
         if (ean) prod.ean = ean;

@@ -52,9 +52,9 @@ const DEFAULT_SERVICE_PRICES: SeedProduct[] = [
   { id: 'opt_wbijanie_kolek', category: 'opcjeceny', referencja: '49321216', nazwa: 'WBIJANIE KÓŁEK', cena: 10.0 },
   { id: 'opt_wszycie_tasmy', category: 'opcjeceny', referencja: '49316099', nazwa: 'WSZYCIE TASMY', cena: 6.5 },
   { id: 'opt_szycie_szelek', category: 'opcjeceny', referencja: '49321216', nazwa: 'SZYCIE SZELEK', cena: 10.0 },
-  { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'skracanie150', cena: 25.0 },
-  { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'skrac200', cena: 30.0 },
-  { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'skrac300', cena: 35.0 },
+  { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'Skracanie do 150 cm', cena: 25.0 },
+  { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'Skracanie do 200 cm', cena: 30.0 },
+  { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'Skracanie do 300 cm', cena: 35.0 },
 ];
 
 const TIER2_SERVICE_PRICES: SeedProduct[] = [
@@ -62,9 +62,9 @@ const TIER2_SERVICE_PRICES: SeedProduct[] = [
   { id: 'opt_wbijanie_kolek', category: 'opcjeceny', referencja: '49321216', nazwa: 'WBIJANIE KÓŁEK', cena: 20.0 },
   { id: 'opt_wszycie_tasmy', category: 'opcjeceny', referencja: '49316099', nazwa: 'WSZYCIE TASMY', cena: 5.0 },
   { id: 'opt_szycie_szelek', category: 'opcjeceny', referencja: '49321216', nazwa: 'SZYCIE SZELEK', cena: 20.0 },
-  { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'skracanie150', cena: 25.0 },
-  { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'skrac200', cena: 30.0 },
-  { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'skrac300', cena: 35.0 },
+  { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'Skracanie do 150 cm', cena: 25.0 },
+  { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'Skracanie do 200 cm', cena: 30.0 },
+  { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'Skracanie do 300 cm', cena: 35.0 },
 ];
 
 export function getStoreServicePricesSeed(storeId: string): SeedProduct[] {
@@ -82,9 +82,9 @@ export function getStoreServicePricesSeed(storeId: string): SeedProduct[] {
       { id: 'opt_wbijanie_kolek', category: 'opcjeceny', referencja: '49321216', nazwa: 'WBIJANIE KÓŁEK', cena: 10.0 },
       { id: 'opt_wszycie_tasmy', category: 'opcjeceny', referencja: '49316099', nazwa: 'WSZYCIE TASMY', cena: 6.5 },
       { id: 'opt_szycie_szelek', category: 'opcjeceny', referencja: '49321216', nazwa: 'SZYCIE SZELEK', cena: 8.0 },
-      { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'skracanie150', cena: 25.0 },
-      { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'skrac200', cena: 30.0 },
-      { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'skrac300', cena: 35.0 },
+      { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'Skracanie do 150 cm', cena: 25.0 },
+      { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'Skracanie do 200 cm', cena: 30.0 },
+      { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'Skracanie do 300 cm', cena: 35.0 },
     ];
   }
   if (storeId === 'store_034') {
@@ -94,9 +94,9 @@ export function getStoreServicePricesSeed(storeId: string): SeedProduct[] {
       { id: 'opt_wbijanie_kolek', category: 'opcjeceny', referencja: '49321216', nazwa: 'WBIJANIE KÓŁEK', cena: 10.0 },
       { id: 'opt_wszycie_tasmy', category: 'opcjeceny', referencja: '49316099', nazwa: 'WSZYCIE TASMY', cena: 8.0 },
       { id: 'opt_szycie_szelek', category: 'opcjeceny', referencja: '49321216', nazwa: 'SZYCIE SZELEK', cena: 10.0 },
-      { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'skracanie150', cena: 25.0 },
-      { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'skrac200', cena: 30.0 },
-      { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'skrac300', cena: 35.0 },
+      { id: 'opt_skracanie150', category: 'opcjeceny', referencja: '49321132', nazwa: 'Skracanie do 150 cm', cena: 25.0 },
+      { id: 'opt_skrac200', category: 'opcjeceny', referencja: '49994047', nazwa: 'Skracanie do 200 cm', cena: 30.0 },
+      { id: 'opt_skrac300', category: 'opcjeceny', referencja: '49321181', nazwa: 'Skracanie do 300 cm', cena: 35.0 },
     ];
   }
   return DEFAULT_SERVICE_PRICES;

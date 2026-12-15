@@ -45,7 +45,8 @@ import {
   SEED_STORES,
 } from '../data/seedData';
 import { SEED_READY_MADE_PRODUCTS } from '../data/readyMadeSeed';
-import { normalizeAndMigrateFormula } from '../lib/safeMathParser';
+import { normalizeFormulaExpression } from '../lib/safeMathParser';
+import { normalizeShorteningServiceName } from '../lib/tailorChecks';
 import {
   getCachedStoreFormulas,
   getCachedStoreProducts,
@@ -564,10 +565,17 @@ export async function listStoreProducts(
       limit(5000)
     );
     const snap = await withTransientRetry(() => getDocs(q));
-    const items = snap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Omit<StoreProduct, 'id'>),
-    }));
+    const items = snap.docs.map((d) => {
+      const data = d.data() as Omit<StoreProduct, 'id'>;
+      const item: StoreProduct = {
+        id: d.id,
+        ...data,
+      };
+      if (item.category === 'opcjeceny' && item.nazwa) {
+        item.nazwa = normalizeShorteningServiceName(item.nazwa);
+      }
+      return item;
+    });
     setCachedStoreProducts(storeId, items);
     return items;
   } catch (err) {
@@ -833,7 +841,7 @@ export async function saveGlobalFormulaAdmin(params: {
   uid: string;
 }): Promise<CalculationFormula> {
   const nazwa = clampString(params.nazwa, BLUEPRINT_LIMITS.FORMULA_NAME_MAX);
-  const wzor = clampString(normalizeAndMigrateFormula(params.wzor), BLUEPRINT_LIMITS.FORMULA_EXPR_MAX);
+  const wzor = clampString(normalizeFormulaExpression(params.wzor), BLUEPRINT_LIMITS.FORMULA_EXPR_MAX);
   const active = params.active ?? true;
 
   if (!nazwa || !wzor) {
@@ -908,7 +916,7 @@ export async function saveStoreFormula(params: {
 }): Promise<CalculationFormula> {
   const { storeId } = params;
   const nazwa = clampString(params.nazwa, BLUEPRINT_LIMITS.FORMULA_NAME_MAX);
-  const wzor = clampString(normalizeAndMigrateFormula(params.wzor), BLUEPRINT_LIMITS.FORMULA_EXPR_MAX);
+  const wzor = clampString(normalizeFormulaExpression(params.wzor), BLUEPRINT_LIMITS.FORMULA_EXPR_MAX);
 
   if (!nazwa || !wzor) {
     throw new Error('Nazwa i treść wzoru są wymagane.');

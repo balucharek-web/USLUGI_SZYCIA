@@ -210,7 +210,7 @@ export function CurtainSvgPreview({
   const fabricH = keptBottomY - fabricY;
 
   const rodStartX = Math.max(58, fabricX - 28);
-  const rodEndX = Math.min(410, fabricX + fabricW + 28);
+  const rodEndX = Math.min(394, fabricX + fabricW + 22);
 
   // Left height dimension column dynamically tracks fabricX
   const dimArrowX = Math.max(46, fabricX - 28);
@@ -375,12 +375,6 @@ export function CurtainSvgPreview({
   } else if (isShorteningTop) {
     topHeaderText = `SKRACANIE OD GÓRY${removedCm ? ` (−${removedCm} cm)` : ''} · ${styleHeaderText}`;
   }
-
-  // Clean karnisz label placement at right rod tip (never overlaps left height arrow or right callouts)
-  const karniszLabelX = rodEndX;
-  const karniszLabelAnchor = 'end';
-  const karniszLabelY =
-    activeStyle === 'Kółka' || activeStyle === 'Tunel' ? rodY + 13 : rodY - 7;
 
   // Gathering ticks count on Taśma band
   const tasmaTicksCount = Math.max(10, Math.round(fabricW / 12));
@@ -636,16 +630,6 @@ export function CurtainSvgPreview({
         />
         <circle cx={rodStartX} cy={rodY} r="5" fill={rodEndColor} />
         <circle cx={rodEndX} cy={rodY} r="5" fill={rodEndColor} />
-        <text
-          x={karniszLabelX}
-          y={karniszLabelY}
-          textAnchor={karniszLabelAnchor}
-          fontSize="7.8"
-          fill={mutedText}
-          fontWeight="600"
-        >
-          KARNISZ
-        </text>
       </g>
 
       {/* === SZELKI: Exact calculated count of loops hanging from rod === */}
@@ -855,27 +839,54 @@ export function CurtainSvgPreview({
           ))}
           {form.pomiarKolka === 'drazek' && (
             <g>
+              {/* Top extension line from curtain top edge past the rod finial */}
               <line
                 x1={fabricX + fabricW + 4}
                 y1={fabricY}
-                x2={fabricX + fabricW + 22}
+                x2={rodEndX + 12}
                 y2={fabricY}
                 stroke={detailAccent}
                 strokeWidth="0.9"
                 strokeDasharray="2 2"
               />
+              {/* Bottom extension line from rod top past the finial (never overlaps finial circle) */}
               <line
-                x1={fabricX + fabricW + 4}
+                x1={rodEndX + 6}
                 y1={rodY - 3}
-                x2={fabricX + fabricW + 22}
+                x2={rodEndX + 12}
                 y2={rodY - 3}
                 stroke={detailAccent}
                 strokeWidth="0.9"
                 strokeDasharray="2 2"
               />
+              {/* Crisp vertical bracket showing the +3 cm band above the rod */}
+              <line
+                x1={rodEndX + 10}
+                y1={fabricY}
+                x2={rodEndX + 10}
+                y2={rodY - 3}
+                stroke={detailAccent}
+                strokeWidth="1.2"
+              />
+              <line
+                x1={rodEndX + 7.5}
+                y1={fabricY}
+                x2={rodEndX + 12.5}
+                y2={fabricY}
+                stroke={detailAccent}
+                strokeWidth="1.1"
+              />
+              <line
+                x1={rodEndX + 7.5}
+                y1={rodY - 3}
+                x2={rodEndX + 12.5}
+                y2={rodY - 3}
+                stroke={detailAccent}
+                strokeWidth="1.1"
+              />
               <text
-                x={fabricX + fabricW + 25}
-                y={(fabricY + rodY - 3) / 2 - 0.5}
+                x={rodEndX + 16}
+                y={fabricY + 5}
                 textAnchor="start"
                 fontSize="9"
                 fill={detailAccent}
@@ -884,8 +895,8 @@ export function CurtainSvgPreview({
                 +{EYELET_ROD_OFFSET_CM} cm
               </text>
               <text
-                x={fabricX + fabricW + 25}
-                y={(fabricY + rodY - 3) / 2 + 8.5}
+                x={rodEndX + 16}
+                y={fabricY + 14}
                 textAnchor="start"
                 fontSize="7.6"
                 fill={mutedText}

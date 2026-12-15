@@ -156,6 +156,21 @@ export function PillowcaseWorkspace({
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const quoteSectionRef = useRef<HTMLDivElement | null>(null);
+  const fabricDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!fabricDropdownOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (
+        fabricDropdownRef.current &&
+        !fabricDropdownRef.current.contains(e.target as Node)
+      ) {
+        setFabricDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [fabricDropdownOpen]);
 
   const serviceInfo = useMemo(() => resolvePillowcaseService(products), [products]);
 
@@ -821,7 +836,7 @@ export function PillowcaseWorkspace({
                     </button>
                   </div>
                 ) : (
-                  <div className="relative">
+                  <div ref={fabricDropdownRef} className="relative">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
@@ -850,50 +865,43 @@ export function PillowcaseWorkspace({
                     </button>
 
                     {fabricDropdownOpen && fabricQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH && (
-                      <>
-                        <div
-                          className="fixed inset-0 z-10"
-                          onClick={() => setFabricDropdownOpen(false)}
-                          aria-hidden="true"
-                        />
-                        <div className="absolute left-0 right-0 top-full mt-1 z-20 bg-white border border-slate-200 rounded-xl shadow-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
-                          {filteredFabrics.length === 0 ? (
-                            <div className="px-3.5 py-3 text-xs text-slate-500">
-                              Brak pasujących tkanin w katalogu.
-                            </div>
-                          ) : (
-                            filteredFabrics.map((item) => {
-                              const bolt = extractBoltSizeCm(item);
-                              return (
-                                <button
-                                  key={item.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedFabric(item);
-                                    setFabricQuery('');
-                                    setFabricDropdownOpen(false);
-                                  }}
-                                  className="w-full px-3 py-2 text-left hover:bg-emerald-50/70 transition-colors flex items-center justify-between gap-2"
-                                >
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-semibold text-slate-900 truncate">
-                                      {item.opis || item.referencja}
-                                    </div>
-                                    <div className="text-[11px] text-slate-500 font-mono-num">
-                                      Ref. {item.referencja}
-                                      {bolt ? ` · ${bolt} cm` : ''}
-                                      {item.category === 'firany' ? ' · Firana' : ' · Zasłona'}
-                                    </div>
+                      <div className="absolute left-0 right-0 top-full mt-1 z-20 bg-white border border-slate-200 rounded-xl shadow-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
+                        {filteredFabrics.length === 0 ? (
+                          <div className="px-3.5 py-3 text-xs text-slate-500">
+                            Brak pasujących tkanin w katalogu.
+                          </div>
+                        ) : (
+                          filteredFabrics.map((item) => {
+                            const bolt = extractBoltSizeCm(item);
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedFabric(item);
+                                  setFabricQuery('');
+                                  setFabricDropdownOpen(false);
+                                }}
+                                className="w-full px-3 py-2 text-left hover:bg-emerald-50/70 transition-colors flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-slate-900 truncate">
+                                    {item.opis || item.referencja}
                                   </div>
-                                  <span className="text-xs font-mono-num font-bold text-emerald-700 whitespace-nowrap shrink-0">
-                                    {formatPln(item.cena)}
-                                  </span>
-                                </button>
-                              );
-                            })
-                          )}
-                        </div>
-                      </>
+                                  <div className="text-[11px] text-slate-500 font-mono-num">
+                                    Ref. {item.referencja}
+                                    {bolt ? ` · ${bolt} cm` : ''}
+                                    {item.category === 'firany' ? ' · Firana' : ' · Zasłona'}
+                                  </div>
+                                </div>
+                                <span className="text-xs font-mono-num font-bold text-emerald-700 whitespace-nowrap shrink-0">
+                                  {formatPln(item.cena)}
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
                     )}
                   </div>
                 )}

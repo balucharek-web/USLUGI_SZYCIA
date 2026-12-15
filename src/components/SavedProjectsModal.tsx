@@ -84,9 +84,19 @@ export function SavedProjectsModal({
     const q = search.trim().toLowerCase();
     if (!q) return projects;
     return projects.filter((p) => {
+      const isCartOrder = isSavedCartProject(p);
       const isCustom = p.formData?.tryb === 'niestandardowa';
       const isShortening = p.formData?.tryb === 'skracanie';
       const isPillowcase = p.formData?.tryb === 'poszewka';
+      const cartText = isCartOrder
+        ? `koszyk klienta zbiorcze ${
+            Array.isArray(p.formData?.cartProjects)
+              ? (p.formData.cartProjects as Array<Record<string, unknown>>)
+                  .map((c) => `${String(c.label ?? '')} ${String(c.dimensionsSummary ?? '')}`)
+                  .join(' ')
+              : ''
+          }`.toLowerCase()
+        : '';
       const customText = isCustom
         ? `usługa niestandardowa ${String(p.formData?.customTitle ?? '')} ${String(p.formData?.customDimensions ?? '')}`.toLowerCase()
         : '';
@@ -103,6 +113,7 @@ export function SavedProjectsModal({
         p.orderNumber.includes(q) ||
         p.type.toLowerCase().includes(q) ||
         p.style.toLowerCase().includes(q) ||
+        cartText.includes(q) ||
         sideText.includes(q) ||
         customText.includes(q) ||
         pillowText.includes(q) ||

@@ -265,7 +265,7 @@ export function HelpView() {
               lub <strong className="text-slate-800">A4</strong>, aby wydrukować czarno-białą kartę z kosztorysem i rysunkiem.
             </p>
             <p>
-              <strong className="text-slate-800">Wiele projektów dla jednego klienta (Koszyk):</strong> kliknij <strong className="text-slate-800">Do koszyka</strong> przy pierwszym projekcie — w górnym pasku pojawi się zielona ikona koszyka z licznikiem. Wybierz z menu kolejną usługę i dodaj następny projekt. W koszyku nazwiesz pomieszczenia (np. Salon, Sypialnia), zapiszesz całość pod jednym numerem zlecenia oraz wygenerujesz <strong className="text-slate-800">zbiorczy wielostronicowy PDF</strong> (1. strona: łączny kosztorys i podpisy, kolejne strony: osobna karta i rysunek każdego projektu).
+              <strong className="text-slate-800">Wiele projektów dla jednego klienta (Koszyk):</strong> kliknij <strong className="text-slate-800">Do koszyka</strong> przy pierwszym projekcie — w górnym pasku pojawi się zielona ikona koszyka z licznikiem. Wybierz z menu kolejną usługę i dodaj następny projekt. W koszyku nazwiesz pomieszczenia (np. Salon, Sypialnia), zapiszesz całość pod jednym numerem zlecenia oraz pobierzesz <strong className="text-slate-800">Zbiorczy PDF</strong> lub uruchomisz <strong className="text-slate-800">Drukuj A4</strong> w jednym spójnym stylu (najpierw osobna karta techniczna i rysunek każdego projektu, a na ostatniej stronie łączne podsumowanie kosztów i podpisy).
             </p>
             <p>
               <strong className="text-slate-800">Zapisane projekty:</strong> ikona{' '}
@@ -280,7 +280,7 @@ export function HelpView() {
             <ScreenshotCard
               src="./help/screen-koszyk.png"
               alt="Koszyk zlecenia klienta z kilkoma projektami"
-              caption="Koszyk zlecenia klienta: kilka projektów, łączna wycena, zapis pod 1 numerem i zbiorczy PDF."
+              caption="Koszyk zlecenia klienta: kilka projektów, łączna wycena, zapis pod 1 numerem, zbiorczy PDF i druk A4."
               onZoom={setZoomedImage}
             />
             <ScreenshotCard

@@ -67,8 +67,11 @@ export function formatCartProjectDisplayTitle(
     return rawLabel;
   }
 
-  // Also avoid repeating shortening prefix if label already starts with "Skracanie"
+  // Also avoid repeating shortening or custom-service prefix when label already carries it
   if (proj.kind === 'skracanie' && normLabel.startsWith('skracanie')) {
+    return rawLabel;
+  }
+  if (proj.kind === 'niestandardowa' && normLabel.includes('niestandardow')) {
     return rawLabel;
   }
 

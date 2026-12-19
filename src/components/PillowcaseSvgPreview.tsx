@@ -75,7 +75,7 @@ export function PillowcaseSvgPreview({
           id="pillow-arrow-start"
           markerWidth="8"
           markerHeight="8"
-          refX="2"
+          refX="1"
           refY="4"
           orient="auto"
         >
@@ -85,7 +85,7 @@ export function PillowcaseSvgPreview({
           id="pillow-arrow-end"
           markerWidth="8"
           markerHeight="8"
-          refX="6"
+          refX="7"
           refY="4"
           orient="auto"
         >

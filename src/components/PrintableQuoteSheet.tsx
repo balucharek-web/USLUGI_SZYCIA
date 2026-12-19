@@ -55,7 +55,11 @@ export function PrintableQuoteSheet({
   const isDualPrintCurtain =
     !isShortening &&
     type === 'Zasłony' &&
-    (style === 'Kółka' || style === 'Żabki' || style === 'Szelki' || style === 'Taśma');
+    (style === 'Kółka' ||
+      style === 'Żabki' ||
+      style === 'Szelki' ||
+      style === 'Taśma' ||
+      style === 'Tunel');
   const tapeRatio = Number(form.selectedTasmaMarszczaca?.marszczenie) || 2;
   const gatheredRange = isDualPrintCurtain ? getEyeletGatheredRangeCm(Number(form.szerokosc) || 0) : null;
   const tapeGatheredCm =

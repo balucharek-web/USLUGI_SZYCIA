@@ -118,7 +118,8 @@ export function CurtainSvgPreview({
     (activeStyle === 'Kółka' ||
       activeStyle === 'Żabki' ||
       activeStyle === 'Szelki' ||
-      activeStyle === 'Taśma');
+      activeStyle === 'Taśma' ||
+      activeStyle === 'Tunel');
   const isGatheredView = isDualPrintCurtain && viewMode === 'gathered';
   const gatheredRange = isDualPrintCurtain ? getEyeletGatheredRangeCm(szerokosc) : null;
   const tapeGatheredCm =
@@ -424,7 +425,7 @@ export function CurtainSvgPreview({
         <marker
           id={arrowId}
           viewBox="0 0 10 10"
-          refX="5"
+          refX="10"
           refY="5"
           markerWidth="6"
           markerHeight="6"
@@ -435,7 +436,7 @@ export function CurtainSvgPreview({
         <marker
           id={arrowAccentId}
           viewBox="0 0 10 10"
-          refX="5"
+          refX="10"
           refY="5"
           markerWidth="6"
           markerHeight="6"
@@ -446,7 +447,7 @@ export function CurtainSvgPreview({
         <marker
           id={arrowCutId}
           viewBox="0 0 10 10"
-          refX="5"
+          refX="10"
           refY="5"
           markerWidth="5.5"
           markerHeight="5.5"
@@ -604,9 +605,9 @@ export function CurtainSvgPreview({
           />
           <line
             x1={fabricX + fabricW + 38}
-            y1={topCutY + 3}
+            y1={topCutY}
             x2={fabricX + fabricW + 38}
-            y2={topCutLineY - 3}
+            y2={topCutLineY}
             stroke={cutColor}
             strokeWidth="1.4"
             markerStart={`url(#${arrowCutId})`}
@@ -746,9 +747,9 @@ export function CurtainSvgPreview({
               />
               <line
                 x1={fabricX + fabricW + 16}
-                y1={rodY - 2}
+                y1={rodY - 4}
                 x2={fabricX + fabricW + 16}
-                y2={fabricY - 2}
+                y2={fabricY}
                 stroke={detailAccent}
                 strokeWidth="1.1"
                 markerStart={`url(#${arrowId})`}
@@ -1077,6 +1078,10 @@ export function CurtainSvgPreview({
             textAnchor="middle"
             fontSize="10"
             fill={tunnelText}
+            stroke={tunnelFill}
+            strokeWidth="5"
+            strokeLinejoin="round"
+            paintOrder="stroke"
             fontWeight="700"
           >
             TUNEL{wysokoscTunelu > 0 ? `: ${wysokoscTunelu} cm` : ''}
@@ -1233,9 +1238,9 @@ export function CurtainSvgPreview({
           />
           <line
             x1={fabricX + fabricW + 38}
-            y1={keptBottomY + 3}
+            y1={keptBottomY}
             x2={fabricX + fabricW + 38}
-            y2={fullBottomY - 3}
+            y2={fullBottomY}
             stroke={cutColor}
             strokeWidth="1.4"
             markerStart={`url(#${arrowCutId})`}
@@ -1313,9 +1318,9 @@ export function CurtainSvgPreview({
         />
         <line
           x1={dimArrowX}
-          y1={dimTopY + 2}
+          y1={dimTopY}
           x2={dimArrowX}
-          y2={keptBottomY - 2}
+          y2={keptBottomY}
           stroke={accentColor}
           strokeWidth="1.7"
           markerStart={`url(#${arrowAccentId})`}
@@ -1355,9 +1360,9 @@ export function CurtainSvgPreview({
           strokeDasharray="2 2"
         />
         <line
-          x1={fabricX + 2}
+          x1={fabricX}
           y1={fullBottomY + 19}
-          x2={fabricX + fabricW - 2}
+          x2={fabricX + fabricW}
           y2={fullBottomY + 19}
           stroke={monochrome ? '#000000' : '#0f172a'}
           strokeWidth="1.5"

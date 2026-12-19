@@ -284,6 +284,25 @@ export function calculateSewingQuote(params: {
         );
       }
     }
+
+    // Warn when bottom hem or tunnel height is left empty/zero for Zasłony na tunelu
+    if (type === 'Zasłony' && style === 'Tunel') {
+      const missingBottomHem = obszycie <= 0;
+      const missingTunnelHeight = wysokoscTunelu <= 0;
+      if (missingBottomHem && missingTunnelHeight) {
+        warnings.push(
+          'Nie podano obszycia dolnego ani wysokości tunelu — przyjęto 0 cm. Uzupełnij oba pola i przelicz wycenę.'
+        );
+      } else if (missingBottomHem) {
+        warnings.push(
+          'Nie podano obszycia dolnego — przyjęto 0 cm. Jeśli dół ma być podwinięty, uzupełnij to pole i przelicz wycenę.'
+        );
+      } else if (missingTunnelHeight) {
+        warnings.push(
+          'Nie podano wysokości tunelu — przyjęto 0 cm. Uzupełnij to pole i przelicz wycenę.'
+        );
+      }
+    }
   }
 
   // 3. Wszycie taśmy (only for Kółka & Taśma — skipped for bottom-only shortening)

@@ -1090,7 +1090,8 @@ export function CalculatorWorkspace({
         (snapStyle === 'Kółka' ||
           snapStyle === 'Żabki' ||
           snapStyle === 'Szelki' ||
-          snapStyle === 'Taśma');
+          snapStyle === 'Taśma' ||
+          snapStyle === 'Tunel');
       const snapGathered = isSnapDualPrintCurtain
         ? getEyeletGatheredRangeCm(Number(snapForm.szerokosc) || 0)
         : null;
@@ -1150,7 +1151,8 @@ export function CalculatorWorkspace({
         (snapStyle === 'Kółka' ||
           snapStyle === 'Żabki' ||
           snapStyle === 'Szelki' ||
-          snapStyle === 'Taśma');
+          snapStyle === 'Taśma' ||
+          snapStyle === 'Tunel');
       const [snapshot, clientSnapshot] = await Promise.all([
         captureSvgSnapshot(svgRef.current),
         isSnapDualPrintCurtain && gatheredSvgRef.current
@@ -1439,7 +1441,7 @@ export function CalculatorWorkspace({
             noValidate
             className="flex flex-col lg:h-full lg:min-h-0"
           >
-            <div className="p-3.5 lg:p-3 space-y-2.5 lg:space-y-2 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
+            <div className="p-3.5 lg:p-3 flex flex-col gap-2.5 lg:gap-2 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
               {/* Service-specific primary selectors */}
               <div className="space-y-2">
 
@@ -1882,7 +1884,8 @@ export function CalculatorWorkspace({
                               (style === 'Kółka' ||
                                 style === 'Żabki' ||
                                 style === 'Szelki' ||
-                                style === 'Taśma')
+                                style === 'Taśma' ||
+                                style === 'Tunel')
                             ? 'Szerokość na płasko (cm)'
                             : 'Szerokość (cm)'}
                       </label>
@@ -1914,7 +1917,8 @@ export function CalculatorWorkspace({
                         (style === 'Kółka' ||
                           style === 'Żabki' ||
                           style === 'Szelki' ||
-                          style === 'Taśma') &&
+                          style === 'Taśma' ||
+                          style === 'Tunel') &&
                         Number(form.szerokosc) > 0 && (() => {
                           if (style === 'Taśma') {
                             const tapeRatio = Number(form.selectedTasmaMarszczaca?.marszczenie) || 2;
@@ -2539,9 +2543,9 @@ export function CalculatorWorkspace({
                 </div>
               </div>
 
-              {/* Seamstress / Order Notes — compact expandable textarea right below quantity */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
+              {/* Seamstress / Order Notes — fixed non-resizable height adapting to screen size without scrolling */}
+              <div className="flex flex-col gap-1 lg:flex-1 lg:min-h-[60px] lg:max-h-[180px]">
+                <div className="flex items-center justify-between gap-2 shrink-0">
                   <label
                     htmlFor="calc-uwagi"
                     className="block text-xs font-semibold text-slate-500"
@@ -2556,7 +2560,7 @@ export function CalculatorWorkspace({
                 </div>
                 <textarea
                   id="calc-uwagi"
-                  rows={1}
+                  rows={2}
                   maxLength={BLUEPRINT_LIMITS.UWAGI_MAX}
                   value={form.uwagiKrawcowej}
                   onChange={(e) =>
@@ -2566,7 +2570,7 @@ export function CalculatorWorkspace({
                     }))
                   }
                   placeholder="np. dopasować wzór (para), lewa/prawa strona, termin odbioru..."
-                  className="w-full px-2.5 py-1.5 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white resize-y min-h-[38px] lg:min-h-[36px] focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                  className="w-full px-2.5 py-1.5 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white resize-none h-[64px] lg:h-full lg:flex-1 lg:min-h-[40px] overflow-y-auto focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
               </div>
             </div>
@@ -2993,7 +2997,7 @@ export function CalculatorWorkspace({
             szelkiCount={formulaResults.ilosc_szelek}
             visible={hasCalculated && Boolean(calculatedSnapshot)}
           />
-          {/* Offscreen monochrome gathered preview used solely for Zasłony · Kółka, Żabki, Szelki & Taśma PDF & Cart snapshots */}
+          {/* Offscreen monochrome gathered preview used solely for Zasłony · Kółka, Żabki, Szelki, Taśma & Tunel PDF & Cart snapshots */}
           {hasCalculated &&
             calculatedSnapshot &&
             calculatedSnapshot.form.tryb !== 'skracanie' &&
@@ -3001,7 +3005,8 @@ export function CalculatorWorkspace({
             (calculatedSnapshot.style === 'Kółka' ||
               calculatedSnapshot.style === 'Żabki' ||
               calculatedSnapshot.style === 'Szelki' ||
-              calculatedSnapshot.style === 'Taśma') && (
+              calculatedSnapshot.style === 'Taśma' ||
+              calculatedSnapshot.style === 'Tunel') && (
               <div
                 aria-hidden="true"
                 className="fixed -left-[9999px] top-0 w-[480px] h-[400px] pointer-events-none opacity-0 overflow-hidden print:hidden"

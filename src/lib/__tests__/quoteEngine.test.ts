@@ -624,6 +624,73 @@ describe('calculateSewingQuote', () => {
     expect(getTapeGatheredWidthCm(0, 2)).toBe(0);
   });
 
+  it('calculates Zasłony · Tunel with 2x tunnel height and warns when bottom hem or tunnel height is empty or zero', () => {
+    const out = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Tunel',
+      form: makeBaseForm({
+        szerokosc: 140,
+        wysokosc: 250,
+        obszycie: 5,
+        wysokoscTunelu: 10,
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(out.warnings).toEqual([]);
+    expect(out.formulaResults.ilosc_tkaniny).toBeCloseTo(2.8, 5);
+    expect(out.formulaResults.szycie_proste).toBeCloseTo(8.6, 5);
+
+    const missingBottom = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Tunel',
+      form: makeBaseForm({
+        szerokosc: 140,
+        wysokosc: 250,
+        obszycie: '',
+        wysokoscTunelu: 10,
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(missingBottom.warnings).toHaveLength(1);
+    expect(missingBottom.warnings[0]).toContain('obszycia dolnego');
+
+    const missingTunnel = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Tunel',
+      form: makeBaseForm({
+        szerokosc: 140,
+        wysokosc: 250,
+        obszycie: 5,
+        wysokoscTunelu: 0,
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(missingTunnel.warnings).toHaveLength(1);
+    expect(missingTunnel.warnings[0]).toContain('wysokości tunelu');
+
+    const missingBoth = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Tunel',
+      form: makeBaseForm({
+        szerokosc: 140,
+        wysokosc: 250,
+        obszycie: '',
+        wysokoscTunelu: '',
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(missingBoth.warnings).toHaveLength(1);
+    expect(missingBoth.warnings[0]).toContain('obszycia dolnego ani wysokości tunelu');
+  });
+
   it('recalculates editable and non-editable line items properly', () => {
     const kolkaItem = {
       id: 'row_kolka',

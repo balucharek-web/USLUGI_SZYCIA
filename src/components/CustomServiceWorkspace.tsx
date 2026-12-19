@@ -1210,12 +1210,12 @@ export function CustomServiceWorkspace({
               </label>
               <textarea
                 id="custom-seamstress-notes"
-                rows={1}
+                rows={2}
                 maxLength={BLUEPRINT_LIMITS.UWAGI_MAX}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="np. kolor nici, strona zamka, termin lub sposób obszycia..."
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg resize-y min-h-[34px] max-h-24 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg resize-none h-[56px] overflow-y-auto focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
               />
             </div>
           </div>

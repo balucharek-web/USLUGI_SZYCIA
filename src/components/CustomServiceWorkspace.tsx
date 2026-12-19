@@ -880,6 +880,12 @@ export function CustomServiceWorkspace({
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-autocomplete="list"
+                      data-form-type="other"
                       data-usb-direct="true"
                       value={catalogQuery}
                       onChange={(e) => setCatalogQuery(e.target.value)}

@@ -1439,6 +1439,7 @@ export function CalculatorWorkspace({
               handleCalculate();
             }}
             noValidate
+            autoComplete="off"
             className="flex flex-col lg:h-full lg:min-h-0"
           >
             <div className="p-3.5 lg:p-3 flex flex-col gap-2.5 lg:gap-2 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
@@ -1585,6 +1586,12 @@ export function CalculatorWorkspace({
                   <input
                     id="calc-fabric-search"
                     type="text"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    aria-autocomplete="list"
+                    data-form-type="other"
                     data-usb-direct="true"
                     value={fabricQuery}
                     onFocus={() => {
@@ -1719,6 +1726,12 @@ export function CalculatorWorkspace({
                     <input
                       id="calc-readymade-search"
                       type="text"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-autocomplete="list"
+                      data-form-type="other"
                       data-usb-direct="true"
                       value={readyMadeQuery}
                       onFocus={() => {
@@ -2323,6 +2336,12 @@ export function CalculatorWorkspace({
                     <input
                       id="calc-tasma-marsz"
                       type="text"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-autocomplete="list"
+                      data-form-type="other"
                       data-usb-direct="true"
                       value={tasmaQuery}
                       onFocus={() => {

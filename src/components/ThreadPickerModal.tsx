@@ -77,6 +77,12 @@ export function ThreadPickerModal({
           <div className="relative">
             <input
               type="text"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-autocomplete="list"
+              data-form-type="other"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Wpisz min. 3 znaki (ref., kolor lub opis)..."

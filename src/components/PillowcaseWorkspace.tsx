@@ -788,6 +788,7 @@ export function PillowcaseWorkspace({
               runCalculation();
             }}
             noValidate
+            autoComplete="off"
             className="flex flex-col lg:h-full lg:min-h-0"
           >
             <div className="p-3.5 lg:p-3 space-y-3 lg:space-y-2.5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
@@ -840,6 +841,12 @@ export function PillowcaseWorkspace({
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-autocomplete="list"
+                      data-form-type="other"
                       value={fabricQuery}
                       onFocus={() => {
                         if (fabricQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH) {
@@ -1038,6 +1045,12 @@ export function PillowcaseWorkspace({
                   <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
                     <input
                       type="text"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-autocomplete="list"
+                      data-form-type="other"
                       value={niciQuery}
                       onChange={(e) => setNiciQuery(e.target.value)}
                       placeholder="Wpisz min. 3 znaki (kolor lub ref.)..."

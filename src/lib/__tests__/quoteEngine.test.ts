@@ -18,6 +18,8 @@ import {
   checkFabricBoltLimits,
   EYELET_ROD_OFFSET_CM,
   extractBoltSizeCm,
+  getEyeletGatheredRangeCm,
+  getTapeGatheredWidthCm,
   normalizeShorteningServiceName,
   parseReadyMadeDimensions,
   resolveShorteningTier,
@@ -266,7 +268,7 @@ describe('SafeMathParser & formula migration', () => {
     expect(simRings.calculatorValue).toBe(8);
     expect(simRings.impliedPacks).toBe(1);
 
-    // Kółka measured from rod adds +3 cm to wysokosc
+    // Kółka measured from rod keeps the exact same height (no +3 cm added)
     const simRod = simulateFormulaForCalculator({
       expr: '(wysokosc + 15 + obszycie * 2) / cm_na_metr',
       typ: 'zasłony',
@@ -275,7 +277,7 @@ describe('SafeMathParser & formula migration', () => {
       testVars: baseVars,
       pomiarKolka: 'drazek',
     });
-    expect(simRod.calculatorValue).toBeCloseTo(2.78, 2);
+    expect(simRod.calculatorValue).toBeCloseTo(2.75, 2);
 
     // Firany force obszycie = 0
     const simFirana = simulateFormulaForCalculator({
@@ -405,6 +407,117 @@ describe('calculateSewingQuote', () => {
     }
   });
 
+  it('calculates Zasłony · Żabki and warns when hem fields are empty or zero', () => {
+    const withHems = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Żabki',
+      form: makeBaseForm({
+        szerokosc: 150,
+        wysokosc: 250,
+        obszycie: 5,
+        obszycieGora: 5,
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(withHems.warnings).toEqual([]);
+    expect(withHems.formulaResults.ilosc_tkaniny).toBeCloseTo(2.7, 5);
+    expect(withHems.formulaResults.szycie_proste).toBeCloseTo(8.6, 5);
+
+    const missingBoth = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Żabki',
+      form: makeBaseForm({
+        szerokosc: 150,
+        wysokosc: 250,
+        obszycie: '',
+        obszycieGora: '',
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(missingBoth.warnings).toHaveLength(1);
+    expect(missingBoth.warnings[0]).toContain('dolnego ani górnego');
+
+    const missingBottom = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Żabki',
+      form: makeBaseForm({
+        szerokosc: 150,
+        wysokosc: 250,
+        obszycie: 0,
+        obszycieGora: 5,
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(missingBottom.warnings).toHaveLength(1);
+    expect(missingBottom.warnings[0]).toContain('obszycia dolnego');
+
+    const missingTop = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Żabki',
+      form: makeBaseForm({
+        szerokosc: 150,
+        wysokosc: 250,
+        obszycie: 5,
+        obszycieGora: '',
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(missingTop.warnings).toHaveLength(1);
+    expect(missingTop.warnings[0]).toContain('obszycia górnego');
+  });
+
+  it('calculates Zasłony · Szelki with even loop count for both height origins', () => {
+    const gora = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Szelki',
+      form: makeBaseForm({
+        szerokosc: 140,
+        wysokosc: 250,
+        obszycie: 5,
+        szerokoscSzelki: 5,
+        wysokoscSzelki: 10,
+        zawieszenie: 'gora',
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(gora.warnings).toEqual([]);
+    expect(gora.formulaResults.ilosc_tkaniny).toBeCloseTo(2.75, 5);
+    expect(gora.formulaResults.szycie_proste).toBeCloseTo(6.5, 5);
+    expect(gora.formulaResults.ilosc_szelek).toBe(8);
+    expect(gora.items.find((i) => i.rowType === 'szelki')?.ilosc).toBe(8);
+
+    const dol = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Szelki',
+      form: makeBaseForm({
+        szerokosc: 140,
+        wysokosc: 250,
+        obszycie: 5,
+        szerokoscSzelki: 5,
+        wysokoscSzelki: 10,
+        zawieszenie: 'dol',
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(dol.warnings).toEqual([]);
+    expect(dol.formulaResults.ilosc_tkaniny).toBeCloseTo(2.85, 5);
+    expect(dol.formulaResults.szycie_proste).toBeCloseTo(6.7, 5);
+    expect(dol.formulaResults.ilosc_szelek).toBe(8);
+    expect(dol.items.find((i) => i.rowType === 'szelki')?.ilosc).toBe(8);
+  });
+
   it('gives store formula overrides precedence over global formulas', () => {
     const storeOverrides: CalculationFormula[] = SEED_STORE_FORMULA_OVERRIDES.store_038.map((f) => ({
       ...f,
@@ -417,6 +530,98 @@ describe('calculateSewingQuote', () => {
     const fabricFormula = effective.get('ilosc_tkaniny');
     expect(fabricFormula?.scope).toBe('store');
     expect(fabricFormula?.id).toBe('sf_zaslony_tasma_ilosc_tkaniny');
+  });
+
+  it('calculates Zasłony · Taśma using flat width without double-multiplying gathering ratio, normalizes legacy store_038 overrides, and warns on missing hem or tape', () => {
+    const legacyOverrides: CalculationFormula[] = [
+      {
+        id: 'sf_zaslony_tasma_ilosc_tkaniny',
+        scope: 'store',
+        storeId: 'store_038',
+        typ: 'zasłony',
+        styl: 'taśma',
+        nazwa: 'ilosc_tkaniny',
+        wzor: '(wysokosc + (obszycie * 2) + rozmiar_tasma) / cm_na_metr',
+        active: true,
+        updatedBy: 'legacy_seed',
+      },
+      {
+        id: 'sf_zaslony_tasma_szycie_proste',
+        scope: 'store',
+        storeId: 'store_038',
+        typ: 'zasłony',
+        styl: 'taśma',
+        nazwa: 'szycie_proste',
+        wzor: '(((wysokosc + rozmiar_tasma + (obszycie * 2)) * 2) + (szerokosc * marszczenie_tasma)) / cm_na_metr',
+        active: true,
+        updatedBy: 'legacy_seed',
+      },
+      {
+        id: 'sf_zaslony_tasma_tasma_marszczaca',
+        scope: 'store',
+        storeId: 'store_038',
+        typ: 'zasłony',
+        styl: 'taśma',
+        nazwa: 'tasma_marszczaca',
+        wzor: '((szerokosc * marszczenie_tasma) + 10) / cm_na_metr',
+        active: true,
+        updatedBy: 'legacy_seed',
+      },
+      {
+        id: 'sf_zaslony_tasma_wszycie_tasmy',
+        scope: 'store',
+        storeId: 'store_038',
+        typ: 'zasłony',
+        styl: 'taśma',
+        nazwa: 'wszycie_tasmy',
+        wzor: '((szerokosc * marszczenie_tasma) * 2) / cm_na_metr',
+        active: true,
+        updatedBy: 'legacy_seed',
+      },
+    ];
+
+    const tape5cm = STORE_PRODUCTS.find((p) => p.category === 'tasmymarszczace')!;
+    const out = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Taśma',
+      form: makeBaseForm({
+        szerokosc: 140,
+        wysokosc: 250,
+        obszycie: 5,
+        zawieszenie: 'gora',
+        selectedTasmaMarszczaca: { ...tape5cm, rozmiar: '5', marszczenie: 2 },
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: legacyOverrides,
+    });
+
+    expect(out.warnings).toEqual([]);
+    expect(out.formulaResults.ilosc_tkaniny).toBeCloseTo(2.65, 5);
+    expect(out.formulaResults.szycie_proste).toBeCloseTo(6.8, 5);
+    expect(out.formulaResults.wszycie_tasmy).toBeCloseTo(3.0, 5);
+    expect(out.formulaResults.tasma_marszczaca).toBeCloseTo(1.5, 5);
+
+    const outMissing = calculateSewingQuote({
+      type: 'Zasłony',
+      style: 'Taśma',
+      form: makeBaseForm({
+        szerokosc: 140,
+        wysokosc: 250,
+        obszycie: '',
+        selectedTasmaMarszczaca: null,
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: legacyOverrides,
+    });
+
+    expect(outMissing.warnings.some((w) => w.includes('obszycia dolnego'))).toBe(true);
+    expect(outMissing.warnings.some((w) => w.includes('taśmy marszczącej'))).toBe(true);
+
+    expect(getTapeGatheredWidthCm(140, 2)).toBe(70);
+    expect(getTapeGatheredWidthCm(150, 1.5)).toBe(100);
+    expect(getTapeGatheredWidthCm(0, 2)).toBe(0);
   });
 
   it('recalculates editable and non-editable line items properly', () => {
@@ -501,7 +706,7 @@ describe('calculateSewingQuote', () => {
     expect(kolka150.opakowania).toBe(2);
   });
 
-  it('adds +3 cm above the rod when Kółka height is measured from the rod (pomiarKolka = drazek)', () => {
+  it('keeps the exact same height and fabric quantity for Kółka whether measured from rod or top', () => {
     const fromTop = calculateSewingQuote({
       type: 'Zasłony',
       style: 'Kółka',
@@ -521,8 +726,16 @@ describe('calculateSewingQuote', () => {
 
     const fabricTop = fromTop.items.find((i) => i.rowType === 'tkanina')!;
     const fabricRod = fromRod.items.find((i) => i.rowType === 'tkanina')!;
-    // ((250 + 3) + 15 + 10) / 100 = 2.78 vs 2.75 mb
-    expect(fabricRod.ilosc).toBeCloseTo(fabricTop.ilosc + EYELET_ROD_OFFSET_CM / 100, 2);
+    // Both compute (250 + 15 + 10) / 100 = 2.75 mb
+    expect(fabricRod.ilosc).toBeCloseTo(2.75, 2);
+    expect(fabricRod.ilosc).toBeCloseTo(fabricTop.ilosc, 2);
+    expect(EYELET_ROD_OFFSET_CM).toBe(0);
+  });
+
+  it('estimates gathered width range (1:1.5 – 1:2) for flat-entered Zasłony na kółkach', () => {
+    expect(getEyeletGatheredRangeCm(140)).toEqual({ minCm: 70, maxCm: 93 });
+    expect(getEyeletGatheredRangeCm(150)).toEqual({ minCm: 75, maxCm: 100 });
+    expect(getEyeletGatheredRangeCm(0)).toEqual({ minCm: 0, maxCm: 0 });
   });
 
   it('detects fabric bolt width and height limit warnings accurately', () => {
@@ -565,7 +778,7 @@ describe('calculateSewingQuote', () => {
     });
     expect(tallWarn?.severity).toBe('error');
 
-    // Firana at 295 cm + 3 cm rod + 10 cm tape = 308 cm > 300 cm bolt -> warning about top allowance
+    // Firana at 295 cm + 10 cm tape = 305 cm > 300 cm bolt -> warning about top allowance
     const allowanceWarn = checkFabricBoltLimits({
       type: 'Firany',
       style: 'Kółka',

@@ -55,10 +55,35 @@ export function getEffectiveFormulas(
   // Store overrides take precedence over global formulas
   for (const s of storeFormulas) {
     if (s.typ === fType && s.styl === fStyle) {
-      map.set(s.nazwa, s);
+      map.set(s.nazwa, normalizeLegacyFlatTapeFormula(s));
     }
   }
   return map;
+}
+
+const LEGACY_MIKOLOW_FLAT_TAPE_FIXES: Record<string, { legacy: string; fixed: string }> = {
+  sf_zaslony_tasma_szycie_proste: {
+    legacy: '(((wysokosc + rozmiar_tasma + (obszycie * 2)) * 2) + (szerokosc * marszczenie_tasma)) / cm_na_metr',
+    fixed: '(((wysokosc + rozmiar_tasma + (obszycie * 2)) * 2) + (szerokosc + 10)) / cm_na_metr',
+  },
+  sf_zaslony_tasma_tasma_marszczaca: {
+    legacy: '((szerokosc * marszczenie_tasma) + 10) / cm_na_metr',
+    fixed: '(szerokosc + 10) / cm_na_metr',
+  },
+  sf_zaslony_tasma_wszycie_tasmy: {
+    legacy: '((szerokosc * marszczenie_tasma) * 2) / cm_na_metr',
+    fixed: '((szerokosc + 10) * 2) / cm_na_metr',
+  },
+};
+
+function normalizeLegacyFlatTapeFormula(formula: CalculationFormula): CalculationFormula {
+  const fix = LEGACY_MIKOLOW_FLAT_TAPE_FIXES[formula.id];
+  if (!fix) return formula;
+  const compact = formula.wzor.replace(/\s+/g, '');
+  if (compact === fix.legacy.replace(/\s+/g, '')) {
+    return { ...formula, wzor: fix.fixed };
+  }
+  return formula;
 }
 
 export function calculateSewingQuote(params: {
@@ -133,6 +158,8 @@ export function calculateSewingQuote(params: {
           const evenRings = roundToEvenRings(nonNeg);
           formulaResults[name] = evenRings;
           vars.IloscKolek = evenRings;
+        } else if (name === 'ilosc_szelek') {
+          formulaResults[name] = roundToEvenRings(nonNeg);
         } else {
           formulaResults[name] = nonNeg;
         }
@@ -224,6 +251,39 @@ export function calculateSewingQuote(params: {
       editableQty: true,
       suma: roundCurrency(szyciePrice * szycieQty),
     });
+
+    // Warn when hem fields are left empty/zero for Zasłony na żabkach
+    if (type === 'Zasłony' && style === 'Żabki') {
+      const missingBottomHem = obszycie <= 0;
+      const missingTopHem = obszycieGora <= 0;
+      if (missingBottomHem && missingTopHem) {
+        warnings.push(
+          'Nie podano obszycia dolnego ani górnego — przyjęto 0 cm. Jeśli mają być podwinięcia, uzupełnij oba pola i przelicz wycenę.'
+        );
+      } else if (missingBottomHem) {
+        warnings.push(
+          'Nie podano obszycia dolnego — przyjęto 0 cm. Jeśli dół ma być podwinięty, uzupełnij to pole i przelicz wycenę.'
+        );
+      } else if (missingTopHem) {
+        warnings.push(
+          'Nie podano obszycia górnego — przyjęto 0 cm. Jeśli góra ma być podwinięta, uzupełnij to pole i przelicz wycenę.'
+        );
+      }
+    }
+
+    // Warn when bottom hem or gathering tape is missing for Zasłony na taśmie
+    if (type === 'Zasłony' && style === 'Taśma') {
+      if (obszycie <= 0) {
+        warnings.push(
+          'Nie podano obszycia dolnego — przyjęto 0 cm. Jeśli dół ma być podwinięty, uzupełnij to pole i przelicz wycenę.'
+        );
+      }
+      if (!form.selectedTasmaMarszczaca) {
+        warnings.push(
+          'Nie wybrano taśmy marszczącej — koszt samej taśmy nie został doliczony. Wybierz taśmę z listy i przelicz wycenę.'
+        );
+      }
+    }
   }
 
   // 3. Wszycie taśmy (only for Kółka & Taśma — skipped for bottom-only shortening)
@@ -320,7 +380,8 @@ export function calculateSewingQuote(params: {
   // 6. Szycie szelek (Szelki style — skipped for bottom-only shortening)
   if (!isShorteningBottom && style === 'Szelki') {
     const szelkiOpt = findServiceOption(products, 'SZYCIE SZELEK');
-    const szelkiPerPiece = Math.ceil(formulaResults.ilosc_szelek ?? 0);
+    const szelkiPerPiece = roundToEvenRings(formulaResults.ilosc_szelek ?? 0);
+    formulaResults.ilosc_szelek = szelkiPerPiece;
     const totalSzelki = szelkiPerPiece * qtyOrder;
     const szelkiPrice = Number(szelkiOpt?.cena) || 10.0;
     items.push({

@@ -121,9 +121,9 @@ export const SEED_STORE_FORMULA_OVERRIDES: Record<string, SeedGlobalFormula[]> =
     { id: 'sf_firany_tasma_szycie_proste', typ: 'firany', styl: 'taśma', nazwa: 'szycie_proste', wzor: '((wysokosc + rozmiar_tasma) * 2) / cm_na_metr' },
     { id: 'sf_firany_tasma_wszycie_tasmy', typ: 'firany', styl: 'taśma', nazwa: 'wszycie_tasmy', wzor: '(szerokosc * 2) / cm_na_metr' },
     { id: 'sf_zaslony_tasma_ilosc_tkaniny', typ: 'zasłony', styl: 'taśma', nazwa: 'ilosc_tkaniny', wzor: '(wysokosc + (obszycie * 2) + rozmiar_tasma) / cm_na_metr' },
-    { id: 'sf_zaslony_tasma_szycie_proste', typ: 'zasłony', styl: 'taśma', nazwa: 'szycie_proste', wzor: '(((wysokosc + rozmiar_tasma + (obszycie * 2)) * 2) + (szerokosc * marszczenie_tasma)) / cm_na_metr' },
-    { id: 'sf_zaslony_tasma_tasma_marszczaca', typ: 'zasłony', styl: 'taśma', nazwa: 'tasma_marszczaca', wzor: '((szerokosc * marszczenie_tasma) + 10) / cm_na_metr' },
-    { id: 'sf_zaslony_tasma_wszycie_tasmy', typ: 'zasłony', styl: 'taśma', nazwa: 'wszycie_tasmy', wzor: '((szerokosc * marszczenie_tasma) * 2) / cm_na_metr' },
+    { id: 'sf_zaslony_tasma_szycie_proste', typ: 'zasłony', styl: 'taśma', nazwa: 'szycie_proste', wzor: '(((wysokosc + rozmiar_tasma + (obszycie * 2)) * 2) + (szerokosc + 10)) / cm_na_metr' },
+    { id: 'sf_zaslony_tasma_tasma_marszczaca', typ: 'zasłony', styl: 'taśma', nazwa: 'tasma_marszczaca', wzor: '(szerokosc + 10) / cm_na_metr' },
+    { id: 'sf_zaslony_tasma_wszycie_tasmy', typ: 'zasłony', styl: 'taśma', nazwa: 'wszycie_tasmy', wzor: '((szerokosc + 10) * 2) / cm_na_metr' },
   ],
 };
 

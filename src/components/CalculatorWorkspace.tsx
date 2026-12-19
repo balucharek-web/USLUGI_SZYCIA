@@ -56,7 +56,7 @@ import {
 import { restoreSavedLineItem } from '../lib/savedProjectRestore';
 import {
   checkFabricBoltLimits,
-  EYELET_ROD_OFFSET_CM,
+  getTapeGatheredWidthCm,
   parseReadyMadeDimensions,
   resolveShorteningTier,
 } from '../lib/tailorChecks';
@@ -66,7 +66,7 @@ import {
   serviceIdFromMode,
   type TailoringServiceId,
 } from '../data/serviceRegistry';
-import { CurtainSvgPreview } from './CurtainSvgPreview';
+import { CurtainSvgPreview, getEyeletGatheredRangeCm } from './CurtainSvgPreview';
 import { PrintableQuoteSheet } from './PrintableQuoteSheet';
 import { ThreadPickerModal } from './ThreadPickerModal';
 import { SaveProjectModal } from './SaveProjectModal';
@@ -269,6 +269,7 @@ export function CalculatorWorkspace({
   );
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const gatheredSvgRef = useRef<SVGSVGElement | null>(null);
   const quoteSectionRef = useRef<HTMLElement | null>(null);
   const szerokoscInputRef = useRef<HTMLInputElement | null>(null);
   const wysokoscInputRef = useRef<HTMLInputElement | null>(null);
@@ -1038,8 +1039,13 @@ export function CalculatorWorkspace({
       );
     }
 
+    const snapFlatWidth = Number(snapForm.szerokosc) || 0;
+    const isSnapZaslonyKolka = !snapIsShortening && snapType === 'Zasłony' && snapStyle === 'Kółka';
+    const snapGathered = isSnapZaslonyKolka ? getEyeletGatheredRangeCm(snapFlatWidth) : null;
     parts.push(
-      `Szerokość: ${Number(snapForm.szerokosc) || 0} cm`,
+      isSnapZaslonyKolka && snapGathered
+        ? `Szerokość (na płasko): ${snapFlatWidth} cm (po zmarszczeniu ok. ${snapGathered.minCm}–${snapGathered.maxCm} cm)`
+        : `Szerokość: ${snapFlatWidth} cm`,
       `${snapIsShortening ? 'Wysokość docelowa' : 'Wysokość'}: ${Number(snapForm.wysokosc) || 0} cm`,
       `Ilość: ${qty} ${odmianaSztuka(qty)}`
     );
@@ -1060,8 +1066,8 @@ export function CalculatorWorkspace({
       if (snapStyle === 'Kółka') {
         parts.push(
           snapForm.pomiarKolka === 'drazek'
-            ? `Pomiar: od góry drążka (+${EYELET_ROD_OFFSET_CM} cm nad rurką · całk. ${(Number(snapForm.wysokosc) || 0) + EYELET_ROD_OFFSET_CM} cm)`
-            : 'Pomiar: od góry zasłony (ponad kółkami)'
+            ? 'Pomiar: od górnej krawędzi kółka'
+            : 'Pomiar: od góry zasłony (całkowita wysokość)'
         );
       }
       if (snapStyle === 'Tunel' && Number(snapForm.wysokoscTunelu) > 0) parts.push(`Tunel: ${snapForm.wysokoscTunelu} cm`);
@@ -1078,6 +1084,21 @@ export function CalculatorWorkspace({
     try {
       const { exportQuoteToPdf } = await import('../lib/pdfExport');
       const notes = clampString(form.uwagiKrawcowej, BLUEPRINT_LIMITS.UWAGI_MAX);
+      const isSnapDualPrintCurtain =
+        snapForm.tryb !== 'skracanie' &&
+        snapType === 'Zasłony' &&
+        (snapStyle === 'Kółka' ||
+          snapStyle === 'Żabki' ||
+          snapStyle === 'Szelki' ||
+          snapStyle === 'Taśma');
+      const snapGathered = isSnapDualPrintCurtain
+        ? getEyeletGatheredRangeCm(Number(snapForm.szerokosc) || 0)
+        : null;
+      const snapTapeRatio = Number(snapForm.selectedTasmaMarszczaca?.marszczenie) || 2;
+      const snapTapeGatheredCm =
+        isSnapDualPrintCurtain && snapStyle === 'Taśma'
+          ? getTapeGatheredWidthCm(Number(snapForm.szerokosc) || 0, snapTapeRatio)
+          : 0;
       await exportQuoteToPdf({
         storeName: store.nazwa,
         storeNumer: store.numer,
@@ -1091,6 +1112,17 @@ export function CalculatorWorkspace({
         items: quoteItems,
         totalAmount,
         svgElement: svgRef.current,
+        gatheredSvgElement: isSnapDualPrintCurtain ? gatheredSvgRef.current : null,
+        flatCaption:
+          isSnapDualPrintCurtain
+            ? `WIZUALIZACJA DLA KRAWCOWEJ — NA PŁASKO (${Number(snapForm.szerokosc) || 0} cm)`
+            : undefined,
+        gatheredCaption:
+          isSnapDualPrintCurtain && snapStyle === 'Taśma' && snapTapeGatheredCm > 0
+            ? `WIZUALIZACJA DLA KLIENTA — PO ZMARSZCZENIU (OK. ${snapTapeGatheredCm} cm)`
+            : isSnapDualPrintCurtain && snapGathered
+              ? `WIZUALIZACJA DLA KLIENTA — PO ZMARSZCZENIU (OK. ${snapGathered.minCm}–${snapGathered.maxCm} cm)`
+              : undefined,
       });
     } finally {
       setExportingPdf(false);
@@ -1112,7 +1144,19 @@ export function CalculatorWorkspace({
     setAddingToCart(true);
     try {
       const { captureSvgSnapshot } = await import('../lib/pdfExport');
-      const snapshot = await captureSvgSnapshot(svgRef.current);
+      const isSnapDualPrintCurtain =
+        snapForm.tryb !== 'skracanie' &&
+        snapType === 'Zasłony' &&
+        (snapStyle === 'Kółka' ||
+          snapStyle === 'Żabki' ||
+          snapStyle === 'Szelki' ||
+          snapStyle === 'Taśma');
+      const [snapshot, clientSnapshot] = await Promise.all([
+        captureSvgSnapshot(svgRef.current),
+        isSnapDualPrintCurtain && gatheredSvgRef.current
+          ? captureSvgSnapshot(gatheredSvgRef.current)
+          : Promise.resolve(null),
+      ]);
       const notes = clampString(form.uwagiKrawcowej, BLUEPRINT_LIMITS.UWAGI_MAX);
       const isShort = snapForm.tryb === 'skracanie';
       const defaultLabel = isShort
@@ -1132,6 +1176,7 @@ export function CalculatorWorkspace({
         lineItems: quoteItems.map((li) => ({ ...li })),
         totalAmount,
         previewImageDataUrl: snapshot?.dataUrl ?? null,
+        clientPreviewImageDataUrl: clientSnapshot?.dataUrl ?? null,
         previewAspectRatio: snapshot?.aspectRatio,
         addedAt: Date.now(),
       };
@@ -1831,7 +1876,15 @@ export function CalculatorWorkspace({
                           missingFields.szerokosc ? 'text-rose-700 font-semibold' : 'text-slate-600'
                         }`}
                       >
-                        {isShortening ? 'Szerokość gotowca (cm)' : 'Szerokość (cm)'}
+                        {isShortening
+                          ? 'Szerokość gotowca (cm)'
+                          : type === 'Zasłony' &&
+                              (style === 'Kółka' ||
+                                style === 'Żabki' ||
+                                style === 'Szelki' ||
+                                style === 'Taśma')
+                            ? 'Szerokość na płasko (cm)'
+                            : 'Szerokość (cm)'}
                       </label>
                       <input
                         ref={szerokoscInputRef}
@@ -1856,6 +1909,35 @@ export function CalculatorWorkspace({
                             : 'border-slate-300 focus:ring-emerald-600/20 focus:border-emerald-600'
                         }`}
                       />
+                      {!isShortening &&
+                        type === 'Zasłony' &&
+                        (style === 'Kółka' ||
+                          style === 'Żabki' ||
+                          style === 'Szelki' ||
+                          style === 'Taśma') &&
+                        Number(form.szerokosc) > 0 && (() => {
+                          if (style === 'Taśma') {
+                            const tapeRatio = Number(form.selectedTasmaMarszczaca?.marszczenie) || 2;
+                            const tapeWidth = getTapeGatheredWidthCm(Number(form.szerokosc), tapeRatio);
+                            return (
+                              <p className="mt-1 text-[11px] text-emerald-800 leading-tight">
+                                Po zmarszczeniu (1:{tapeRatio}):{' '}
+                                <span className="font-mono-num font-semibold whitespace-nowrap">
+                                  ok. {tapeWidth} cm
+                                </span>
+                              </p>
+                            );
+                          }
+                          const range = getEyeletGatheredRangeCm(Number(form.szerokosc));
+                          return (
+                            <p className="mt-1 text-[11px] text-emerald-800 leading-tight">
+                              Po zmarszczeniu:{' '}
+                              <span className="font-mono-num font-semibold whitespace-nowrap">
+                                ok. {range.minCm}–{range.maxCm} cm
+                              </span>
+                            </p>
+                          );
+                        })()}
                     </div>
 
                     <div>
@@ -1955,7 +2037,7 @@ export function CalculatorWorkspace({
                       className="w-full min-h-[40px] lg:min-h-[36px] px-2.5 py-1.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                     >
                       <option value="drazek">
-                        Od góry drążka / karnisza (+{EYELET_ROD_OFFSET_CM} cm nad rurką)
+                        Od górnej krawędzi kółka
                       </option>
                       <option value="gora">
                         Od góry zasłony (całkowita wysokość tkaniny)
@@ -2911,6 +2993,33 @@ export function CalculatorWorkspace({
             szelkiCount={formulaResults.ilosc_szelek}
             visible={hasCalculated && Boolean(calculatedSnapshot)}
           />
+          {/* Offscreen monochrome gathered preview used solely for Zasłony · Kółka, Żabki, Szelki & Taśma PDF & Cart snapshots */}
+          {hasCalculated &&
+            calculatedSnapshot &&
+            calculatedSnapshot.form.tryb !== 'skracanie' &&
+            calculatedSnapshot.type === 'Zasłony' &&
+            (calculatedSnapshot.style === 'Kółka' ||
+              calculatedSnapshot.style === 'Żabki' ||
+              calculatedSnapshot.style === 'Szelki' ||
+              calculatedSnapshot.style === 'Taśma') && (
+              <div
+                aria-hidden="true"
+                className="fixed -left-[9999px] top-0 w-[480px] h-[400px] pointer-events-none opacity-0 overflow-hidden print:hidden"
+              >
+                <CurtainSvgPreview
+                  svgRef={gatheredSvgRef}
+                  type={calculatedSnapshot.type}
+                  style={calculatedSnapshot.style}
+                  form={calculatedSnapshot.form}
+                  ringsCount={formulaResults.ilosc_kolek}
+                  szelkiCount={formulaResults.ilosc_szelek}
+                  viewMode="gathered"
+                  bare
+                  visible
+                  monochrome
+                />
+              </div>
+            )}
         </section>
       </div>
 

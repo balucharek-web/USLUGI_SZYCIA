@@ -38,7 +38,11 @@ export function PrintableCartSheet({
 
   const today = new Date().toLocaleDateString('pl-PL');
   const projCount = projects.length;
-  const totalPages = projCount + 1;
+  const totalCardPages = projects.reduce(
+    (sum, p) => sum + (p.previewImageDataUrl && p.clientPreviewImageDataUrl ? 2 : 1),
+    0
+  );
+  const totalPages = totalCardPages + 1;
   const grandTotal = getCartGrandTotal(projects);
   const orderStatusText = orderNumber ? `Nr zlecenia: #${orderNumber}` : 'Wycena zbiorcza';
 
@@ -46,16 +50,103 @@ export function PrintableCartSheet({
   const compactSummary = totalLineCount > 14;
   const summaryRowPad = compactSummary ? 'py-1' : 'py-1.5';
 
+  // Build flat page index sequence so page numbering stays exact across dual-page projects
+  let pageCursor = 0;
+
   return (
     <div className="cart-print-sheet hidden print:block bg-white text-black w-full">
       {/* ==================================================================== */}
-      {/* PAGES 1..N: INDIVIDUAL PROJECT TECHNICAL CARDS (FIRST)               */}
+      {/* PAGES 1..M: INDIVIDUAL PROJECT TECHNICAL CARDS (FIRST)               */}
       {/* ==================================================================== */}
       {projects.map((proj, idx) => {
         const displayTitle = formatCartProjectDisplayTitle(proj);
         const detailText =
           proj.dimensionsSummary ||
           `Ilość: ${proj.quantity} ${odmianaSztuka(proj.quantity)}`;
+
+        if (proj.previewImageDataUrl && proj.clientPreviewImageDataUrl) {
+          pageCursor += 1;
+          const seamPageIdx = pageCursor;
+          pageCursor += 1;
+          const clientPageIdx = pageCursor;
+
+          return (
+            <div key={proj.id}>
+              {/* SEAMSTRESS A4 PAGE (FLAT) */}
+              <article className="print-page-break flex flex-col h-[274mm] max-h-[274mm] overflow-hidden w-full bg-white text-black">
+                <PrintDocumentHeader
+                  badge={`DLA KRAWCOWEJ — PROJEKT #${idx + 1} Z ${projCount}`}
+                  subtitle="Karta robocza dla krawcowej · wymiary na płasko"
+                  store={store}
+                  today={today}
+                  orderStatusText={orderStatusText}
+                />
+
+                <div className="flex-1 min-h-0 flex flex-col gap-2.5 py-2.5">
+                  <PrintSpecAndNotes notesText={proj.seamstressNotes} />
+
+                  <PrintCostTable
+                    items={proj.lineItems}
+                    totalAmount={proj.totalAmount}
+                    totalLabel={`SUMA PROJEKTU #${idx + 1} (BRUTTO):`}
+                  />
+
+                  <PrintVisualFrame label="WIZUALIZACJA DLA KRAWCOWEJ — NA PŁASKO">
+                    <img
+                      src={proj.previewImageDataUrl}
+                      alt={`Wizualizacja dla krawcowej — projekt #${idx + 1}`}
+                      className="w-full h-full object-contain grayscale contrast-125"
+                    />
+                  </PrintVisualFrame>
+                </div>
+
+                <PrintCardPageFooter
+                  projectNumber={idx + 1}
+                  pageIndex={seamPageIdx}
+                  totalPages={totalPages}
+                />
+              </article>
+
+              {/* CLIENT A4 PAGE (GATHERED) */}
+              <article className="print-page-break flex flex-col h-[274mm] max-h-[274mm] overflow-hidden w-full bg-white text-black">
+                <PrintDocumentHeader
+                  badge={`DLA KLIENTA — PROJEKT #${idx + 1} Z ${projCount}`}
+                  subtitle="Wycena i wizualizacja gotowego produktu po zmarszczeniu"
+                  store={store}
+                  today={today}
+                  orderStatusText={orderStatusText}
+                />
+
+                <div className="flex-1 min-h-0 flex flex-col gap-2.5 py-2.5">
+                  <PrintSpecAndNotes notesText={proj.seamstressNotes} />
+
+                  <PrintCostTable
+                    items={proj.lineItems}
+                    totalAmount={proj.totalAmount}
+                    totalLabel={`SUMA PROJEKTU #${idx + 1} (BRUTTO):`}
+                  />
+
+                  <PrintVisualFrame label="WIZUALIZACJA DLA KLIENTA — PO ZMARSZCZENIU">
+                    <img
+                      src={proj.clientPreviewImageDataUrl}
+                      alt={`Wizualizacja dla klienta — projekt #${idx + 1}`}
+                      className="w-full h-full object-contain grayscale contrast-125"
+                    />
+                  </PrintVisualFrame>
+                </div>
+
+                <PrintCardPageFooter
+                  projectNumber={idx + 1}
+                  pageIndex={clientPageIdx}
+                  totalPages={totalPages}
+                />
+              </article>
+            </div>
+          );
+        }
+
+        pageCursor += 1;
+        const singlePageIdx = pageCursor;
 
         return (
           <article
@@ -102,7 +193,7 @@ export function PrintableCartSheet({
 
             <PrintCardPageFooter
               projectNumber={idx + 1}
-              pageIndex={idx + 1}
+              pageIndex={singlePageIdx}
               totalPages={totalPages}
             />
           </article>

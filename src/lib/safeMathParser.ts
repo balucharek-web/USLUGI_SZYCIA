@@ -1,5 +1,4 @@
 import {
-  EYELET_ROD_OFFSET_CM,
   roundToEvenRings,
   type KolkaHeightOrigin,
 } from './tailorChecks';
@@ -660,16 +659,9 @@ export function simulateFormulaForCalculator(params: {
     effectiveVars.obszycie = 0;
   }
 
-  // Rule 2: Kółka measured from rod (drazek) add +3 cm to wysokosc in quoteEngine.ts
-  if (styl === 'kółka' && pomiarKolka === 'drazek') {
-    const baseH = Number(effectiveVars.wysokosc) || 0;
-    if (baseH > 0) {
-      effectiveVars.wysokosc = baseH + EYELET_ROD_OFFSET_CM;
-      if (detected.includes('wysokosc')) {
-        appliedRules.push(`Kółka od drążka: wysokość +${EYELET_ROD_OFFSET_CM} cm (${effectiveVars.wysokosc} cm)`);
-      }
-    }
-  }
+  // Rule 2: Measurement origin (od drążka vs od góry) is informational only — height stays unchanged.
+  void styl;
+  void pomiarKolka;
 
   if (!expr.trim()) {
     return {
@@ -787,7 +779,7 @@ export function validateFormulaAcrossScenarios(params: {
   testVars: Record<string, number>;
   pomiarKolka?: KolkaHeightOrigin;
 }): FormulaValidationReport {
-  const { expr, typ, styl, testVars, pomiarKolka = 'gora' } = params;
+  const { expr, typ, styl, testVars } = params;
   const cleaned = normalizeFormulaExpression(expr);
   const errors: FormulaValidationIssue[] = [];
   const warnings: FormulaValidationIssue[] = [];
@@ -827,9 +819,6 @@ export function validateFormulaAcrossScenarios(params: {
 
   const baseVars: Record<string, number> = { ...testVars };
   if (typ === 'firany') baseVars.obszycie = 0;
-  if (styl === 'kółka' && pomiarKolka === 'drazek' && (baseVars.wysokosc || 0) > 0) {
-    baseVars.wysokosc = (baseVars.wysokosc || 0) + EYELET_ROD_OFFSET_CM;
-  }
 
   interface ScenarioDef {
     name: string;

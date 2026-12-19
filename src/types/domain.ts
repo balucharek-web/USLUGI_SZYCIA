@@ -173,6 +173,7 @@ export interface CartProjectItem {
   lineItems: QuoteLineItem[];
   totalAmount: number;
   previewImageDataUrl?: string | null;
+  clientPreviewImageDataUrl?: string | null;
   previewAspectRatio?: number;
   addedAt: number;
 }

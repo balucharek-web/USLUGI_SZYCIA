@@ -168,7 +168,7 @@ export function HelpView() {
               , aby zeskanować kod kreskowy aparatem telefonu.
             </li>
             <li>
-              Wpisz szerokość, wysokość oraz liczbę sztuk. Przy <strong className="text-slate-800">Kółkach</strong> kalkulator automatycznie pilnuje parzystej liczby kółek i pełnych paczek, a przy pomiarze <strong className="text-slate-800">od drążka</strong> dolicza +3 cm nad rurką. Jeśli wymiar przekracza szerokość lub wysokość belki tkaniny, pojawi się wyraźne ostrzeżenie.
+              Wpisz szerokość, wysokość oraz liczbę sztuk. Przy <strong className="text-slate-800">Kółkach</strong> kalkulator automatycznie pilnuje parzystej liczby kółek i pełnych paczek, a wybór pomiaru (<strong className="text-slate-800">od górnej krawędzi kółka</strong> / <strong className="text-slate-800">od góry</strong>) zaznacza sposób pomiaru na wizualizacji bez zmiany wysokości tkaniny. Jeśli wymiar przekracza szerokość lub wysokość belki tkaniny, pojawi się wyraźne ostrzeżenie.
             </li>
             <li>
               Kliknij <strong className="text-slate-800">Oblicz wycenę</strong> — możesz kliknąć dowolną podkreśloną cenę lub ilość w kosztorysie, aby ją ręcznie skorygować (zmieniony wiersz podświetli się na żółto).

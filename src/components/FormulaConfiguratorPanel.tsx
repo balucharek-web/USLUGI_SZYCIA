@@ -790,7 +790,7 @@ export function FormulaConfiguratorPanel({
                               : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
                           }`}
                         >
-                          Od drążka (+3 cm)
+                          Od drążka
                         </button>
                       </div>
                     )}

@@ -266,6 +266,7 @@ export function saveStoreCartToStorage(storeId: string, items: CartProjectItem[]
       const slim = items.map((item) => ({
         ...item,
         previewImageDataUrl: null,
+        clientPreviewImageDataUrl: null,
       }));
       window.sessionStorage.setItem(`${CART_STORAGE_PREFIX}${storeId}`, JSON.stringify(slim));
     } catch {

@@ -219,7 +219,7 @@ export function SavedProjectsModal({
       `${isShortening ? 'Wysokość docelowa' : 'Wysokość'}: ${String(p.formData?.wysokosc ?? '—')} cm`
     );
     if ((!isShortening || shorteningSide === 'gora') && p.style === 'Kółka' && p.formData?.pomiarKolka === 'drazek') {
-      summaryParts.push('Pomiar: od góry drążka (+3 cm nad rurką)');
+      summaryParts.push('Pomiar: od górnej krawędzi kółka');
     }
     await exportQuoteToPdf({
       storeName: store.nazwa,

@@ -2,7 +2,13 @@ import React, { useId } from 'react';
 import { Ruler } from 'lucide-react';
 import type { CalculatorFormState, CurtainStyle, CurtainType } from '../types/domain';
 import { odmianaSztuka } from '../lib/quoteEngine';
-import { EYELET_ROD_OFFSET_CM, parseReadyMadeDimensions } from '../lib/tailorChecks';
+import {
+  getEyeletGatheredRangeCm,
+  getTapeGatheredWidthCm,
+  parseReadyMadeDimensions,
+} from '../lib/tailorChecks';
+
+export { getEyeletGatheredRangeCm, getTapeGatheredWidthCm };
 
 interface CurtainSvgPreviewProps {
   svgRef?: React.RefObject<SVGSVGElement | null>;
@@ -14,6 +20,7 @@ interface CurtainSvgPreviewProps {
   bare?: boolean;
   visible?: boolean;
   monochrome?: boolean;
+  viewMode?: 'flat' | 'gathered';
 }
 
 function ScissorsCutMark({ x, y, color = '#dc2626' }: { x: number; y: number; color?: string }) {
@@ -38,6 +45,7 @@ export function CurtainSvgPreview({
   bare = false,
   visible = true,
   monochrome = false,
+  viewMode = 'flat',
 }: CurtainSvgPreviewProps) {
   const uniqueId = useId().replace(/:/g, '');
   const arrowId = `dimArrow-${uniqueId}`;
@@ -104,6 +112,19 @@ export function CurtainSvgPreview({
   const tapeRatio = Number(form.selectedTasmaMarszczaca?.marszczenie) || 2;
 
   const activeStyle: CurtainStyle | null = isShorteningBottom ? null : style;
+  const isDualPrintCurtain =
+    !isShortening &&
+    type === 'Zasłony' &&
+    (activeStyle === 'Kółka' ||
+      activeStyle === 'Żabki' ||
+      activeStyle === 'Szelki' ||
+      activeStyle === 'Taśma');
+  const isGatheredView = isDualPrintCurtain && viewMode === 'gathered';
+  const gatheredRange = isDualPrintCurtain ? getEyeletGatheredRangeCm(szerokosc) : null;
+  const tapeGatheredCm =
+    isDualPrintCurtain && activeStyle === 'Taśma'
+      ? getTapeGatheredWidthCm(szerokosc, tapeRatio)
+      : 0;
   const hasKryza = activeStyle === 'Taśma' && form.zawieszenie === 'dol' && kryzaNum > 0;
   const kryzaPx = hasKryza ? Math.min(15, Math.max(11, Math.round(kryzaNum * 4.5))) : 0;
   const loopHeightPx =
@@ -209,13 +230,14 @@ export function CurtainSvgPreview({
   const keptBottomY = isShorteningBottom ? fullBottomY - bottomCutOffH : fullBottomY;
   const fabricH = keptBottomY - fabricY;
 
-  const rodStartX = Math.max(58, fabricX - 28);
+  const isFlatCleanRod = isDualPrintCurtain;
+  const rodStartX = isFlatCleanRod ? Math.max(72, fabricX - 22) : Math.max(58, fabricX - 28);
   const rodEndX = Math.min(394, fabricX + fabricW + 22);
 
-  // Left height dimension column dynamically tracks fabricX
-  const dimArrowX = Math.max(46, fabricX - 28);
+  // Left height dimension column dynamically tracks fabricX (clear of rod end cap for Kółka & Żabki)
+  const dimArrowX = isFlatCleanRod ? Math.max(46, rodStartX - 18) : Math.max(46, fabricX - 28);
   const dimTickStartX = dimArrowX - 6;
-  const dimLabelX = Math.max(26, dimArrowX - 16);
+  const dimLabelX = Math.max(24, dimArrowX - 16);
 
   // Exact height measurement origin (dimTopY) & label matching user's selection
   let dimTopY = fabricY;
@@ -251,16 +273,6 @@ export function CurtainSvgPreview({
         : 'od dołu żabki / haczyka';
       heightMeasureShort = hasKryza ? `od żabki (+kryza ${kryza})` : 'od dołu żabki';
     }
-  } else if (activeStyle === 'Kółka') {
-    if (form.pomiarKolka === 'drazek') {
-      dimTopY = rodY - 3;
-      heightMeasureLabel = `od góry drążka (+${EYELET_ROD_OFFSET_CM} cm nad rurką · całk. ${wysokosc + EYELET_ROD_OFFSET_CM} cm)`;
-      heightMeasureShort = `od drążka (+${EYELET_ROD_OFFSET_CM} cm)`;
-    } else {
-      dimTopY = fabricY;
-      heightMeasureLabel = 'od góry zasłony (całkowita wysokość)';
-      heightMeasureShort = 'od góry zasłony';
-    }
   } else if (activeStyle === 'Żabki') {
     dimTopY = fabricY;
     heightMeasureLabel = 'od dołu żabki (góra tkaniny)';
@@ -284,6 +296,22 @@ export function CurtainSvgPreview({
     const lastX = fabricX + fabricW - ringPadding - ringRadius;
     return firstX + (i * (lastX - firstX)) / (exactRingsCount - 1);
   });
+  // Exact visual top outer edge of the eyelet ring (so arrow marks top of ring, not ring center)
+  const ringTopEdgeY = rodY - ringRadius;
+  // Slightly lifted rod position inside the ring hole so the curtain visibly hangs from the rod
+  const flatRodInnerY = rodY - Math.max(1.5, ringRadius * 0.35);
+
+  if (activeStyle === 'Kółka') {
+    if (form.pomiarKolka === 'drazek') {
+      dimTopY = ringTopEdgeY;
+      heightMeasureLabel = 'od górnej krawędzi kółka';
+      heightMeasureShort = 'od górnej krawędzi kółka';
+    } else {
+      dimTopY = fabricY;
+      heightMeasureLabel = 'od góry zasłony (całkowita wysokość)';
+      heightMeasureShort = 'od góry zasłony';
+    }
+  }
 
   // Dynamic sizing for EXACT count of Szelki (never clamped)
   const loopPadding = 11;
@@ -384,6 +412,7 @@ export function CurtainSvgPreview({
       ref={svgRef}
       viewBox="0 0 480 400"
       preserveAspectRatio="xMidYMid meet"
+      fontFamily="Liberation Sans, Arial, Helvetica, sans-serif"
       className={
         bare
           ? 'w-full h-full max-w-full max-h-full select-none'
@@ -445,7 +474,7 @@ export function CurtainSvgPreview({
         height="392"
         rx="8"
         fill="#ffffff"
-        stroke={frameStroke}
+        stroke={isFlatCleanRod && monochrome ? '#d4d4d4' : frameStroke}
         strokeWidth="1"
       />
 
@@ -609,28 +638,65 @@ export function CurtainSvgPreview({
       )}
 
       {/* === BACK LAYER: KARNISZ === */}
-      <g>
-        <line
-          x1={rodStartX}
-          y1={rodY}
-          x2={rodEndX}
-          y2={rodY}
-          stroke={rodMainColor}
-          strokeWidth="5"
-          strokeLinecap="round"
-        />
-        <line
-          x1={rodStartX + 4}
-          y1={rodY - 1.1}
-          x2={rodEndX - 4}
-          y2={rodY - 1.1}
-          stroke={rodHighlight}
-          strokeWidth="1.1"
-          strokeLinecap="round"
-        />
-        <circle cx={rodStartX} cy={rodY} r="5" fill={rodEndColor} />
-        <circle cx={rodEndX} cy={rodY} r="5" fill={rodEndColor} />
-      </g>
+      {isFlatCleanRod ? (
+        <g>
+          <rect
+            x={rodStartX}
+            y={(activeStyle === 'Kółka' ? flatRodInnerY : rodY) - 1.9}
+            width={rodEndX - rodStartX}
+            height="3.8"
+            rx="1.5"
+            fill={rodMainColor}
+          />
+          <line
+            x1={rodStartX + 3}
+            y1={(activeStyle === 'Kółka' ? flatRodInnerY : rodY) - 0.8}
+            x2={rodEndX - 3}
+            y2={(activeStyle === 'Kółka' ? flatRodInnerY : rodY) - 0.8}
+            stroke={rodHighlight}
+            strokeWidth="0.9"
+          />
+          <rect
+            x={rodStartX - 4}
+            y={(activeStyle === 'Kółka' ? flatRodInnerY : rodY) - 4.4}
+            width="4.5"
+            height="8.8"
+            rx="1.4"
+            fill={rodEndColor}
+          />
+          <rect
+            x={rodEndX - 0.5}
+            y={(activeStyle === 'Kółka' ? flatRodInnerY : rodY) - 4.4}
+            width="4.5"
+            height="8.8"
+            rx="1.4"
+            fill={rodEndColor}
+          />
+        </g>
+      ) : (
+        <g>
+          <line
+            x1={rodStartX}
+            y1={activeStyle === 'Kółka' ? flatRodInnerY : rodY}
+            x2={rodEndX}
+            y2={activeStyle === 'Kółka' ? flatRodInnerY : rodY}
+            stroke={rodMainColor}
+            strokeWidth="5"
+            strokeLinecap="round"
+          />
+          <line
+            x1={rodStartX + 4}
+            y1={(activeStyle === 'Kółka' ? flatRodInnerY : rodY) - 1.1}
+            x2={rodEndX - 4}
+            y2={(activeStyle === 'Kółka' ? flatRodInnerY : rodY) - 1.1}
+            stroke={rodHighlight}
+            strokeWidth="1.1"
+            strokeLinecap="round"
+          />
+          <circle cx={rodStartX} cy={activeStyle === 'Kółka' ? flatRodInnerY : rodY} r="5" fill={rodEndColor} />
+          <circle cx={rodEndX} cy={activeStyle === 'Kółka' ? flatRodInnerY : rodY} r="5" fill={rodEndColor} />
+        </g>
+      )}
 
       {/* === SZELKI: Exact calculated count of loops hanging from rod === */}
       {activeStyle === 'Szelki' && (
@@ -821,11 +887,11 @@ export function CurtainSvgPreview({
               />
               <line
                 x1={cx - ringRadius + 1.5}
-                y1={rodY}
+                y1={flatRodInnerY}
                 x2={cx + ringRadius - 1.5}
-                y2={rodY}
+                y2={flatRodInnerY}
                 stroke={rodMainColor}
-                strokeWidth={Math.min(4.2, ringRadius * 0.52)}
+                strokeWidth={Math.min(4.2, ringRadius * 0.48)}
               />
               <circle
                 cx={cx}
@@ -839,70 +905,26 @@ export function CurtainSvgPreview({
           ))}
           {form.pomiarKolka === 'drazek' && (
             <g>
-              {/* Top extension line from curtain top edge past the rod finial */}
+              {/* Clean horizontal guide line indicating top-of-ring measurement origin */}
               <line
-                x1={fabricX + fabricW + 4}
-                y1={fabricY}
-                x2={rodEndX + 12}
-                y2={fabricY}
-                stroke={detailAccent}
-                strokeWidth="0.9"
-                strokeDasharray="2 2"
-              />
-              {/* Bottom extension line from rod top past the finial (never overlaps finial circle) */}
-              <line
-                x1={rodEndX + 6}
-                y1={rodY - 3}
-                x2={rodEndX + 12}
-                y2={rodY - 3}
-                stroke={detailAccent}
-                strokeWidth="0.9"
-                strokeDasharray="2 2"
-              />
-              {/* Crisp vertical bracket showing the +3 cm band above the rod */}
-              <line
-                x1={rodEndX + 10}
-                y1={fabricY}
-                x2={rodEndX + 10}
-                y2={rodY - 3}
+                x1={fabricX + fabricW + 2}
+                y1={ringTopEdgeY}
+                x2={rodEndX + 14}
+                y2={ringTopEdgeY}
                 stroke={detailAccent}
                 strokeWidth="1.2"
+                strokeDasharray="2 2"
               />
-              <line
-                x1={rodEndX + 7.5}
-                y1={fabricY}
-                x2={rodEndX + 12.5}
-                y2={fabricY}
-                stroke={detailAccent}
-                strokeWidth="1.1"
-              />
-              <line
-                x1={rodEndX + 7.5}
-                y1={rodY - 3}
-                x2={rodEndX + 12.5}
-                y2={rodY - 3}
-                stroke={detailAccent}
-                strokeWidth="1.1"
-              />
+              <circle cx={rodEndX + 14} cy={ringTopEdgeY} r="2.2" fill={detailAccent} />
               <text
-                x={rodEndX + 16}
-                y={fabricY + 5}
+                x={rodEndX + 19}
+                y={ringTopEdgeY + 2.5}
                 textAnchor="start"
-                fontSize="9"
+                fontSize="8.2"
                 fill={detailAccent}
                 fontWeight="700"
               >
-                +{EYELET_ROD_OFFSET_CM} cm
-              </text>
-              <text
-                x={rodEndX + 16}
-                y={fabricY + 14}
-                textAnchor="start"
-                fontSize="7.6"
-                fill={mutedText}
-                fontWeight="600"
-              >
-                nad rurką
+                od kółka
               </text>
             </g>
           )}
@@ -1346,11 +1368,17 @@ export function CurtainSvgPreview({
           x={fabricX + fabricW / 2}
           y={fullBottomY + 35}
           textAnchor="middle"
-          fontSize="11"
+          fontSize={isDualPrintCurtain ? '10.2' : '11'}
           fontWeight="700"
           fill={monochrome ? '#000000' : '#0f172a'}
         >
-          SZEROKOŚĆ: {szerokosc} cm
+          {isDualPrintCurtain && isGatheredView && activeStyle === 'Taśma' && tapeGatheredCm > 0
+            ? `SZEROKOŚĆ PO ZMARSZCZENIU: ok. ${tapeGatheredCm} cm`
+            : isDualPrintCurtain && isGatheredView && gatheredRange
+              ? `SZEROKOŚĆ PO ZMARSZCZENIU: ok. ${gatheredRange.minCm}–${gatheredRange.maxCm} cm`
+              : isDualPrintCurtain
+                ? `SZEROKOŚĆ (NA PŁASKO): ${szerokosc} cm`
+                : `SZEROKOŚĆ: ${szerokosc} cm`}
           {activeStyle === 'Taśma' ? ` (taśma 1:${tapeRatio})` : ''}
         </text>
       </g>
@@ -1360,13 +1388,21 @@ export function CurtainSvgPreview({
         x="240"
         y="386"
         textAnchor="middle"
-        fontSize="9.8"
+        fontSize={isDualPrintCurtain ? '9.1' : '9.8'}
         fill={accentColor}
         fontWeight="700"
       >
-        {isShorteningBottom && originalHeightCm && removedCm
-          ? heightMeasureLabel
-          : `Pomiar wysokości: ${heightMeasureLabel}`}
+        {isDualPrintCurtain && isGatheredView && activeStyle === 'Taśma' && tapeGatheredCm > 0
+          ? `Wymiar gotowy po zmarszczeniu (1:${tapeRatio}) · z ${szerokosc} cm na płasko · ${heightMeasureShort}`
+          : isDualPrintCurtain && isGatheredView && gatheredRange
+            ? `Wymiar gotowy po zmarszczeniu (1:1,5 – 1:2) · z ${szerokosc} cm na płasko · ${heightMeasureShort}`
+            : isDualPrintCurtain && activeStyle === 'Taśma' && tapeGatheredCm > 0
+              ? `Po zmarszczeniu: ok. ${tapeGatheredCm} cm (1:${tapeRatio}) · ${heightMeasureShort}`
+              : isDualPrintCurtain && gatheredRange
+                ? `Po zmarszczeniu: ok. ${gatheredRange.minCm}–${gatheredRange.maxCm} cm (1:1,5 – 1:2) · ${heightMeasureShort}`
+                : isShorteningBottom && originalHeightCm && removedCm
+                  ? heightMeasureLabel
+                  : `Pomiar wysokości: ${heightMeasureLabel}`}
       </text>
     </svg>
   );
@@ -1397,18 +1433,35 @@ export function CurtainSvgPreview({
       {/* Compact key dimensions summary strip */}
       <div className="pt-2.5 border-t border-slate-100 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs text-slate-600 shrink-0">
         <div className="flex items-center justify-between">
-          <span className="text-slate-500">Szerokość:</span>
+          <span className="text-slate-500">
+            {isDualPrintCurtain ? 'Szer. (na płasko):' : 'Szerokość:'}
+          </span>
           <span className="font-mono-num font-semibold text-slate-900">{szerokosc} cm</span>
         </div>
         <div className="flex items-center justify-between">
           <span className="text-slate-500">{isShortening ? 'Docelowo:' : 'Wysokość:'}</span>
           <span className="font-mono-num font-semibold text-slate-900">
             {wysokosc} cm
-            {activeStyle === 'Kółka' && form.pomiarKolka === 'drazek'
-              ? ` (całk. ${wysokosc + EYELET_ROD_OFFSET_CM})`
-              : ''}
           </span>
         </div>
+        {isDualPrintCurtain && activeStyle === 'Taśma' && tapeGatheredCm > 0 ? (
+          <div className="col-span-2 flex items-center justify-between gap-2 py-1 px-2 rounded-md bg-emerald-50/70 border border-emerald-200/80 text-emerald-900">
+            <span className="font-medium">Po zmarszczeniu (1:{tapeRatio}):</span>
+            <span className="font-mono-num font-bold whitespace-nowrap">
+              ok. {tapeGatheredCm} cm
+            </span>
+          </div>
+        ) : (
+          isDualPrintCurtain &&
+          gatheredRange && (
+            <div className="col-span-2 flex items-center justify-between gap-2 py-1 px-2 rounded-md bg-emerald-50/70 border border-emerald-200/80 text-emerald-900">
+              <span className="font-medium">Po zmarszczeniu (1:1,5 – 1:2):</span>
+              <span className="font-mono-num font-bold whitespace-nowrap">
+                ok. {gatheredRange.minCm}–{gatheredRange.maxCm} cm
+              </span>
+            </div>
+          )
+        )}
         {isShortening && removedCm && (
           <div className="flex items-center justify-between">
             <span className="text-slate-500">Odcinamy:</span>

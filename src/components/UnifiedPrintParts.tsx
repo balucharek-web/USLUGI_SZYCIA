@@ -54,7 +54,7 @@ export function PrintDocumentHeader({
 }
 
 interface PrintSpecAndNotesProps {
-  titleLine: string;
+  titleLine?: string;
   detailText?: string;
   notesLabel?: string;
   notesText?: string;
@@ -66,21 +66,26 @@ export function PrintSpecAndNotes({
   notesLabel = 'UWAGI DLA KRAWCOWEJ:',
   notesText,
 }: PrintSpecAndNotesProps) {
+  const cleanTitle = titleLine?.trim();
   const cleanDetail = detailText?.trim();
   const cleanNotes = notesText?.trim();
 
+  if (!cleanTitle && !cleanNotes) return null;
+
   return (
     <div className="space-y-2 shrink-0">
-      <section className="rounded border border-neutral-900 bg-neutral-50 px-3 py-2">
-        <div className="text-[12px] font-bold text-black leading-snug break-words">
-          {titleLine}
-        </div>
-        {cleanDetail && (
-          <div className="text-[10.5px] text-neutral-800 mt-0.5 leading-snug break-words">
-            {cleanDetail}
+      {cleanTitle && (
+        <section className="rounded border border-neutral-900 bg-neutral-50 px-3 py-2">
+          <div className="text-[12px] font-bold text-black leading-snug break-words">
+            {cleanTitle}
           </div>
-        )}
-      </section>
+          {cleanDetail && (
+            <div className="text-[10.5px] text-neutral-800 mt-0.5 leading-snug break-words">
+              {cleanDetail}
+            </div>
+          )}
+        </section>
+      )}
 
       {cleanNotes && (
         <section className="rounded border border-neutral-800 bg-neutral-100 px-3 py-1.5 text-[10.5px] leading-snug">

@@ -6,10 +6,10 @@ import type {
 } from '../types/domain';
 
 /**
- * Standard vertical fabric margin above the top edge of the curtain rod
- * when hanging on metal eyelets (kółka) with standard 10 cm stiffening tape.
+ * Eyelet measurement origin (`drazek` vs `gora`) is informational only for the seamstress
+ * and visualization; it does not add extra centimeters to the calculated fabric height.
  */
-export const EYELET_ROD_OFFSET_CM = 3;
+export const EYELET_ROD_OFFSET_CM = 0;
 
 export type KolkaHeightOrigin = 'drazek' | 'gora';
 
@@ -202,18 +202,45 @@ export function roundToEvenRings(rawCount: number): number {
 }
 
 /**
- * Returns the total finished fabric height (in cm) accounting for rod-based eyelet measurement.
+ * Returns the exact finished fabric height (in cm).
+ * Measurement origin (`drazek` vs `gora`) is marked visually without altering formula height.
  */
 export function getEffectiveEyeletHeightCm(
-  style: CurtainStyle | null,
+  _style: CurtainStyle | null,
   wysokosc: number,
-  pomiarKolka?: KolkaHeightOrigin
+  _pomiarKolka?: KolkaHeightOrigin
 ): number {
+  void _style;
+  void _pomiarKolka;
   if (!Number.isFinite(wysokosc) || wysokosc <= 0) return 0;
-  if (style === 'Kółka' && pomiarKolka === 'drazek') {
-    return wysokosc + EYELET_ROD_OFFSET_CM;
-  }
   return wysokosc;
+}
+
+/**
+ * Estimates the finished gathered width range (in cm) on the rod for eyelet curtains
+ * entered flat (`na płasko`), covering typical gathering ratios 1:2 (fuller) to 1:1.5 (softer).
+ */
+export function getEyeletGatheredRangeCm(flatWidthCm: number): {
+  minCm: number;
+  maxCm: number;
+} {
+  const clean = Number(flatWidthCm) || 0;
+  if (!Number.isFinite(clean) || clean <= 0) return { minCm: 0, maxCm: 0 };
+  return {
+    minCm: Math.round(clean / 2),
+    maxCm: Math.round(clean / 1.5),
+  };
+}
+
+/**
+ * Estimates the exact finished gathered width (in cm) on the rod for tape curtains
+ * entered flat (`na płasko`), using the selected gathering tape's ratio (e.g. 1:2).
+ */
+export function getTapeGatheredWidthCm(flatWidthCm: number, tapeRatio: number): number {
+  const clean = Number(flatWidthCm) || 0;
+  const ratio = Number(tapeRatio) || 2;
+  if (!Number.isFinite(clean) || clean <= 0 || !Number.isFinite(ratio) || ratio <= 0) return 0;
+  return Math.round(clean / ratio);
 }
 
 /**

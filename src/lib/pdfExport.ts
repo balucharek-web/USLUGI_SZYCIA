@@ -271,7 +271,7 @@ function drawUnifiedSpecAndNotes(
   doc: jsPDF,
   startY: number,
   params: {
-    titleLine: string;
+    titleLine?: string;
     detailText?: string;
     notesLabel?: string;
     notesText?: string;
@@ -280,38 +280,41 @@ function drawUnifiedSpecAndNotes(
   const margin = PAGE_MARGIN;
   let y = startY;
 
-  doc.setFont(FONT_NAME, 'bold');
-  doc.setFontSize(9.5);
-  const titleLines = doc.splitTextToSize(params.titleLine, CONTENT_WIDTH - 8);
+  const cleanTitle = params.titleLine?.trim() || '';
+  if (cleanTitle) {
+    doc.setFont(FONT_NAME, 'bold');
+    doc.setFontSize(9.5);
+    const titleLines = doc.splitTextToSize(cleanTitle, CONTENT_WIDTH - 8);
 
-  doc.setFont(FONT_NAME, 'normal');
-  doc.setFontSize(8);
-  const detailLines = params.detailText?.trim()
-    ? doc.splitTextToSize(params.detailText.trim(), CONTENT_WIDTH - 8)
-    : [];
-
-  const titleHeight = titleLines.length * 4.2;
-  const detailHeight = detailLines.length > 0 ? detailLines.length * 3.8 + 1.2 : 0;
-  const specBoxHeight = Math.max(12.5, 4.8 + titleHeight + detailHeight + 2.2);
-
-  doc.setFillColor(250, 250, 250);
-  doc.setDrawColor(30, 30, 30);
-  doc.setLineWidth(0.35);
-  doc.roundedRect(margin, y, CONTENT_WIDTH, specBoxHeight, 1.5, 1.5, 'FD');
-
-  doc.setFont(FONT_NAME, 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(0, 0, 0);
-  doc.text(titleLines, margin + 4, y + 5.6);
-
-  if (detailLines.length > 0) {
     doc.setFont(FONT_NAME, 'normal');
     doc.setFontSize(8);
-    doc.setTextColor(35, 35, 35);
-    doc.text(detailLines, margin + 4, y + 5.6 + titleHeight + 0.8);
-  }
+    const detailLines = params.detailText?.trim()
+      ? doc.splitTextToSize(params.detailText.trim(), CONTENT_WIDTH - 8)
+      : [];
 
-  y += specBoxHeight + 2.8;
+    const titleHeight = titleLines.length * 4.2;
+    const detailHeight = detailLines.length > 0 ? detailLines.length * 3.8 + 1.2 : 0;
+    const specBoxHeight = Math.max(12.5, 4.8 + titleHeight + detailHeight + 2.2);
+
+    doc.setFillColor(250, 250, 250);
+    doc.setDrawColor(30, 30, 30);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(margin, y, CONTENT_WIDTH, specBoxHeight, 1.5, 1.5, 'FD');
+
+    doc.setFont(FONT_NAME, 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(0, 0, 0);
+    doc.text(titleLines, margin + 4, y + 5.6);
+
+    if (detailLines.length > 0) {
+      doc.setFont(FONT_NAME, 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(35, 35, 35);
+      doc.text(detailLines, margin + 4, y + 5.6 + titleHeight + 0.8);
+    }
+
+    y += specBoxHeight + 2.8;
+  }
 
   const cleanNotes = params.notesText?.trim() || '';
   if (cleanNotes) {
@@ -580,6 +583,9 @@ export async function exportQuoteToPdf(params: {
   items: QuoteLineItem[];
   totalAmount: number;
   svgElement?: SVGSVGElement | null;
+  gatheredSvgElement?: SVGSVGElement | null;
+  flatCaption?: string;
+  gatheredCaption?: string;
 }): Promise<void> {
   const [{ jsPDF }, { default: autoTable }, fonts] = await Promise.all([
     import('jspdf'),
@@ -611,6 +617,88 @@ export async function exportQuoteToPdf(params: {
   const orderStatusText = params.orderNumber
     ? `Nr zlecenia: #${params.orderNumber}`
     : 'Wycena wstępna';
+
+  // Two separate A4 pages when gatheredSvgElement is provided (Zasłony · Kółka):
+  //   Page 1 -> DLA KRAWCOWEJ (summary table + flat technical drawing)
+  //   Page 2 -> DLA KLIENTA   (summary table + gathered finished preview)
+  if (params.svgElement && params.gatheredSvgElement) {
+    const [flatPng, gatheredPng] = await Promise.all([
+      renderSvgToMonochromePngDataUrl(params.svgElement, 1200, 1000),
+      renderSvgToMonochromePngDataUrl(params.gatheredSvgElement, 1200, 1000),
+    ]);
+
+    if (flatPng && gatheredPng) {
+      // PAGE 1: SEAMSTRESS (FLAT)
+      let y1 = drawUnifiedHeader(doc, {
+        badge: 'DLA KRAWCOWEJ — USŁUGA SZYCIA NA WYMIAR',
+        subtitle: 'Karta robocza dla krawcowej · wymiary na płasko',
+        storeNumer: params.storeNumer,
+        storeName: params.storeName,
+        today,
+        orderStatusText,
+      });
+      y1 = drawUnifiedSpecAndNotes(doc, y1, {
+        notesLabel: 'UWAGI DLA KRAWCOWEJ:',
+        notesText: params.seamstressNotes,
+      });
+      const tableEndY1 = drawUnifiedProjectCostTable(doc, autoTable, y1, {
+        items: params.items,
+        totalAmount: params.totalAmount,
+        totalLabel: 'SUMA BRUTTO:',
+      });
+      drawUnifiedVisualFrame(doc, {
+        startY: tableEndY1 + 6.5,
+        maxBottomY: 258,
+        label: params.flatCaption || 'WIZUALIZACJA DLA KRAWCOWEJ — NA PŁASKO',
+        image: { dataUrl: flatPng, width: 1200, height: 1000 },
+      });
+      drawUnifiedFooterSignatures(doc, {
+        noteText:
+          'Egzemplarz dla krawcowej — wymiary na rysunku podano na płasko (przed zmarszczeniem). Prosimy o weryfikację uwag oraz ilości tkaniny przed rozpoczęciem szycia.',
+        clientSignatureLabel: 'Podpis krawcowej / odbiór zlecenia',
+        pageNumberLabel: 'Dla krawcowej · Strona 1 z 2',
+      });
+
+      // PAGE 2: CLIENT (GATHERED)
+      doc.addPage();
+      let y2 = drawUnifiedHeader(doc, {
+        badge: 'DLA KLIENTA — USŁUGA SZYCIA NA WYMIAR',
+        subtitle: 'Wycena i wizualizacja gotowego produktu po zmarszczeniu',
+        storeNumer: params.storeNumer,
+        storeName: params.storeName,
+        today,
+        orderStatusText,
+      });
+      y2 = drawUnifiedSpecAndNotes(doc, y2, {
+        notesLabel: 'UWAGI DLA KRAWCOWEJ:',
+        notesText: params.seamstressNotes,
+      });
+      const tableEndY2 = drawUnifiedProjectCostTable(doc, autoTable, y2, {
+        items: params.items,
+        totalAmount: params.totalAmount,
+        totalLabel: 'SUMA BRUTTO:',
+      });
+      drawUnifiedVisualFrame(doc, {
+        startY: tableEndY2 + 6.5,
+        maxBottomY: 258,
+        label: params.gatheredCaption || 'WIZUALIZACJA DLA KLIENTA — PO ZMARSZCZENIU',
+        image: { dataUrl: gatheredPng, width: 1200, height: 1000 },
+      });
+      drawUnifiedFooterSignatures(doc, {
+        noteText:
+          'Wycena ma charakter kalkulacyjny na podstawie podanych wymiarów i wybranych materiałów. Prosimy o sprawdzenie wymiarów oraz pozycji kosztorysu przed akceptacją zlecenia.',
+        clientSignatureLabel: 'Podpis klienta (akceptacja wymiarów i kosztorysu)',
+        pageNumberLabel: 'Dla klienta · Strona 2 z 2',
+      });
+
+      const safeOrder = params.orderNumber ? `_${params.orderNumber.replace(/[^a-zA-Z0-9_-]/g, '')}` : '';
+      const safeDate = today.replace(/\./g, '-');
+      const filePrefix =
+        params.customFilePrefix || (isShortening ? 'skracanie_gotowca' : 'wycena_szycia');
+      doc.save(`${filePrefix}_${params.storeNumer}${safeOrder}_${safeDate}.pdf`);
+      return;
+    }
+  }
 
   let cursorY = drawUnifiedHeader(doc, {
     badge: headerBadge,
@@ -772,27 +860,99 @@ export async function exportCartToPdf(params: {
   const today = new Date().toLocaleDateString('pl-PL');
   const grandTotal = getCartGrandTotal(params.projects);
   const projCount = params.projects.length;
-  const totalPages = projCount + 1;
   const orderStatusText = params.orderNumber
     ? `Nr zlecenia: #${params.orderNumber}`
     : 'Wycena zbiorcza';
 
-  // Pre-convert all project preview images to crisp monochrome in parallel
-  const monoPreviews = await Promise.all(
-    params.projects.map((p) => convertDataUrlToMonochromePng(p.previewImageDataUrl))
+  // Pre-convert all project preview images (and optional separate client gathered previews) in parallel
+  const [monoPreviews, monoClientPreviews] = await Promise.all([
+    Promise.all(params.projects.map((p) => convertDataUrlToMonochromePng(p.previewImageDataUrl))),
+    Promise.all(
+      params.projects.map((p) => convertDataUrlToMonochromePng(p.clientPreviewImageDataUrl))
+    ),
+  ]);
+
+  const cardPageCount = params.projects.reduce(
+    (sum, _, idx) => sum + (monoPreviews[idx] && monoClientPreviews[idx] ? 2 : 1),
+    0
   );
+  const totalPages = cardPageCount + 1;
+  let currentPageIndex = 0;
 
   // ==========================================================================
-  // PAGES 1..N — INDIVIDUAL PROJECT TECHNICAL CARDS (FIRST)
+  // PAGES 1..M — INDIVIDUAL PROJECT TECHNICAL CARDS (FIRST)
   // ==========================================================================
   for (let i = 0; i < projCount; i++) {
-    if (i > 0) {
-      doc.addPage();
-    }
-
     const proj = params.projects[i];
     const displayTitle = formatCartProjectDisplayTitle(proj);
     const monoImg = monoPreviews[i];
+    const monoClientImg = monoClientPreviews[i];
+    const detailText =
+      proj.dimensionsSummary || `Ilość: ${proj.quantity} ${odmianaSztuka(proj.quantity)}`;
+
+    if (monoImg && monoClientImg) {
+      // Seamstress A4 card (flat schematic + summary table)
+      if (currentPageIndex > 0) doc.addPage();
+      currentPageIndex += 1;
+
+      let seamY = drawUnifiedHeader(doc, {
+        badge: `DLA KRAWCOWEJ — PROJEKT #${i + 1} Z ${projCount}`,
+        subtitle: 'Karta robocza dla krawcowej · wymiary na płasko',
+        storeNumer: params.storeNumer,
+        storeName: params.storeName,
+        today,
+        orderStatusText,
+      });
+      seamY = drawUnifiedSpecAndNotes(doc, seamY, {
+        notesLabel: 'UWAGI DLA KRAWCOWEJ:',
+        notesText: proj.seamstressNotes,
+      });
+      const seamTableEndY = drawUnifiedProjectCostTable(doc, autoTable, seamY, {
+        items: proj.lineItems,
+        totalAmount: proj.totalAmount,
+        totalLabel: `SUMA PROJEKTU #${i + 1} (BRUTTO):`,
+      });
+      drawUnifiedVisualFrame(doc, {
+        startY: seamTableEndY + 6.5,
+        maxBottomY: 279,
+        label: 'WIZUALIZACJA DLA KRAWCOWEJ — NA PŁASKO',
+        image: monoImg,
+      });
+      drawCardPageFooter(doc, currentPageIndex, totalPages, i + 1);
+
+      // Client A4 card (gathered preview + summary table)
+      doc.addPage();
+      currentPageIndex += 1;
+
+      let clientY = drawUnifiedHeader(doc, {
+        badge: `DLA KLIENTA — PROJEKT #${i + 1} Z ${projCount}`,
+        subtitle: 'Wycena i wizualizacja gotowego produktu po zmarszczeniu',
+        storeNumer: params.storeNumer,
+        storeName: params.storeName,
+        today,
+        orderStatusText,
+      });
+      clientY = drawUnifiedSpecAndNotes(doc, clientY, {
+        notesLabel: 'UWAGI DLA KRAWCOWEJ:',
+        notesText: proj.seamstressNotes,
+      });
+      const clientTableEndY = drawUnifiedProjectCostTable(doc, autoTable, clientY, {
+        items: proj.lineItems,
+        totalAmount: proj.totalAmount,
+        totalLabel: `SUMA PROJEKTU #${i + 1} (BRUTTO):`,
+      });
+      drawUnifiedVisualFrame(doc, {
+        startY: clientTableEndY + 6.5,
+        maxBottomY: 279,
+        label: 'WIZUALIZACJA DLA KLIENTA — PO ZMARSZCZENIU',
+        image: monoClientImg,
+      });
+      drawCardPageFooter(doc, currentPageIndex, totalPages, i + 1);
+      continue;
+    }
+
+    if (currentPageIndex > 0) doc.addPage();
+    currentPageIndex += 1;
 
     let cardY = drawUnifiedHeader(doc, {
       badge: `KARTA TECHNICZNA — PROJEKT #${i + 1} Z ${projCount}`,
@@ -805,9 +965,7 @@ export async function exportCartToPdf(params: {
 
     cardY = drawUnifiedSpecAndNotes(doc, cardY, {
       titleLine: `Projekt #${i + 1}: ${displayTitle}`,
-      detailText:
-        proj.dimensionsSummary ||
-        `Ilość: ${proj.quantity} ${odmianaSztuka(proj.quantity)}`,
+      detailText,
       notesLabel: 'UWAGI DLA KRAWCOWEJ:',
       notesText: proj.seamstressNotes,
     });
@@ -835,7 +993,7 @@ export async function exportCartToPdf(params: {
       });
     }
 
-    drawCardPageFooter(doc, i + 1, totalPages, i + 1);
+    drawCardPageFooter(doc, currentPageIndex, totalPages, i + 1);
   }
 
   // ==========================================================================

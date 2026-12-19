@@ -818,7 +818,7 @@ export function CustomServiceWorkspace({
                   htmlFor="custom-order-dims"
                   className="block text-xs font-semibold text-slate-700 mb-1"
                 >
-                  Wymiary / parametry <span className="font-normal text-slate-400">(opcjonalnie)</span>
+                  Wymiary / parametry
                 </label>
                 <input
                   id="custom-order-dims"

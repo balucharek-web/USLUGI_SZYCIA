@@ -353,6 +353,10 @@ export function PillowcaseWorkspace({
     const hVal = typeof heightCm === 'number' ? heightCm : parseFloat(String(heightCm));
     const qVal = overrideQty ?? (typeof quantity === 'number' ? quantity : parseInt(String(quantity), 10));
 
+    if (!selectedFabric) {
+      setCalcError('Wybierz tkaninę z katalogu sklepu.');
+      return;
+    }
     if (!Number.isFinite(wVal) || wVal < 10 || wVal > 300) {
       setCalcError('Podaj poprawną szerokość poszewki (od 10 do 300 cm).');
       return;
@@ -363,6 +367,11 @@ export function PillowcaseWorkspace({
     }
     if (!Number.isFinite(qVal) || qVal < 1 || qVal > 500) {
       setCalcError('Podaj poprawną ilość sztuk (od 1 do 500).');
+      return;
+    }
+    if (selectedNici.length === 0) {
+      setCalcError('Dodaj wymagane nici do zlecenia.');
+      setShowNiciPicker(true);
       return;
     }
 
@@ -1027,10 +1036,10 @@ export function PillowcaseWorkspace({
                 </div>
               </div>
 
-              {/* 4. Optional Threads */}
+              {/* 4. Required Threads */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-700">Nici (opcjonalnie)</span>
+                  <span className="text-xs font-semibold text-slate-700">Nici</span>
                   <button
                     type="button"
                     onClick={() => setShowNiciPicker((v) => !v)}

@@ -100,6 +100,17 @@ const LEGACY_FIRANY_KOLKA_FLAT_FIXES: Record<string, { legacy: string; fixed: st
   },
 };
 
+const LEGACY_FIRANY_ZABKI_FLAT_FIXES: Record<string, { legacy: string; fixed: string }> = {
+  ilosc_tkaniny: {
+    legacy: '((szerokosc * 2) + 10) / cm_na_metr',
+    fixed: '(szerokosc + 10) / cm_na_metr',
+  },
+  szycie_proste: {
+    legacy: '(((wysokosc + (2 * obszycieGora)) * 2) + (szerokosc * 2) + 10) / cm_na_metr',
+    fixed: '(((wysokosc + (2 * obszycieGora) + (2 * obszycie)) * 2) + ((1 + czy_obszycie) * (szerokosc + 10))) / cm_na_metr',
+  },
+};
+
 function normalizeLegacyFormula(formula: CalculationFormula): CalculationFormula {
   const tapeFix = LEGACY_MIKOLOW_FLAT_TAPE_FIXES[formula.id];
   if (tapeFix) {
@@ -114,6 +125,15 @@ function normalizeLegacyFormula(formula: CalculationFormula): CalculationFormula
       const compact = formula.wzor.replace(/\s+/g, '');
       if (compact === firanyFix.legacy.replace(/\s+/g, '')) {
         return { ...formula, wzor: firanyFix.fixed };
+      }
+    }
+  }
+  if (formula.typ === 'firany' && formula.styl === 'zabki') {
+    const zabkiFix = LEGACY_FIRANY_ZABKI_FLAT_FIXES[formula.nazwa];
+    if (zabkiFix) {
+      const compact = formula.wzor.replace(/\s+/g, '');
+      if (compact === zabkiFix.legacy.replace(/\s+/g, '')) {
+        return { ...formula, wzor: zabkiFix.fixed };
       }
     }
   }

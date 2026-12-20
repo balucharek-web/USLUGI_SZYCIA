@@ -681,10 +681,10 @@ describe('calculateSewingQuote', () => {
     }
 
     expect(isDualPrintCurtainConfig('Firany', 'Kółka', 'szycie')).toBe(true);
-    expect(isDualPrintCurtainConfig('Firany', 'Żabki', 'szycie')).toBe(false);
+    expect(isDualPrintCurtainConfig('Firany', 'Tunel', 'szycie')).toBe(false);
     expect(isDualPrintCurtainConfig('Firany', 'Kółka', 'skracanie')).toBe(false);
     expect(usesBottomHemField('Firany', 'Kółka', 'szycie')).toBe(true);
-    expect(usesBottomHemField('Firany', 'Żabki', 'szycie')).toBe(false);
+    expect(usesBottomHemField('Firany', 'Tunel', 'szycie')).toBe(false);
     expect(usesBottomHemField('Firany', 'Kółka', 'skracanie')).toBe(false);
 
     const boltWarning = checkFabricBoltLimits({
@@ -694,6 +694,73 @@ describe('calculateSewingQuote', () => {
         selectedFabric: firana300,
         szerokosc: 300,
         wysokosc: 285,
+        obszycie: 5,
+      }),
+    });
+    expect(boltWarning?.severity).toBe('warning');
+    expect(boltWarning?.requiredCm).toBe(305);
+  });
+
+  it('calculates Firany · Żabki using flat width, supports optional bottom hem (0 = ołowianka), and normalizes legacy Firestore formulas', () => {
+    const firana300 = STORE_PRODUCTS.find((p) => p.category === 'firany' && p.rozmiar === '300')!;
+    const legacyFiranyZabki: CalculationFormula[] = [
+      { id: 'old_z1', scope: 'global', typ: 'firany', styl: 'zabki', nazwa: 'ilosc_tkaniny', wzor: '((szerokosc * 2) + 10) / cm_na_metr', active: true, updatedBy: 'u' },
+      { id: 'old_z2', scope: 'global', typ: 'firany', styl: 'zabki', nazwa: 'szycie_proste', wzor: '(((wysokosc + (2 * obszycieGora)) * 2) + (szerokosc * 2) + 10) / cm_na_metr', active: true, updatedBy: 'u' },
+    ];
+
+    for (const formulaSet of [GLOBAL_FORMULAS, legacyFiranyZabki]) {
+      const olowianka = calculateSewingQuote({
+        type: 'Firany',
+        style: 'Żabki',
+        form: makeBaseForm({
+          selectedFabric: firana300,
+          szerokosc: 400,
+          wysokosc: 250,
+          obszycieGora: 5,
+          obszycie: 0,
+        }),
+        products: STORE_PRODUCTS,
+        globalFormulas: formulaSet,
+        storeFormulas: [],
+      });
+
+      expect(olowianka.warnings).toEqual([]);
+      expect(olowianka.formulaResults.ilosc_tkaniny).toBeCloseTo(4.1, 5);
+      expect(olowianka.formulaResults.szycie_proste).toBeCloseTo(9.3, 5);
+
+      const withHem = calculateSewingQuote({
+        type: 'Firany',
+        style: 'Żabki',
+        form: makeBaseForm({
+          selectedFabric: firana300,
+          szerokosc: 400,
+          wysokosc: 250,
+          obszycieGora: 5,
+          obszycie: 5,
+        }),
+        products: STORE_PRODUCTS,
+        globalFormulas: formulaSet,
+        storeFormulas: [],
+      });
+
+      expect(withHem.warnings).toEqual([]);
+      expect(withHem.formulaResults.ilosc_tkaniny).toBeCloseTo(4.1, 5);
+      expect(withHem.formulaResults.szycie_proste).toBeCloseTo(13.6, 5);
+    }
+
+    expect(isDualPrintCurtainConfig('Firany', 'Żabki', 'szycie')).toBe(true);
+    expect(isDualPrintCurtainConfig('Firany', 'Tunel', 'szycie')).toBe(false);
+    expect(usesBottomHemField('Firany', 'Żabki', 'szycie')).toBe(true);
+    expect(usesBottomHemField('Firany', 'Tunel', 'szycie')).toBe(false);
+
+    const boltWarning = checkFabricBoltLimits({
+      type: 'Firany',
+      style: 'Żabki',
+      form: makeBaseForm({
+        selectedFabric: firana300,
+        szerokosc: 400,
+        wysokosc: 285,
+        obszycieGora: 5,
         obszycie: 5,
       }),
     });

@@ -2233,7 +2233,7 @@ export function CalculatorWorkspace({
                               : 'border-slate-300 focus:ring-emerald-600/20 focus:border-emerald-600'
                           }`}
                         />
-                        {type === 'Firany' && style === 'Kółka' && (
+                        {type === 'Firany' && (
                           <p className="mt-1 text-[11px] text-slate-500 leading-tight">
                             0 cm = ołowianka (fabryczny dół)
                           </p>

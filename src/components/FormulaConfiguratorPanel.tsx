@@ -84,7 +84,7 @@ export function FormulaConfiguratorPanel({
   canEdit,
   onRefreshFormulas,
 }: FormulaConfiguratorPanelProps) {
-  const [scopeMode, setScopeMode] = useState<'store' | 'global'>(isAdmin ? 'global' : 'store');
+  const [scopeMode, setScopeMode] = useState<'store' | 'global'>('store');
   const [filterType, setFilterType] = useState<FormulaType>('zasłony');
   const [filterStyle, setFilterStyle] = useState<FormulaStyle>('kółka');
 
@@ -829,7 +829,7 @@ export function FormulaConfiguratorPanel({
                 {detectedVars.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                     {detectedVars.map((vKey) => {
-                      const isFiranyForcedZero = activeType === 'firany' && activeStyle !== 'kółka';
+                      const isFiranyForcedZero = activeType === 'firany' && activeStyle !== 'kółka' && activeStyle !== 'zabki';
                       const isForcedZeroFirany = isFiranyForcedZero && vKey === 'obszycie';
                       const isAutoCzyObszycie = vKey === 'czy_obszycie';
                       const isReadOnlyVar = isForcedZeroFirany || isAutoCzyObszycie;

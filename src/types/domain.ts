@@ -178,6 +178,41 @@ export interface CartProjectItem {
   addedAt: number;
 }
 
+export type AdminFormNoteKey =
+  | 'calculator'
+  | 'pillowcase'
+  | 'custom_service'
+  | `${'szycie' | 'skracanie'}_${'firany' | 'zaslony'}_${'kolka' | 'zabki' | 'szelki' | 'tasma' | 'tunel'}`;
+
+export const ADMIN_NOTE_KEY_REGEX =
+  /^(calculator|pillowcase|custom_service|(szycie|skracanie)_(firany|zaslony)_(kolka|zabki|szelki|tasma|tunel))$/;
+
+export function buildCalculatorAdminNoteKey(
+  mode: CalculatorMode,
+  type: CurtainType | null,
+  style: CurtainStyle | null
+): AdminFormNoteKey {
+  if (!type || !style) return 'calculator';
+  const modeSlug: 'szycie' | 'skracanie' = mode === 'skracanie' ? 'skracanie' : 'szycie';
+  const typeSlug: 'firany' | 'zaslony' = type === 'Firany' ? 'firany' : 'zaslony';
+  let styleSlug: 'kolka' | 'zabki' | 'szelki' | 'tasma' | 'tunel';
+  if (style === 'Kółka') styleSlug = 'kolka';
+  else if (style === 'Żabki') styleSlug = 'zabki';
+  else if (style === 'Szelki') styleSlug = 'szelki';
+  else if (style === 'Taśma') styleSlug = 'tasma';
+  else styleSlug = 'tunel';
+  return `${modeSlug}_${typeSlug}_${styleSlug}`;
+}
+
+export interface AdminFormNoteRecord {
+  storeId: string;
+  noteKey: AdminFormNoteKey;
+  text: string;
+  updatedBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 // Blueprint validation constants — kept strictly synchronized with firebase-blueprint.json & firestore.rules
 export const BLUEPRINT_LIMITS = {
   ID_MAX: 128,
@@ -198,6 +233,7 @@ export const BLUEPRINT_LIMITS = {
   ORDER_NUMBER_REGEX: /^[0-9]{6}$/,
   LINE_ITEMS_MAX: 30,
   UWAGI_MAX: 500,
+  ADMIN_NOTE_MAX: 1000,
   MAX_PRICE: 100000,
 } as const;
 

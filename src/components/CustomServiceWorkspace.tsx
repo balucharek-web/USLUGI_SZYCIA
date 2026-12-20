@@ -37,6 +37,7 @@ import {
 } from '../lib/quoteEngine';
 import { filterAndRankProducts, MIN_SEARCH_QUERY_LENGTH } from '../lib/productSearch';
 import { restoreSavedLineItem } from '../lib/savedProjectRestore';
+import { AdminNoteField } from './AdminNoteField';
 import {
   extractTimestampMillis,
   findStoreProjectsByOrderNumber,
@@ -1205,25 +1206,16 @@ export function CustomServiceWorkspace({
               </div>
             </div>
 
-            {/* Uwagi dla krawcowej (directly under Ilość sztuk) */}
-            <div>
-              <label
-                htmlFor="custom-seamstress-notes"
-                className="block text-xs font-semibold text-slate-700 mb-1"
-              >
-                Uwagi dla krawcowej{' '}
-                <span className="font-normal text-slate-400">(opcjonalnie)</span>
-              </label>
-              <textarea
-                id="custom-seamstress-notes"
-                rows={2}
-                maxLength={BLUEPRINT_LIMITS.UWAGI_MAX}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="np. kolor nici, strona zamka, termin lub sposób obszycia..."
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg resize-none h-[56px] overflow-y-auto focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-              />
-            </div>
+            {/* Temporary prominent admin note — persisted permanently per store + form in Firestore */}
+            <AdminNoteField
+              id="custom-admin-notes"
+              storeId={store.id}
+              noteKey="custom_service"
+              scopeLabel="Usługa niestandardowa"
+              uid={uid}
+              canClear={Boolean(isAdmin)}
+              textareaClassName="h-[58px]"
+            />
           </div>
         </section>
 

@@ -215,6 +215,18 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidAdminFormNote(data, storeId, noteKey) {
+      return data.keys().hasAll(['storeId', 'noteKey', 'text', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['storeId', 'noteKey', 'text', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.storeId is string && data.storeId == storeId && isValidId(data.storeId) &&
+        data.noteKey is string && data.noteKey == noteKey &&
+        data.noteKey.matches('^(calculator|pillowcase|custom_service|(szycie|skracanie)_(firany|zaslony)_(kolka|zabki|szelki|tasma|tunel))$') &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        data.updatedBy is string && isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // 5. COLLECTION RULES
     // =========================================================================
@@ -394,6 +406,29 @@ service cloud.firestore {
             (existing().createdBy == request.auth.uid || existing().createdBy == 'kiosk')
           )
         );
+      }
+
+      // Persistent temporary admin diagnostic notes per form (active-store kiosk read/write with updatedBy='kiosk'; delete locked to store editor & admin)
+      match /adminNotes/{noteKey} {
+        allow get: if isValidId(storeId) && isValidId(noteKey) && (isStoreMember(storeId) || isActiveStore(storeId));
+        allow list: if existing().storeId == storeId && (isStoreMember(storeId) || isActiveStore(storeId));
+        allow create: if isValidId(storeId) && isValidId(noteKey) &&
+          isValidAdminFormNote(incoming(), storeId, noteKey) &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+            (isSignedIn() && isStoreMember(storeId) && incoming().updatedBy == request.auth.uid) ||
+            (!isSignedIn() && isActiveStore(storeId) && incoming().updatedBy == 'kiosk')
+          );
+        allow update: if isValidId(storeId) && isValidId(noteKey) &&
+          isValidAdminFormNote(incoming(), storeId, noteKey) &&
+          incoming().storeId == existing().storeId &&
+          incoming().noteKey == existing().noteKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedBy', 'updatedAt']) && (
+            (isSignedIn() && isStoreMember(storeId) && incoming().updatedBy == request.auth.uid) ||
+            (!isSignedIn() && isActiveStore(storeId) && incoming().updatedBy == 'kiosk')
+          );
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(noteKey) && isStoreEditor(storeId);
       }
     }
   }

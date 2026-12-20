@@ -6,6 +6,7 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   query,
@@ -26,6 +27,8 @@ import {
   BLUEPRINT_LIMITS,
   clampNumber,
   clampString,
+  type AdminFormNoteKey,
+  type AdminFormNoteRecord,
   type CalculationFormula,
   type FormulaStyle,
   type FormulaType,
@@ -1242,6 +1245,106 @@ export async function deleteStoreProject(storeId: string, projectId: string): Pr
     await deleteDoc(doc(db, 'stores', storeId, 'projects', projectId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `stores/${storeId}/projects/${projectId}`);
+  }
+}
+
+// ============================================================================
+// PERSISTENT TEMPORARY ADMIN NOTES (PER STORE + FORM)
+// ============================================================================
+
+export async function getStoreAdminNote(
+  storeId: string,
+  noteKey: AdminFormNoteKey
+): Promise<AdminFormNoteRecord | null> {
+  const path = `stores/${storeId}/adminNotes/${noteKey}`;
+  const ref = doc(db, 'stores', storeId, 'adminNotes', noteKey);
+  try {
+    let snap;
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
+      try {
+        snap = await withTransientRetry(() => getDocFromServer(ref), [400]);
+      } catch (serverErr) {
+        if (isTransientOfflineError(serverErr)) {
+          snap = await getDoc(ref);
+        } else {
+          throw serverErr;
+        }
+      }
+    } else {
+      snap = await getDoc(ref);
+    }
+
+    if (!snap.exists()) return null;
+    const data = snap.data() as Partial<AdminFormNoteRecord>;
+    return {
+      storeId,
+      noteKey,
+      text: typeof data.text === 'string' ? data.text : '',
+      updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : 'kiosk',
+      createdAt: data.createdAt,
+      updatedAt: data.updatedAt,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveStoreAdminNote(params: {
+  storeId: string;
+  noteKey: AdminFormNoteKey;
+  text: string;
+  updatedBy: string;
+  exists?: boolean;
+}): Promise<AdminFormNoteRecord> {
+  const { storeId, noteKey, updatedBy } = params;
+  const cleanText = clampString(params.text, BLUEPRINT_LIMITS.ADMIN_NOTE_MAX);
+  if (!cleanText) {
+    throw new Error('Wiadomość dla admina nie może być pusta.');
+  }
+  const path = `stores/${storeId}/adminNotes/${noteKey}`;
+  const ref = doc(db, 'stores', storeId, 'adminNotes', noteKey);
+  const safeUpdatedBy = BLUEPRINT_LIMITS.ID_REGEX.test(updatedBy) ? updatedBy : 'kiosk';
+
+  try {
+    const docExists =
+      typeof params.exists === 'boolean' ? params.exists : (await getDoc(ref)).exists();
+    if (docExists) {
+      await updateDoc(ref, {
+        text: cleanText,
+        updatedBy: safeUpdatedBy,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        storeId,
+        noteKey,
+        text: cleanText,
+        updatedBy: safeUpdatedBy,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return {
+      storeId,
+      noteKey,
+      text: cleanText,
+      updatedBy: safeUpdatedBy,
+      updatedAt: new Date(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteStoreAdminNote(
+  storeId: string,
+  noteKey: AdminFormNoteKey
+): Promise<void> {
+  const path = `stores/${storeId}/adminNotes/${noteKey}`;
+  try {
+    await deleteDoc(doc(db, 'stores', storeId, 'adminNotes', noteKey));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 

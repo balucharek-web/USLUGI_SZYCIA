@@ -385,6 +385,45 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AdminFormNote": {
+      "title": "AdminFormNote",
+      "description": "Persistent temporary diagnostic note attached to a calculator form per store so staff/kiosk can report bugs visible to admin.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "noteKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(calculator|pillowcase|custom_service|(szycie|skracanie)_(firany|zaslony)_(kolka|zabki|szelki|tasma|tunel))$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["storeId", "noteKey", "text", "updatedBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -423,6 +462,10 @@
     "/stores/{storeId}/projects/{projectId}": {
       "schema": { "$ref": "#/entities/SavedProject" },
       "description": "Saved sewing orders and quotes scoped strictly per store (active-store kiosk read/create with createdBy='kiosk'; archive/update/delete restricted to authenticated store staff and admin)."
+    },
+    "/stores/{storeId}/adminNotes/{noteKey}": {
+      "schema": { "$ref": "#/entities/AdminFormNote" },
+      "description": "Persistent per-store form notes for admin bug reports (active-store kiosk read/create/update with updatedBy='kiosk'; delete restricted to store editor or admin)."
     }
   }
 }

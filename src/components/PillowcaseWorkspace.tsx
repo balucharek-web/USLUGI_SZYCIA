@@ -38,6 +38,7 @@ import {
   type PillowcaseFabricLayout,
   type ZipperSide,
 } from '../lib/pillowcaseQuote';
+import { AdminNoteField } from './AdminNoteField';
 import {
   formatLineItemQuantity,
   formatPln,
@@ -1189,21 +1190,16 @@ export function PillowcaseWorkspace({
                 </div>
               </div>
 
-              {/* 6. Notes */}
-              <div className="space-y-1">
-                <label htmlFor="pillow-notes" className="text-xs font-semibold text-slate-700 block">
-                  Uwagi dla krawcowej (opcjonalnie)
-                </label>
-                <textarea
-                  id="pillow-notes"
-                  rows={2}
-                  maxLength={BLUEPRINT_LIMITS.UWAGI_MAX}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="np. kolor suwaka, dopasowanie wzoru z zasłoną, termin odbioru..."
-                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600 resize-none"
-                />
-              </div>
+              {/* 6. Temporary prominent admin note — persisted permanently per store + form in Firestore */}
+              <AdminNoteField
+                id="pillow-notes-admin"
+                storeId={store.id}
+                noteKey="pillowcase"
+                scopeLabel="Poszewka na suwak"
+                uid={uid}
+                canClear={Boolean(isAdmin)}
+                textareaClassName="h-[58px]"
+              />
             </div>
 
             {/* Pinned Calculate CTA Footer — always visible at bottom of Column 1 */}

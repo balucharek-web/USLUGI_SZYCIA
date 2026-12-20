@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import {
   BLUEPRINT_LIMITS,
+  buildCalculatorAdminNoteKey,
   clampString,
   type CalculationFormula,
   type CalculatorFormState,
@@ -73,6 +74,7 @@ import { PrintableQuoteSheet } from './PrintableQuoteSheet';
 import { ThreadPickerModal } from './ThreadPickerModal';
 import { SaveProjectModal } from './SaveProjectModal';
 import { BarcodeScannerModal } from './BarcodeScannerModal';
+import { AdminNoteField } from './AdminNoteField';
 import { findProductByBarcode, playScanBeep } from '../lib/barcodeLookup';
 import { useUsbBarcodeScanner } from '../hooks/useUsbBarcodeScanner';
 
@@ -2780,36 +2782,21 @@ export function CalculatorWorkspace({
                 </div>
               </div>
 
-              {/* Seamstress / Order Notes — fixed non-resizable height adapting to screen size without scrolling */}
-              <div className="flex flex-col gap-1 lg:flex-1 lg:min-h-[60px] lg:max-h-[180px]">
-                <div className="flex items-center justify-between gap-2 shrink-0">
-                  <label
-                    htmlFor="calc-uwagi"
-                    className="block text-xs font-semibold text-slate-500"
-                  >
-                    Uwagi dla krawcowej (opcjonalnie)
-                  </label>
-                  {form.uwagiKrawcowej.length > 350 && (
-                    <span className="text-[11px] font-mono-num text-slate-400">
-                      {form.uwagiKrawcowej.length}/{BLUEPRINT_LIMITS.UWAGI_MAX}
-                    </span>
-                  )}
-                </div>
-                <textarea
-                  id="calc-uwagi"
-                  rows={2}
-                  maxLength={BLUEPRINT_LIMITS.UWAGI_MAX}
-                  value={form.uwagiKrawcowej}
-                  onChange={(e) =>
-                    setForm((p) => ({
-                      ...p,
-                      uwagiKrawcowej: e.target.value.slice(0, BLUEPRINT_LIMITS.UWAGI_MAX),
-                    }))
-                  }
-                  placeholder="np. dopasować wzór (para), lewa/prawa strona, termin odbioru..."
-                  className="w-full px-2.5 py-1.5 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white resize-none h-[64px] lg:h-full lg:flex-1 lg:min-h-[40px] overflow-y-auto focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-                />
-              </div>
+              {/* Temporary prominent admin note — persisted separately per store + mode + type + style */}
+              <AdminNoteField
+                id="calc-uwagi-admin"
+                storeId={store.id}
+                noteKey={buildCalculatorAdminNoteKey(form.tryb, type, style)}
+                scopeLabel={
+                  type && style
+                    ? `${form.tryb === 'skracanie' ? 'Skracanie' : 'Szycie'} · ${type} · ${style}`
+                    : 'Ogólne'
+                }
+                uid={uid}
+                canClear={Boolean(isAdmin)}
+                className="lg:flex-1 lg:min-h-[76px] lg:max-h-[190px]"
+                textareaClassName="h-[64px] lg:h-full lg:flex-1 lg:min-h-[42px]"
+              />
             </div>
 
             {/* Pinned Calculate CTA at bottom of Form card — always visible on desktop */}

@@ -829,7 +829,17 @@ export function FormulaConfiguratorPanel({
                 {detectedVars.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                     {detectedVars.map((vKey) => {
-                      const isForcedZeroFirany = activeType === 'firany' && vKey === 'obszycie';
+                      const isFiranyForcedZero = activeType === 'firany' && activeStyle !== 'kółka';
+                      const isForcedZeroFirany = isFiranyForcedZero && vKey === 'obszycie';
+                      const isAutoCzyObszycie = vKey === 'czy_obszycie';
+                      const isReadOnlyVar = isForcedZeroFirany || isAutoCzyObszycie;
+                      const displayVal = isForcedZeroFirany
+                        ? 0
+                        : isAutoCzyObszycie
+                          ? !isFiranyForcedZero && (Number(testVars.obszycie) || 0) > 0
+                            ? 1
+                            : 0
+                          : (testVars[vKey] ?? 0);
                       return (
                         <div key={vKey}>
                           <label className="block text-[11px] font-mono-num text-slate-500 mb-0.5">
@@ -837,12 +847,15 @@ export function FormulaConfiguratorPanel({
                             {isForcedZeroFirany && (
                               <span className="ml-1 text-[10px] text-amber-700">(firany = 0)</span>
                             )}
+                            {isAutoCzyObszycie && (
+                              <span className="ml-1 text-[10px] text-emerald-700">(auto z obszycia)</span>
+                            )}
                           </label>
                           <input
                             type="number"
                             step="any"
-                            disabled={isForcedZeroFirany}
-                            value={isForcedZeroFirany ? 0 : (testVars[vKey] ?? 0)}
+                            disabled={isReadOnlyVar}
+                            value={displayVal}
                             onChange={(e) =>
                               setTestVars((prev) => ({
                                 ...prev,
@@ -850,7 +863,7 @@ export function FormulaConfiguratorPanel({
                               }))
                             }
                             className={`w-full px-2 py-1 text-xs font-mono-num border rounded-md ${
-                              isForcedZeroFirany
+                              isReadOnlyVar
                                 ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
                                 : 'bg-white border-slate-300 text-slate-900'
                             }`}

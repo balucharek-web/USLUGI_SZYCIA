@@ -20,10 +20,12 @@ import {
   extractBoltSizeCm,
   getEyeletGatheredRangeCm,
   getTapeGatheredWidthCm,
+  isDualPrintCurtainConfig,
   normalizeShorteningServiceName,
   parseReadyMadeDimensions,
   resolveShorteningTier,
   roundToEvenRings,
+  usesBottomHemField,
 } from '../tailorChecks';
 import { restoreSavedLineItem } from '../savedProjectRestore';
 import {
@@ -622,6 +624,81 @@ describe('calculateSewingQuote', () => {
     expect(getTapeGatheredWidthCm(140, 2)).toBe(70);
     expect(getTapeGatheredWidthCm(150, 1.5)).toBe(100);
     expect(getTapeGatheredWidthCm(0, 2)).toBe(0);
+  });
+
+  it('calculates Firany · Kółka using flat width, supports optional bottom hem (0 = ołowianka), and normalizes legacy Firestore formulas', () => {
+    const firana300 = STORE_PRODUCTS.find((p) => p.category === 'firany' && p.rozmiar === '300')!;
+    const legacyFiranyKolka: CalculationFormula[] = [
+      { id: 'old_1', scope: 'global', typ: 'firany', styl: 'kółka', nazwa: 'ilosc_tkaniny', wzor: '((szerokosc * 2) + 10) / cm_na_metr', active: true, updatedBy: 'u' },
+      { id: 'old_2', scope: 'global', typ: 'firany', styl: 'kółka', nazwa: 'tasma_marszczaca', wzor: '((szerokosc * 2) + 10) / cm_na_metr', active: true, updatedBy: 'u' },
+      { id: 'old_3', scope: 'global', typ: 'firany', styl: 'kółka', nazwa: 'ilosc_kolek', wzor: '((szerokosc * 2) / cm_na_metr) * kolka_na_metr', active: true, updatedBy: 'u' },
+      { id: 'old_4', scope: 'global', typ: 'firany', styl: 'kółka', nazwa: 'ilosc_paczek_kolek', wzor: '(((szerokosc * 2) / cm_na_metr) * kolka_na_metr) / ilosc_w_paczce', active: true, updatedBy: 'u' },
+      { id: 'old_5', scope: 'global', typ: 'firany', styl: 'kółka', nazwa: 'wszycie_tasmy', wzor: '((szerokosc + 10) * 2) / cm_na_metr', active: true, updatedBy: 'u' },
+      { id: 'old_6', scope: 'global', typ: 'firany', styl: 'kółka', nazwa: 'szycie_proste', wzor: '((wysokosc + 15) * 2) / cm_na_metr', active: true, updatedBy: 'u' },
+    ];
+
+    for (const formulaSet of [GLOBAL_FORMULAS, legacyFiranyKolka]) {
+      const olowianka = calculateSewingQuote({
+        type: 'Firany',
+        style: 'Kółka',
+        form: makeBaseForm({
+          selectedFabric: firana300,
+          szerokosc: 300,
+          wysokosc: 250,
+          obszycie: 0,
+        }),
+        products: STORE_PRODUCTS,
+        globalFormulas: formulaSet,
+        storeFormulas: [],
+      });
+
+      expect(olowianka.warnings).toEqual([]);
+      expect(olowianka.formulaResults.ilosc_tkaniny).toBeCloseTo(3.1, 5);
+      expect(olowianka.formulaResults.tasma_marszczaca).toBeCloseTo(3.1, 5);
+      expect(olowianka.formulaResults.wszycie_tasmy).toBeCloseTo(6.2, 5);
+      expect(olowianka.formulaResults.ilosc_kolek).toBe(18);
+      expect(olowianka.formulaResults.ilosc_paczek_kolek).toBe(3);
+      expect(olowianka.formulaResults.szycie_proste).toBeCloseTo(5.3, 5);
+
+      const withHem = calculateSewingQuote({
+        type: 'Firany',
+        style: 'Kółka',
+        form: makeBaseForm({
+          selectedFabric: firana300,
+          szerokosc: 300,
+          wysokosc: 250,
+          obszycie: 5,
+        }),
+        products: STORE_PRODUCTS,
+        globalFormulas: formulaSet,
+        storeFormulas: [],
+      });
+
+      expect(withHem.warnings).toEqual([]);
+      expect(withHem.formulaResults.ilosc_tkaniny).toBeCloseTo(3.1, 5);
+      expect(withHem.formulaResults.wszycie_tasmy).toBeCloseTo(6.2, 5);
+      expect(withHem.formulaResults.szycie_proste).toBeCloseTo(8.6, 5);
+    }
+
+    expect(isDualPrintCurtainConfig('Firany', 'Kółka', 'szycie')).toBe(true);
+    expect(isDualPrintCurtainConfig('Firany', 'Żabki', 'szycie')).toBe(false);
+    expect(isDualPrintCurtainConfig('Firany', 'Kółka', 'skracanie')).toBe(false);
+    expect(usesBottomHemField('Firany', 'Kółka', 'szycie')).toBe(true);
+    expect(usesBottomHemField('Firany', 'Żabki', 'szycie')).toBe(false);
+    expect(usesBottomHemField('Firany', 'Kółka', 'skracanie')).toBe(false);
+
+    const boltWarning = checkFabricBoltLimits({
+      type: 'Firany',
+      style: 'Kółka',
+      form: makeBaseForm({
+        selectedFabric: firana300,
+        szerokosc: 300,
+        wysokosc: 285,
+        obszycie: 5,
+      }),
+    });
+    expect(boltWarning?.severity).toBe('warning');
+    expect(boltWarning?.requiredCm).toBe(305);
   });
 
   it('calculates Zasłony · Tunel with 2x tunnel height and warns when bottom hem or tunnel height is empty or zero', () => {

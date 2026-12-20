@@ -11,6 +11,7 @@ import {
   getEyeletGatheredRangeCm,
   getTapeGatheredWidthCm,
 } from './CurtainSvgPreview';
+import { isDualPrintCurtainConfig, usesBottomHemField } from '../lib/tailorChecks';
 import {
   PrintCostTable,
   PrintDocumentHeader,
@@ -52,14 +53,7 @@ export function PrintableQuoteSheet({
   const isShorteningTop = isShortening && form.kierunekSkracania === 'gora';
   const isTopRodMeasurement =
     (!isShortening || isShorteningTop) && style === 'Kółka' && form.pomiarKolka === 'drazek';
-  const isDualPrintCurtain =
-    !isShortening &&
-    type === 'Zasłony' &&
-    (style === 'Kółka' ||
-      style === 'Żabki' ||
-      style === 'Szelki' ||
-      style === 'Taśma' ||
-      style === 'Tunel');
+  const isDualPrintCurtain = isDualPrintCurtainConfig(type, style, form.tryb);
   const tapeRatio = Number(form.selectedTasmaMarszczaca?.marszczenie) || 2;
   const gatheredRange = isDualPrintCurtain ? getEyeletGatheredRangeCm(Number(form.szerokosc) || 0) : null;
   const tapeGatheredCm =
@@ -96,8 +90,17 @@ export function PrintableQuoteSheet({
     summaryParts.push(
       isTopRodMeasurement
         ? 'Pomiar: od górnej krawędzi kółka'
-        : 'Pomiar: od góry zasłony (całkowita wysokość)'
+        : type === 'Firany'
+          ? 'Pomiar: od góry firany (całkowita wysokość)'
+          : 'Pomiar: od góry zasłony (całkowita wysokość)'
     );
+  }
+  if (usesBottomHemField(type, style, form.tryb)) {
+    if (Number(form.obszycie) > 0) {
+      summaryParts.push(`Obszycie dolne: ${form.obszycie} cm`);
+    } else if (type === 'Firany') {
+      summaryParts.push('Dół: ołowianka (0 cm)');
+    }
   }
   if (fabricItem) {
     summaryParts.push(

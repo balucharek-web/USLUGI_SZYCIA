@@ -57,8 +57,10 @@ import { restoreSavedLineItem } from '../lib/savedProjectRestore';
 import {
   checkFabricBoltLimits,
   getTapeGatheredWidthCm,
+  isDualPrintCurtainConfig,
   parseReadyMadeDimensions,
   resolveShorteningTier,
+  usesBottomHemField,
 } from '../lib/tailorChecks';
 import { SEED_READY_MADE_PRODUCTS } from '../data/readyMadeSeed';
 import {
@@ -687,7 +689,7 @@ export function CalculatorWorkspace({
       nextMissing.wysokosc = true;
       missingLabels.push(isShortening ? 'wysokość docelowa' : 'wysokość');
     }
-    if (!isShortening && type === 'Zasłony' && form.obszycie === '') {
+    if (usesBottomHemField(type, style, form.tryb) && form.obszycie === '') {
       nextMissing.obszycie = true;
       missingLabels.push('obszycie dolne');
     }
@@ -1129,18 +1131,29 @@ export function CalculatorWorkspace({
     }
 
     const snapFlatWidth = Number(snapForm.szerokosc) || 0;
-    const isSnapZaslonyKolka = !snapIsShortening && snapType === 'Zasłony' && snapStyle === 'Kółka';
-    const snapGathered = isSnapZaslonyKolka ? getEyeletGatheredRangeCm(snapFlatWidth) : null;
+    const isSnapDual = isDualPrintCurtainConfig(snapType, snapStyle, snapForm.tryb);
+    const snapGathered = isSnapDual ? getEyeletGatheredRangeCm(snapFlatWidth) : null;
+    const snapTapeRatio = Number(snapForm.selectedTasmaMarszczaca?.marszczenie) || 2;
+    const snapTapeGatheredCm =
+      isSnapDual && snapStyle === 'Taśma'
+        ? getTapeGatheredWidthCm(snapFlatWidth, snapTapeRatio)
+        : 0;
     parts.push(
-      isSnapZaslonyKolka && snapGathered
-        ? `Szerokość (na płasko): ${snapFlatWidth} cm (po zmarszczeniu ok. ${snapGathered.minCm}–${snapGathered.maxCm} cm)`
-        : `Szerokość: ${snapFlatWidth} cm`,
+      isSnapDual && snapStyle === 'Taśma' && snapTapeGatheredCm > 0
+        ? `Szerokość (na płasko): ${snapFlatWidth} cm (po zmarszczeniu ok. ${snapTapeGatheredCm} cm)`
+        : isSnapDual && snapGathered
+          ? `Szerokość (na płasko): ${snapFlatWidth} cm (po zmarszczeniu ok. ${snapGathered.minCm}–${snapGathered.maxCm} cm)`
+          : `Szerokość: ${snapFlatWidth} cm`,
       `${snapIsShortening ? 'Wysokość docelowa' : 'Wysokość'}: ${Number(snapForm.wysokosc) || 0} cm`,
       `Ilość: ${qty} ${odmianaSztuka(qty)}`
     );
 
-    if (snapType === 'Zasłony' && Number(snapForm.obszycie) > 0 && !(snapIsShortening && snapForm.kierunekSkracania === 'gora')) {
-      parts.push(`Obszycie dolne: ${snapForm.obszycie} cm`);
+    if (usesBottomHemField(snapType, snapStyle, snapForm.tryb)) {
+      if (Number(snapForm.obszycie) > 0) {
+        parts.push(`Obszycie dolne: ${snapForm.obszycie} cm`);
+      } else if (snapType === 'Firany') {
+        parts.push('Dół: ołowianka (0 cm)');
+      }
     }
     if (!snapIsShorteningBottom) {
       if (snapStyle === 'Żabki' && Number(snapForm.obszycieGora) > 0) parts.push(`Obszycie górne: ${snapForm.obszycieGora} cm`);
@@ -1156,7 +1169,9 @@ export function CalculatorWorkspace({
         parts.push(
           snapForm.pomiarKolka === 'drazek'
             ? 'Pomiar: od górnej krawędzi kółka'
-            : 'Pomiar: od góry zasłony (całkowita wysokość)'
+            : snapType === 'Firany'
+              ? 'Pomiar: od góry firany (całkowita wysokość)'
+              : 'Pomiar: od góry zasłony (całkowita wysokość)'
         );
       }
       if (snapStyle === 'Tunel' && Number(snapForm.wysokoscTunelu) > 0) parts.push(`Tunel: ${snapForm.wysokoscTunelu} cm`);
@@ -1173,14 +1188,7 @@ export function CalculatorWorkspace({
     try {
       const { exportQuoteToPdf } = await import('../lib/pdfExport');
       const notes = clampString(form.uwagiKrawcowej, BLUEPRINT_LIMITS.UWAGI_MAX);
-      const isSnapDualPrintCurtain =
-        snapForm.tryb !== 'skracanie' &&
-        snapType === 'Zasłony' &&
-        (snapStyle === 'Kółka' ||
-          snapStyle === 'Żabki' ||
-          snapStyle === 'Szelki' ||
-          snapStyle === 'Taśma' ||
-          snapStyle === 'Tunel');
+      const isSnapDualPrintCurtain = isDualPrintCurtainConfig(snapType, snapStyle, snapForm.tryb);
       const snapGathered = isSnapDualPrintCurtain
         ? getEyeletGatheredRangeCm(Number(snapForm.szerokosc) || 0)
         : null;
@@ -1234,14 +1242,7 @@ export function CalculatorWorkspace({
     setAddingToCart(true);
     try {
       const { captureSvgSnapshot } = await import('../lib/pdfExport');
-      const isSnapDualPrintCurtain =
-        snapForm.tryb !== 'skracanie' &&
-        snapType === 'Zasłony' &&
-        (snapStyle === 'Kółka' ||
-          snapStyle === 'Żabki' ||
-          snapStyle === 'Szelki' ||
-          snapStyle === 'Taśma' ||
-          snapStyle === 'Tunel');
+      const isSnapDualPrintCurtain = isDualPrintCurtainConfig(snapType, snapStyle, snapForm.tryb);
       const [snapshot, clientSnapshot] = await Promise.all([
         captureSvgSnapshot(svgRef.current),
         isSnapDualPrintCurtain && gatheredSvgRef.current
@@ -1994,12 +1995,7 @@ export function CalculatorWorkspace({
                       >
                         {isShortening
                           ? 'Szerokość gotowca (cm)'
-                          : type === 'Zasłony' &&
-                              (style === 'Kółka' ||
-                                style === 'Żabki' ||
-                                style === 'Szelki' ||
-                                style === 'Taśma' ||
-                                style === 'Tunel')
+                          : isDualPrintCurtainConfig(type, style, form.tryb)
                             ? 'Szerokość na płasko (cm)'
                             : 'Szerokość (cm)'}
                       </label>
@@ -2026,13 +2022,7 @@ export function CalculatorWorkspace({
                             : 'border-slate-300 focus:ring-emerald-600/20 focus:border-emerald-600'
                         }`}
                       />
-                      {!isShortening &&
-                        type === 'Zasłony' &&
-                        (style === 'Kółka' ||
-                          style === 'Żabki' ||
-                          style === 'Szelki' ||
-                          style === 'Taśma' ||
-                          style === 'Tunel') &&
+                      {isDualPrintCurtainConfig(type, style, form.tryb) &&
                         Number(form.szerokosc) > 0 && (() => {
                           if (style === 'Taśma') {
                             const tapeRatio = Number(form.selectedTasmaMarszczaca?.marszczenie) || 2;
@@ -2196,13 +2186,13 @@ export function CalculatorWorkspace({
                 )}
 
                 {/* Paired finishing numeric options (automatically 2-column when 2 apply, 1-column when 1 applies) */}
-                {((!isShortening && type === 'Zasłony') ||
+                {(usesBottomHemField(type, style, form.tryb) ||
                   (!isShorteningBottom &&
                     ((style === 'Taśma' && form.zawieszenie === 'dol') ||
                       style === 'Żabki' ||
                       style === 'Tunel'))) && (
                   <div className="grid grid-cols-2 gap-2.5">
-                    {!isShortening && type === 'Zasłony' && (
+                    {usesBottomHemField(type, style, form.tryb) && (
                       <div
                         className={
                           !isShorteningBottom &&
@@ -2243,11 +2233,16 @@ export function CalculatorWorkspace({
                               : 'border-slate-300 focus:ring-emerald-600/20 focus:border-emerald-600'
                           }`}
                         />
+                        {type === 'Firany' && style === 'Kółka' && (
+                          <p className="mt-1 text-[11px] text-slate-500 leading-tight">
+                            0 cm = ołowianka (fabryczny dół)
+                          </p>
+                        )}
                       </div>
                     )}
 
                     {!isShorteningBottom && style === 'Taśma' && form.zawieszenie === 'dol' && (
-                      <div className={!isShortening && type === 'Zasłony' ? '' : 'col-span-2'}>
+                      <div className={usesBottomHemField(type, style, form.tryb) ? '' : 'col-span-2'}>
                         <label
                           htmlFor="calc-kryza"
                           className={`block text-xs mb-1 ${
@@ -2281,7 +2276,7 @@ export function CalculatorWorkspace({
                     )}
 
                     {!isShorteningBottom && style === 'Żabki' && (
-                      <div className={!isShortening && type === 'Zasłony' ? '' : 'col-span-2'}>
+                      <div className={usesBottomHemField(type, style, form.tryb) ? '' : 'col-span-2'}>
                         <label
                           htmlFor="calc-obszycie-gora"
                           className={`block text-xs mb-1 ${
@@ -2318,7 +2313,7 @@ export function CalculatorWorkspace({
                     )}
 
                     {!isShorteningBottom && style === 'Tunel' && (
-                      <div className={!isShortening && type === 'Zasłony' ? '' : 'col-span-2'}>
+                      <div className={usesBottomHemField(type, style, form.tryb) ? '' : 'col-span-2'}>
                         <label
                           htmlFor="calc-tunel"
                           className={`block text-xs mb-1 ${
@@ -3239,16 +3234,14 @@ export function CalculatorWorkspace({
             szelkiCount={formulaResults.ilosc_szelek}
             visible={hasCalculated && Boolean(calculatedSnapshot)}
           />
-          {/* Offscreen monochrome gathered preview used solely for Zasłony · Kółka, Żabki, Szelki, Taśma & Tunel PDF & Cart snapshots */}
+          {/* Offscreen monochrome gathered preview used solely for dual-print PDF & Cart snapshots */}
           {hasCalculated &&
             calculatedSnapshot &&
-            calculatedSnapshot.form.tryb !== 'skracanie' &&
-            calculatedSnapshot.type === 'Zasłony' &&
-            (calculatedSnapshot.style === 'Kółka' ||
-              calculatedSnapshot.style === 'Żabki' ||
-              calculatedSnapshot.style === 'Szelki' ||
-              calculatedSnapshot.style === 'Taśma' ||
-              calculatedSnapshot.style === 'Tunel') && (
+            isDualPrintCurtainConfig(
+              calculatedSnapshot.type,
+              calculatedSnapshot.style,
+              calculatedSnapshot.form.tryb
+            ) && (
               <div
                 aria-hidden="true"
                 className="fixed -left-[9999px] top-0 w-[480px] h-[400px] pointer-events-none opacity-0 overflow-hidden print:hidden"

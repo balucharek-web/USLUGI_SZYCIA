@@ -4,6 +4,7 @@ import {
   parseReadyMadeDimensions,
   resolveShorteningTier,
   roundToEvenRings,
+  usesBottomHemField,
 } from './tailorChecks';
 import {
   normalizeStyleToFormula,
@@ -49,13 +50,13 @@ export function getEffectiveFormulas(
 
   for (const g of globalFormulas) {
     if (g.active !== false && g.typ === fType && g.styl === fStyle) {
-      map.set(g.nazwa, g);
+      map.set(g.nazwa, normalizeLegacyFormula(g));
     }
   }
   // Store overrides take precedence over global formulas
   for (const s of storeFormulas) {
     if (s.typ === fType && s.styl === fStyle) {
-      map.set(s.nazwa, normalizeLegacyFlatTapeFormula(s));
+      map.set(s.nazwa, normalizeLegacyFormula(s));
     }
   }
   return map;
@@ -76,12 +77,45 @@ const LEGACY_MIKOLOW_FLAT_TAPE_FIXES: Record<string, { legacy: string; fixed: st
   },
 };
 
-function normalizeLegacyFlatTapeFormula(formula: CalculationFormula): CalculationFormula {
-  const fix = LEGACY_MIKOLOW_FLAT_TAPE_FIXES[formula.id];
-  if (!fix) return formula;
-  const compact = formula.wzor.replace(/\s+/g, '');
-  if (compact === fix.legacy.replace(/\s+/g, '')) {
-    return { ...formula, wzor: fix.fixed };
+const LEGACY_FIRANY_KOLKA_FLAT_FIXES: Record<string, { legacy: string; fixed: string }> = {
+  ilosc_tkaniny: {
+    legacy: '((szerokosc * 2) + 10) / cm_na_metr',
+    fixed: '(szerokosc + 10) / cm_na_metr',
+  },
+  tasma_marszczaca: {
+    legacy: '((szerokosc * 2) + 10) / cm_na_metr',
+    fixed: '(szerokosc + 10) / cm_na_metr',
+  },
+  ilosc_kolek: {
+    legacy: '((szerokosc * 2) / cm_na_metr) * kolka_na_metr',
+    fixed: '(szerokosc / cm_na_metr) * kolka_na_metr',
+  },
+  ilosc_paczek_kolek: {
+    legacy: '(((szerokosc * 2) / cm_na_metr) * kolka_na_metr) / ilosc_w_paczce',
+    fixed: '((szerokosc / cm_na_metr) * kolka_na_metr) / ilosc_w_paczce',
+  },
+  szycie_proste: {
+    legacy: '((wysokosc + 15) * 2) / cm_na_metr',
+    fixed: '(((wysokosc + 15 + (2 * obszycie)) * 2) + (czy_obszycie * (szerokosc + 10))) / cm_na_metr',
+  },
+};
+
+function normalizeLegacyFormula(formula: CalculationFormula): CalculationFormula {
+  const tapeFix = LEGACY_MIKOLOW_FLAT_TAPE_FIXES[formula.id];
+  if (tapeFix) {
+    const compact = formula.wzor.replace(/\s+/g, '');
+    if (compact === tapeFix.legacy.replace(/\s+/g, '')) {
+      return { ...formula, wzor: tapeFix.fixed };
+    }
+  }
+  if (formula.typ === 'firany' && formula.styl === 'kółka') {
+    const firanyFix = LEGACY_FIRANY_KOLKA_FLAT_FIXES[formula.nazwa];
+    if (firanyFix) {
+      const compact = formula.wzor.replace(/\s+/g, '');
+      if (compact === firanyFix.legacy.replace(/\s+/g, '')) {
+        return { ...formula, wzor: firanyFix.fixed };
+      }
+    }
   }
   return formula;
 }
@@ -101,7 +135,7 @@ export function calculateSewingQuote(params: {
   const szerokosc = Number(form.szerokosc) || 0;
   const rawWysokosc = Number(form.wysokosc) || 0;
   const wysokosc = getEffectiveEyeletHeightCm(style, rawWysokosc, form.pomiarKolka);
-  const obszycie = type === 'Firany' ? 0 : Number(form.obszycie) || 0;
+  const obszycie = usesBottomHemField(type, style, form.tryb) ? Number(form.obszycie) || 0 : 0;
   const obszycieGora = Number(form.obszycieGora) || 0;
   const szerokoscSzelki = Number(form.szerokoscSzelki) || 0;
   const wysokoscSzelki = Number(form.wysokoscSzelki) || 0;
@@ -125,6 +159,7 @@ export function calculateSewingQuote(params: {
     wysokosc_szelki: wysokoscSzelki,
     wysokosc_tunelu: wysokoscTunelu,
     typ: typZawieszenia,
+    czy_obszycie: obszycie > 0 ? 1 : 0,
     cm_na_metr: 100,
     kolka_na_metr: 6,
     ilosc_w_paczce: packSize,

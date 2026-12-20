@@ -244,6 +244,44 @@ export function getTapeGatheredWidthCm(flatWidthCm: number, tapeRatio: number): 
 }
 
 /**
+ * Returns true when the configured curtain uses flat-width input, gathered-width hint,
+ * and dual A4/PDF/cart sheets (DLA KRAWCOWEJ flat + DLA KLIENTA gathered).
+ */
+export function isDualPrintCurtainConfig(
+  type: CurtainType | null | undefined,
+  style: CurtainStyle | null | undefined,
+  tryb?: string
+): boolean {
+  if (tryb === 'skracanie') return false;
+  if (type === 'Zasłony') {
+    return (
+      style === 'Kółka' ||
+      style === 'Żabki' ||
+      style === 'Szelki' ||
+      style === 'Taśma' ||
+      style === 'Tunel'
+    );
+  }
+  if (type === 'Firany') {
+    return style === 'Kółka';
+  }
+  return false;
+}
+
+/**
+ * Returns true when the bottom hem field (`obszycie`) applies to the current configuration.
+ * For Firany · Kółka, `0 cm` represents a factory lead-weighted bottom (ołowianka).
+ */
+export function usesBottomHemField(
+  type: CurtainType | null | undefined,
+  style: CurtainStyle | null | undefined,
+  tryb?: string
+): boolean {
+  if (tryb === 'skracanie') return false;
+  return type === 'Zasłony' || (type === 'Firany' && style === 'Kółka');
+}
+
+/**
  * Extracts fabric bolt width/height in cm from `product.rozmiar` or falls back to `opis` (e.g. "138CM", "300 CM").
  */
 export function extractBoltSizeCm(product: StoreProduct | null | undefined): number | null {
@@ -351,12 +389,21 @@ export function checkFabricBoltLimits(params: {
       topAllowance = (Number(form.wysokoscTunelu) || 0) * 2;
     }
 
-    const totalWithAllowance = Math.round((finishedPanelHeight + topAllowance) * 10) / 10;
-    if (topAllowance > 0 && totalWithAllowance > boltSizeCm) {
+    const bottomHemAllowance =
+      style === 'Kółka' && (Number(form.obszycie) || 0) > 0
+        ? (Number(form.obszycie) || 0) * 2
+        : 0;
+    const totalAllowance = Math.round((topAllowance + bottomHemAllowance) * 10) / 10;
+    const totalWithAllowance = Math.round((finishedPanelHeight + totalAllowance) * 10) / 10;
+    if (totalAllowance > 0 && totalWithAllowance > boltSizeCm) {
+      const allowanceDesc =
+        bottomHemAllowance > 0
+          ? `zapasem górnym (~${topAllowance} cm) i obszyciem dolnym (~${bottomHemAllowance} cm)`
+          : `zapasem górnym (~${topAllowance} cm)`;
       return {
         severity: 'warning',
         title: `Zbyt mały zapas belki firany (${boltSizeCm} cm)`,
-        message: `Wysokość firany (${finishedPanelHeight} cm) wraz z zapasem górnym (~${topAllowance} cm, razem ok. ${totalWithAllowance} cm) przekracza wysokość belki (${boltSizeCm} cm). Sprawdź, czy wystarczy materiału na podwinięcie góry.`,
+        message: `Wysokość firany (${finishedPanelHeight} cm) wraz z ${allowanceDesc} (razem ok. ${totalWithAllowance} cm) przekracza wysokość belki (${boltSizeCm} cm). Sprawdź, czy wystarczy materiału na podwinięcie.`,
         boltSizeCm,
         requiredCm: totalWithAllowance,
       };

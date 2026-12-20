@@ -152,13 +152,13 @@ export const SEED_GLOBAL_FORMULAS: SeedGlobalFormula[] = [
   { id: 'gf_zaslony_tunel_szycie_proste', typ: 'zasłony', styl: 'tunel', nazwa: 'szycie_proste', wzor: '(((wysokosc + (wysokosc_tunelu * 2) + (obszycie * 2)) * 2) + ((szerokosc + 10) * 2)) / cm_na_metr' },
   { id: 'gf_zaslony_tunel_ilosc_tkaniny', typ: 'zasłony', styl: 'tunel', nazwa: 'ilosc_tkaniny', wzor: '(wysokosc + (obszycie * 2) + (wysokosc_tunelu * 2)) / cm_na_metr' },
 
-  { id: 'gf_firany_kolka_ilosc_tkaniny', typ: 'firany', styl: 'kółka', nazwa: 'ilosc_tkaniny', wzor: '((szerokosc * 2) + 10) / cm_na_metr' },
-  { id: 'gf_firany_kolka_tasma_marszczaca', typ: 'firany', styl: 'kółka', nazwa: 'tasma_marszczaca', wzor: '((szerokosc * 2) + 10) / cm_na_metr' },
-  { id: 'gf_firany_kolka_ilosc_kolek', typ: 'firany', styl: 'kółka', nazwa: 'ilosc_kolek', wzor: '((szerokosc * 2) / cm_na_metr) * kolka_na_metr' },
-  { id: 'gf_firany_kolka_ilosc_paczek_kolek', typ: 'firany', styl: 'kółka', nazwa: 'ilosc_paczek_kolek', wzor: '(((szerokosc * 2) / cm_na_metr) * kolka_na_metr) / ilosc_w_paczce' },
+  { id: 'gf_firany_kolka_ilosc_tkaniny', typ: 'firany', styl: 'kółka', nazwa: 'ilosc_tkaniny', wzor: '(szerokosc + 10) / cm_na_metr' },
+  { id: 'gf_firany_kolka_tasma_marszczaca', typ: 'firany', styl: 'kółka', nazwa: 'tasma_marszczaca', wzor: '(szerokosc + 10) / cm_na_metr' },
+  { id: 'gf_firany_kolka_ilosc_kolek', typ: 'firany', styl: 'kółka', nazwa: 'ilosc_kolek', wzor: '(szerokosc / cm_na_metr) * kolka_na_metr' },
+  { id: 'gf_firany_kolka_ilosc_paczek_kolek', typ: 'firany', styl: 'kółka', nazwa: 'ilosc_paczek_kolek', wzor: '((szerokosc / cm_na_metr) * kolka_na_metr) / ilosc_w_paczce' },
   { id: 'gf_firany_kolka_koszt_kolek', typ: 'firany', styl: 'kółka', nazwa: 'koszt_kolek', wzor: 'IloscKolek * cenaKolka' },
   { id: 'gf_firany_kolka_wszycie_tasmy', typ: 'firany', styl: 'kółka', nazwa: 'wszycie_tasmy', wzor: '((szerokosc + 10) * 2) / cm_na_metr' },
-  { id: 'gf_firany_kolka_szycie_proste', typ: 'firany', styl: 'kółka', nazwa: 'szycie_proste', wzor: '((wysokosc + 15) * 2) / cm_na_metr' },
+  { id: 'gf_firany_kolka_szycie_proste', typ: 'firany', styl: 'kółka', nazwa: 'szycie_proste', wzor: '(((wysokosc + 15 + (2 * obszycie)) * 2) + (czy_obszycie * (szerokosc + 10))) / cm_na_metr' },
 
   { id: 'gf_firany_zabki_szycie_proste', typ: 'firany', styl: 'zabki', nazwa: 'szycie_proste', wzor: '(((wysokosc + (2 * obszycieGora)) * 2) + (szerokosc * 2) + 10) / cm_na_metr' },
   { id: 'gf_firany_zabki_ilosc_tkaniny', typ: 'firany', styl: 'zabki', nazwa: 'ilosc_tkaniny', wzor: '((szerokosc * 2) + 10) / cm_na_metr' },

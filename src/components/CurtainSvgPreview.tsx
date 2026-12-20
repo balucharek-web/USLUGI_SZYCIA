@@ -5,7 +5,9 @@ import { odmianaSztuka } from '../lib/quoteEngine';
 import {
   getEyeletGatheredRangeCm,
   getTapeGatheredWidthCm,
+  isDualPrintCurtainConfig,
   parseReadyMadeDimensions,
+  usesBottomHemField,
 } from '../lib/tailorChecks';
 
 export { getEyeletGatheredRangeCm, getTapeGatheredWidthCm };
@@ -55,7 +57,8 @@ export function CurtainSvgPreview({
 
   const szerokosc = Number(form.szerokosc) || 0;
   const wysokosc = Number(form.wysokosc) || 0;
-  const obszycie = type === 'Firany' ? 0 : Number(form.obszycie) || 0;
+  const showBottomHem = usesBottomHemField(type, style, form.tryb);
+  const obszycie = showBottomHem ? Number(form.obszycie) || 0 : 0;
   const obszycieGora = Number(form.obszycieGora) || 0;
   const szerokoscSzelki = Number(form.szerokoscSzelki) || 0;
   const wysokoscSzelki = Number(form.wysokoscSzelki) || 0;
@@ -112,14 +115,7 @@ export function CurtainSvgPreview({
   const tapeRatio = Number(form.selectedTasmaMarszczaca?.marszczenie) || 2;
 
   const activeStyle: CurtainStyle | null = isShorteningBottom ? null : style;
-  const isDualPrintCurtain =
-    !isShortening &&
-    type === 'Zasłony' &&
-    (activeStyle === 'Kółka' ||
-      activeStyle === 'Żabki' ||
-      activeStyle === 'Szelki' ||
-      activeStyle === 'Taśma' ||
-      activeStyle === 'Tunel');
+  const isDualPrintCurtain = isDualPrintCurtainConfig(type, activeStyle, form.tryb);
   const isGatheredView = isDualPrintCurtain && viewMode === 'gathered';
   const gatheredRange = isDualPrintCurtain ? getEyeletGatheredRangeCm(szerokosc) : null;
   const tapeGatheredCm =
@@ -836,7 +832,7 @@ export function CurtainSvgPreview({
       {/* Soft natural vertical drape folds aligned with hanging hardware */}
       {foldPositions.map((fx, i) => {
         const foldStartY = fabricY + (activeStyle === 'Kółka' ? 38 : activeStyle === 'Tunel' ? 34 : 28);
-        const foldEndY = keptBottomY - (isShorteningTop ? 28 : !isShortening && type === 'Zasłony' && obszycie > 0 ? 26 : 10);
+        const foldEndY = keptBottomY - (isShorteningTop ? 28 : showBottomHem && obszycie > 0 ? 26 : showBottomHem && type === 'Firany' ? 22 : 10);
         if (foldEndY <= foldStartY + 14) return null;
         if (fx <= fabricX + 12 || fx >= fabricX + fabricW - 12) return null;
         return (
@@ -1271,8 +1267,8 @@ export function CurtainSvgPreview({
         </g>
       )}
 
-      {/* === BOTTOM HEM (Regular custom sewing for Zasłony only) === */}
-      {!isShortening && type === 'Zasłony' && obszycie > 0 && (
+      {/* === BOTTOM HEM (Zasłony & Firany · Kółka) === */}
+      {showBottomHem && obszycie > 0 && (
         <g>
           <line
             x1={fabricX}
@@ -1292,6 +1288,29 @@ export function CurtainSvgPreview({
             fontWeight="700"
           >
             OBSZYCIE DOLNE: {obszycie} cm
+          </text>
+        </g>
+      )}
+      {showBottomHem && type === 'Firany' && obszycie === 0 && (
+        <g>
+          <line
+            x1={fabricX}
+            y1={fullBottomY - 19}
+            x2={fabricX + fabricW}
+            y2={fullBottomY - 19}
+            stroke={fabricStroke}
+            strokeWidth="0.9"
+            strokeDasharray="2 3"
+          />
+          <text
+            x={fabricX + fabricW / 2}
+            y={fullBottomY - 6}
+            textAnchor="middle"
+            fontSize="8.8"
+            fill={monochrome ? '#000000' : '#475569'}
+            fontWeight="700"
+          >
+            DÓŁ: OŁOWIANKA (0 cm)
           </text>
         </g>
       )}
@@ -1475,10 +1494,16 @@ export function CurtainSvgPreview({
             </span>
           </div>
         )}
-        {!isShortening && type === 'Zasłony' && obszycie > 0 && (
+        {showBottomHem && obszycie > 0 && (
           <div className="flex items-center justify-between">
             <span className="text-slate-500">Obszycie dół:</span>
             <span className="font-mono-num font-semibold text-slate-900">{obszycie} cm</span>
+          </div>
+        )}
+        {showBottomHem && type === 'Firany' && obszycie === 0 && (
+          <div className="flex items-center justify-between">
+            <span className="text-slate-500">Dół:</span>
+            <span className="font-medium text-slate-800">ołowianka (0 cm)</span>
           </div>
         )}
         {activeStyle === 'Żabki' && obszycieGora > 0 && (

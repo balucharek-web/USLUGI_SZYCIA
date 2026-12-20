@@ -26,11 +26,12 @@ export const FORMULA_VARIABLES = [
   { key: 'obszycieGora', label: 'Obszycie górne (cm)', defaultValue: 5 },
   { key: 'wysokosc_tunelu', label: 'Wysokość tunelu (cm)', defaultValue: 8 },
   { key: 'typ', label: 'Typ zawieszenia (1=góra, 0=dół)', defaultValue: 1 },
+  { key: 'czy_obszycie', label: 'Czy obszycie dolne (1=tak, 0=ołowianka)', defaultValue: 0 },
   { key: 'IloscKolek', label: 'Ilość kółek', defaultValue: 12 },
 ] as const;
 
 export const SUGGESTED_VARS_BY_STYLE: Record<string, string[]> = {
-  'kółka': ['szerokosc', 'wysokosc', 'obszycie', 'cm_na_metr', 'kolka_na_metr', 'IloscKolek', 'cenaKolka', 'ilosc_w_paczce'],
+  'kółka': ['szerokosc', 'wysokosc', 'obszycie', 'czy_obszycie', 'cm_na_metr', 'kolka_na_metr', 'IloscKolek', 'cenaKolka', 'ilosc_w_paczce'],
   'taśma': ['szerokosc', 'wysokosc', 'obszycie', 'cm_na_metr', 'rozmiar_tasma', 'marszczenie_tasma'],
   'szelki': ['szerokosc', 'wysokosc', 'obszycie', 'cm_na_metr', 'kolka_na_metr', 'szerokosc_szelki', 'wysokosc_szelki', 'typ'],
   'zabki': ['szerokosc', 'wysokosc', 'obszycie', 'cm_na_metr', 'obszycieGora'],
@@ -651,13 +652,14 @@ export function simulateFormulaForCalculator(params: {
 
   const detected = extractVariablesFromFormula(expr);
 
-  // Rule 1: Firany force obszycie = 0 in quoteEngine.ts
-  if (typ === 'firany') {
+  // Rule 1: Firany force obszycie = 0 in quoteEngine.ts (except Kółka, where 0 = ołowianka and >0 = bottom hem)
+  if (typ === 'firany' && styl !== 'kółka') {
     if (effectiveVars.obszycie !== 0 && detected.includes('obszycie')) {
       appliedRules.push(`Firany: kalkulator wymusza obszycie = 0 cm (zamiast ${effectiveVars.obszycie} cm)`);
     }
     effectiveVars.obszycie = 0;
   }
+  effectiveVars.czy_obszycie = (Number(effectiveVars.obszycie) || 0) > 0 ? 1 : 0;
 
   // Rule 2: Measurement origin (od drążka vs od góry) is informational only — height stays unchanged.
   void styl;
@@ -818,7 +820,7 @@ export function validateFormulaAcrossScenarios(params: {
   }
 
   const baseVars: Record<string, number> = { ...testVars };
-  if (typ === 'firany') baseVars.obszycie = 0;
+  if (typ === 'firany' && styl !== 'kółka') baseVars.obszycie = 0;
 
   interface ScenarioDef {
     name: string;
@@ -851,7 +853,7 @@ export function validateFormulaAcrossScenarios(params: {
         ...baseVars,
         szerokosc: 200,
         wysokosc: 250,
-        obszycie: typ === 'firany' ? 0 : 5,
+        obszycie: typ === 'firany' && styl !== 'kółka' ? 0 : 5,
         obszycieGora: 5,
         typ: 1,
         IloscKolek: 12,
@@ -864,7 +866,7 @@ export function validateFormulaAcrossScenarios(params: {
         ...baseVars,
         szerokosc: 400,
         wysokosc: 320,
-        obszycie: typ === 'firany' ? 0 : 10,
+        obszycie: typ === 'firany' && styl !== 'kółka' ? 0 : 10,
         obszycieGora: 10,
         typ: 1,
         IloscKolek: 24,
@@ -910,7 +912,11 @@ export function validateFormulaAcrossScenarios(params: {
     const sc = scenarios[i];
     checkedScenarios++;
     try {
-      const parser = new SafeMathParser(sc.vars);
+      const scVars: Record<string, number> = {
+        ...sc.vars,
+        czy_obszycie: (Number(sc.vars.obszycie) || 0) > 0 ? 1 : 0,
+      };
+      const parser = new SafeMathParser(scVars);
       const val = parser.evaluate(cleaned);
       if (sc.blocking) {
         minResult = minResult === null ? val : Math.min(minResult, val);

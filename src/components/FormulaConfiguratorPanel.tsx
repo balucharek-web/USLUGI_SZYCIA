@@ -829,7 +829,7 @@ export function FormulaConfiguratorPanel({
                 {detectedVars.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                     {detectedVars.map((vKey) => {
-                      const isFiranyForcedZero = activeType === 'firany' && activeStyle !== 'kółka' && activeStyle !== 'zabki';
+                      const isFiranyForcedZero = activeType === 'firany' && activeStyle !== 'kółka' && activeStyle !== 'zabki' && activeStyle !== 'szelki';
                       const isForcedZeroFirany = isFiranyForcedZero && vKey === 'obszycie';
                       const isAutoCzyObszycie = vKey === 'czy_obszycie';
                       const isReadOnlyVar = isForcedZeroFirany || isAutoCzyObszycie;

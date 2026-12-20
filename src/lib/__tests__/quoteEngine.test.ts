@@ -768,6 +768,105 @@ describe('calculateSewingQuote', () => {
     expect(boltWarning?.requiredCm).toBe(305);
   });
 
+  it('calculates Firany · Szelki using flat width, body height, and optional bottom hem (0 = ołowianka), and normalizes legacy global and Mikołów formulas', () => {
+    const firana300 = STORE_PRODUCTS.find((p) => p.category === 'firany' && p.rozmiar === '300')!;
+    const legacyGlobalSzelki: CalculationFormula[] = [
+      { id: 'old_s1', scope: 'global', typ: 'firany', styl: 'szelki', nazwa: 'ilosc_tkaniny', wzor: '((wysokosc - (typ * wysokosc_szelki)) + ((2 * wysokosc_szelki) + 5)) / cm_na_metr', active: true, updatedBy: 'u' },
+      { id: 'old_s2', scope: 'global', typ: 'firany', styl: 'szelki', nazwa: 'szycie_proste', wzor: '((wysokosc * 2) + ((szerokosc + 10) * 2)) / cm_na_metr', active: true, updatedBy: 'u' },
+      { id: 'old_s3', scope: 'global', typ: 'firany', styl: 'szelki', nazwa: 'ilosc_szelek', wzor: '(szerokosc / cm_na_metr) * kolka_na_metr', active: true, updatedBy: 'u' },
+    ];
+    const legacyMikolowSzelki: CalculationFormula[] = [
+      { id: 'sf_firany_szelki_szycie_proste', scope: 'store', storeId: 'store_038', typ: 'firany', styl: 'szelki', nazwa: 'szycie_proste', wzor: '((wysokosc * 2) + ((szerokosc + 10) * 3)) / cm_na_metr', active: true, updatedBy: 'u' },
+    ];
+
+    for (const [gf, sf] of [
+      [GLOBAL_FORMULAS, []],
+      [legacyGlobalSzelki, []],
+      [legacyGlobalSzelki, legacyMikolowSzelki],
+    ] as [CalculationFormula[], CalculationFormula[]][]) {
+      const olowianka = calculateSewingQuote({
+        type: 'Firany',
+        style: 'Szelki',
+        form: makeBaseForm({
+          selectedFabric: firana300,
+          szerokosc: 200,
+          wysokosc: 250,
+          szerokoscSzelki: 5,
+          wysokoscSzelki: 10,
+          zawieszenie: 'gora',
+          obszycie: 0,
+        }),
+        products: STORE_PRODUCTS,
+        globalFormulas: gf,
+        storeFormulas: sf,
+      });
+
+      expect(olowianka.warnings).toEqual([]);
+      expect(olowianka.formulaResults.ilosc_tkaniny).toBeCloseTo(2.1, 5);
+      expect(olowianka.formulaResults.ilosc_szelek).toBe(12);
+      expect(olowianka.formulaResults.szycie_proste).toBeCloseTo(4.8, 5);
+
+      const withHem = calculateSewingQuote({
+        type: 'Firany',
+        style: 'Szelki',
+        form: makeBaseForm({
+          selectedFabric: firana300,
+          szerokosc: 200,
+          wysokosc: 250,
+          szerokoscSzelki: 5,
+          wysokoscSzelki: 10,
+          zawieszenie: 'gora',
+          obszycie: 5,
+        }),
+        products: STORE_PRODUCTS,
+        globalFormulas: gf,
+        storeFormulas: sf,
+      });
+
+      expect(withHem.warnings).toEqual([]);
+      expect(withHem.formulaResults.ilosc_tkaniny).toBeCloseTo(2.1, 5);
+      expect(withHem.formulaResults.szycie_proste).toBeCloseTo(7.1, 5);
+    }
+
+    const wide = calculateSewingQuote({
+      type: 'Firany',
+      style: 'Szelki',
+      form: makeBaseForm({
+        selectedFabric: firana300,
+        szerokosc: 500,
+        wysokosc: 250,
+        szerokoscSzelki: 5,
+        wysokoscSzelki: 10,
+        zawieszenie: 'dol',
+        obszycie: 0,
+      }),
+      products: STORE_PRODUCTS,
+      globalFormulas: GLOBAL_FORMULAS,
+      storeFormulas: [],
+    });
+    expect(wide.formulaResults.ilosc_tkaniny).toBeCloseTo(5.1, 5);
+    expect(wide.formulaResults.szycie_proste).toBeCloseTo(5.0, 5);
+    expect(wide.formulaResults.ilosc_szelek).toBe(30);
+
+    expect(isDualPrintCurtainConfig('Firany', 'Szelki', 'szycie')).toBe(true);
+    expect(usesBottomHemField('Firany', 'Szelki', 'szycie')).toBe(true);
+
+    const boltWarning = checkFabricBoltLimits({
+      type: 'Firany',
+      style: 'Szelki',
+      form: makeBaseForm({
+        selectedFabric: firana300,
+        szerokosc: 200,
+        wysokosc: 295,
+        wysokoscSzelki: 0,
+        zawieszenie: 'dol',
+        obszycie: 5,
+      }),
+    });
+    expect(boltWarning?.severity).toBe('warning');
+    expect(boltWarning?.requiredCm).toBe(305);
+  });
+
   it('calculates Zasłony · Tunel with 2x tunnel height and warns when bottom hem or tunnel height is empty or zero', () => {
     const out = calculateSewingQuote({
       type: 'Zasłony',

@@ -111,6 +111,20 @@ const LEGACY_FIRANY_ZABKI_FLAT_FIXES: Record<string, { legacy: string; fixed: st
   },
 };
 
+const LEGACY_FIRANY_SZELKI_FLAT_FIXES: Record<string, { legacyList: string[]; fixed: string }> = {
+  ilosc_tkaniny: {
+    legacyList: ['((wysokosc - (typ * wysokosc_szelki)) + ((2 * wysokosc_szelki) + 5)) / cm_na_metr'],
+    fixed: '(szerokosc + 10) / cm_na_metr',
+  },
+  szycie_proste: {
+    legacyList: [
+      '((wysokosc * 2) + ((szerokosc + 10) * 2)) / cm_na_metr',
+      '((wysokosc * 2) + ((szerokosc + 10) * 3)) / cm_na_metr',
+    ],
+    fixed: '((((wysokosc - (typ * wysokosc_szelki)) + (2 * obszycie)) * 2) + (czy_obszycie * (szerokosc + 10))) / cm_na_metr',
+  },
+};
+
 function normalizeLegacyFormula(formula: CalculationFormula): CalculationFormula {
   const tapeFix = LEGACY_MIKOLOW_FLAT_TAPE_FIXES[formula.id];
   if (tapeFix) {
@@ -134,6 +148,15 @@ function normalizeLegacyFormula(formula: CalculationFormula): CalculationFormula
       const compact = formula.wzor.replace(/\s+/g, '');
       if (compact === zabkiFix.legacy.replace(/\s+/g, '')) {
         return { ...formula, wzor: zabkiFix.fixed };
+      }
+    }
+  }
+  if (formula.typ === 'firany' && formula.styl === 'szelki') {
+    const szelkiFix = LEGACY_FIRANY_SZELKI_FLAT_FIXES[formula.nazwa];
+    if (szelkiFix) {
+      const compact = formula.wzor.replace(/\s+/g, '');
+      if (szelkiFix.legacyList.some((l) => compact === l.replace(/\s+/g, ''))) {
+        return { ...formula, wzor: szelkiFix.fixed };
       }
     }
   }

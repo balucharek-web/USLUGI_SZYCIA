@@ -117,7 +117,7 @@ export function getStoreServicePricesSeed(storeId: string): SeedProduct[] {
 // Store 038 MIKOŁÓW custom formula overrides from 127_0_0_1.sql
 export const SEED_STORE_FORMULA_OVERRIDES: Record<string, SeedGlobalFormula[]> = {
   store_038: [
-    { id: 'sf_firany_szelki_szycie_proste', typ: 'firany', styl: 'szelki', nazwa: 'szycie_proste', wzor: '((wysokosc * 2) + ((szerokosc + 10) * 3)) / cm_na_metr' },
+    { id: 'sf_firany_szelki_szycie_proste', typ: 'firany', styl: 'szelki', nazwa: 'szycie_proste', wzor: '((((wysokosc - (typ * wysokosc_szelki)) + (2 * obszycie)) * 2) + (czy_obszycie * (szerokosc + 10))) / cm_na_metr' },
     { id: 'sf_firany_tasma_szycie_proste', typ: 'firany', styl: 'taśma', nazwa: 'szycie_proste', wzor: '((wysokosc + rozmiar_tasma) * 2) / cm_na_metr' },
     { id: 'sf_firany_tasma_wszycie_tasmy', typ: 'firany', styl: 'taśma', nazwa: 'wszycie_tasmy', wzor: '(szerokosc * 2) / cm_na_metr' },
     { id: 'sf_zaslony_tasma_ilosc_tkaniny', typ: 'zasłony', styl: 'taśma', nazwa: 'ilosc_tkaniny', wzor: '(wysokosc + (obszycie * 2) + rozmiar_tasma) / cm_na_metr' },
@@ -166,8 +166,8 @@ export const SEED_GLOBAL_FORMULAS: SeedGlobalFormula[] = [
   { id: 'gf_firany_tunel_ilosc_tkaniny', typ: 'firany', styl: 'tunel', nazwa: 'ilosc_tkaniny', wzor: '(szerokosc + 10) / cm_na_metr' },
   { id: 'gf_firany_tunel_szycie_proste', typ: 'firany', styl: 'tunel', nazwa: 'szycie_proste', wzor: '(((wysokosc + (wysokosc_tunelu * 2)) * 2) + (szerokosc + 10)) / cm_na_metr' },
 
-  { id: 'gf_firany_szelki_ilosc_tkaniny', typ: 'firany', styl: 'szelki', nazwa: 'ilosc_tkaniny', wzor: '((wysokosc - (typ * wysokosc_szelki)) + ((2 * wysokosc_szelki) + 5)) / cm_na_metr' },
-  { id: 'gf_firany_szelki_szycie_proste', typ: 'firany', styl: 'szelki', nazwa: 'szycie_proste', wzor: '((wysokosc * 2) + ((szerokosc + 10) * 2)) / cm_na_metr' },
+  { id: 'gf_firany_szelki_ilosc_tkaniny', typ: 'firany', styl: 'szelki', nazwa: 'ilosc_tkaniny', wzor: '(szerokosc + 10) / cm_na_metr' },
+  { id: 'gf_firany_szelki_szycie_proste', typ: 'firany', styl: 'szelki', nazwa: 'szycie_proste', wzor: '((((wysokosc - (typ * wysokosc_szelki)) + (2 * obszycie)) * 2) + (czy_obszycie * (szerokosc + 10))) / cm_na_metr' },
   { id: 'gf_firany_szelki_ilosc_szelek', typ: 'firany', styl: 'szelki', nazwa: 'ilosc_szelek', wzor: '(szerokosc / cm_na_metr) * kolka_na_metr' },
 
   { id: 'gf_firany_tasma_ilosc_tkaniny', typ: 'firany', styl: 'taśma', nazwa: 'ilosc_tkaniny', wzor: '((szerokosc * marszczenie_tasma) + 10) / cm_na_metr' },

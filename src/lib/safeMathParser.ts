@@ -33,7 +33,7 @@ export const FORMULA_VARIABLES = [
 export const SUGGESTED_VARS_BY_STYLE: Record<string, string[]> = {
   'kółka': ['szerokosc', 'wysokosc', 'obszycie', 'czy_obszycie', 'cm_na_metr', 'kolka_na_metr', 'IloscKolek', 'cenaKolka', 'ilosc_w_paczce'],
   'taśma': ['szerokosc', 'wysokosc', 'obszycie', 'cm_na_metr', 'rozmiar_tasma', 'marszczenie_tasma'],
-  'szelki': ['szerokosc', 'wysokosc', 'obszycie', 'cm_na_metr', 'kolka_na_metr', 'szerokosc_szelki', 'wysokosc_szelki', 'typ'],
+  'szelki': ['szerokosc', 'wysokosc', 'obszycie', 'czy_obszycie', 'cm_na_metr', 'kolka_na_metr', 'szerokosc_szelki', 'wysokosc_szelki', 'typ'],
   'zabki': ['szerokosc', 'wysokosc', 'obszycie', 'czy_obszycie', 'cm_na_metr', 'obszycieGora'],
   'tunel': ['szerokosc', 'wysokosc', 'obszycie', 'cm_na_metr', 'wysokosc_tunelu'],
 };
@@ -652,8 +652,8 @@ export function simulateFormulaForCalculator(params: {
 
   const detected = extractVariablesFromFormula(expr);
 
-  // Rule 1: Firany force obszycie = 0 in quoteEngine.ts (except Kółka & Żabki, where 0 = ołowianka and >0 = bottom hem)
-  if (typ === 'firany' && styl !== 'kółka' && styl !== 'zabki') {
+  // Rule 1: Firany force obszycie = 0 in quoteEngine.ts (except Kółka, Żabki & Szelki, where 0 = ołowianka and >0 = bottom hem)
+  if (typ === 'firany' && styl !== 'kółka' && styl !== 'zabki' && styl !== 'szelki') {
     if (effectiveVars.obszycie !== 0 && detected.includes('obszycie')) {
       appliedRules.push(`Firany: kalkulator wymusza obszycie = 0 cm (zamiast ${effectiveVars.obszycie} cm)`);
     }
@@ -820,7 +820,7 @@ export function validateFormulaAcrossScenarios(params: {
   }
 
   const baseVars: Record<string, number> = { ...testVars };
-  if (typ === 'firany' && styl !== 'kółka' && styl !== 'zabki') baseVars.obszycie = 0;
+  if (typ === 'firany' && styl !== 'kółka' && styl !== 'zabki' && styl !== 'szelki') baseVars.obszycie = 0;
 
   interface ScenarioDef {
     name: string;
@@ -853,7 +853,7 @@ export function validateFormulaAcrossScenarios(params: {
         ...baseVars,
         szerokosc: 200,
         wysokosc: 250,
-        obszycie: typ === 'firany' && styl !== 'kółka' && styl !== 'zabki' ? 0 : 5,
+        obszycie: typ === 'firany' && styl !== 'kółka' && styl !== 'zabki' && styl !== 'szelki' ? 0 : 5,
         obszycieGora: 5,
         typ: 1,
         IloscKolek: 12,
@@ -866,7 +866,7 @@ export function validateFormulaAcrossScenarios(params: {
         ...baseVars,
         szerokosc: 400,
         wysokosc: 320,
-        obszycie: typ === 'firany' && styl !== 'kółka' && styl !== 'zabki' ? 0 : 10,
+        obszycie: typ === 'firany' && styl !== 'kółka' && styl !== 'zabki' && styl !== 'szelki' ? 0 : 10,
         obszycieGora: 10,
         typ: 1,
         IloscKolek: 24,

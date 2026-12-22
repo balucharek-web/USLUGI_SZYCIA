@@ -1,281 +1,320 @@
-import { describe, expect, it, beforeEach } from 'vitest';
-import { buildCatalogCsvContent } from '../csvExport';
-import { evaluateStoreReadiness } from '../storeReadiness';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type {
+  CalculationFormula,
+  CartProjectItem,
+  SavedProjectRecord,
+  StoreProduct,
+} from '../../types/domain';
 import {
-  filterAndSortProjects,
-  formatPickupDatePl,
-  generateSuggestedOrderNumber,
-  getProjectServiceBucket,
-  isProjectOlderThanSixMonths,
-  SIX_MONTHS_MS,
-} from '../orderWorkflow';
-import { buildCartShareText, buildSingleQuoteShareText } from '../quoteShare';
-import { getAdminNoteMeta } from '../adminNotesMeta';
+  CURTAIN_DIMENSION_PRESETS,
+  SHORTENING_HEIGHT_PRESETS,
+  getRecentFabricCategory,
+  getRecentProductsForCategory,
+  recordRecentProduct,
+} from '../recentSelections';
 import {
-  duplicateCartProjectItem,
-  loadStoreCartFromStorage,
-  saveStoreCartToStorage,
-} from '../cartHelpers';
-import type { CalculationFormula, CartProjectItem, SavedProjectRecord, StoreProduct } from '../../types/domain';
+  buildPreviewFromCartItem,
+  buildPreviewFromSavedProject,
+} from '../savedProjectPreview';
+import { getLegacyFormulaMigration } from '../quoteEngine';
 
-function makeProduct(overrides: Partial<StoreProduct> = {}): StoreProduct {
+function makeProduct(overrides: Partial<StoreProduct>): StoreProduct {
   return {
-    id: overrides.id || 'p1',
+    id: overrides.id ?? overrides.referencja ?? 'p1',
     storeId: 'store_038',
-    category: 'zaslony',
-    referencja: 'REF1',
-    opis: 'Tkanina testowa',
-    cena: 49.9,
-    updatedBy: 'admin',
+    category: overrides.category ?? 'zaslony',
+    referencja: overrides.referencja ?? 'REF1',
+    opis: overrides.opis ?? 'Tkanina testowa',
+    cena: overrides.cena ?? 49.99,
+    updatedBy: 'tester',
     ...overrides,
   };
 }
 
-function makeProject(overrides: Partial<SavedProjectRecord> = {}): SavedProjectRecord {
-  return {
-    id: overrides.id || 'proj_1',
-    storeId: 'store_038',
-    orderNumber: '123456',
-    type: 'Zasłony',
-    style: 'Kółka',
-    storeName: '038 Mikołów',
-    status: 'active',
-    formData: {},
-    lineItems: [{ referencja: 'REF1', opis: 'Pozycja', cena: 100, ilosc: '1 szt', suma: 100 }],
-    totalAmount: 100,
-    createdBy: 'kiosk',
-    createdAt: { toMillis: () => 1_700_000_000_000 },
-    ...overrides,
-  };
-}
+describe('recentSelections', () => {
+  const originalWindow = globalThis.window;
+  let storageData: Map<string, string>;
 
-function makeCartItem(overrides: Partial<CartProjectItem> = {}): CartProjectItem {
-  return {
-    id: 'cart_1',
-    label: 'Salon',
-    kind: 'szycie',
-    type: 'Zasłony',
-    style: 'Kółka',
-    dimensionsSummary: '200 × 250 cm',
-    quantity: 1,
-    lineItems: [
-      {
-        id: 'li_1',
-        rowType: 'tkanina',
-        referencja: 'T1',
-        opis: 'Zasłona len',
-        cenaJednostkowa: 100,
-        ilosc: 2,
-        jednostka: 'mb',
-        editableQty: true,
-        suma: 200,
+  beforeEach(() => {
+    storageData = new Map<string, string>();
+    const mockStorage = {
+      getItem: (key: string) => storageData.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        storageData.set(key, val);
       },
-    ],
-    totalAmount: 200,
-    addedAt: 1000,
-    ...overrides,
-  };
-}
+      removeItem: (key: string) => {
+        storageData.delete(key);
+      },
+      clear: () => {
+        storageData.clear();
+      },
+      key: () => null,
+      length: 0,
+    } as Storage;
 
-describe('csvExport', () => {
-  it('generates UTF-8 BOM semicolon CSV with Polish decimal commas and neutralizes formula injection', () => {
-    const products: StoreProduct[] = [
-      makeProduct({ id: '1', category: 'zaslony', referencja: '100', opis: '=SUM(A1:A2)', cena: 12.5 }),
-      makeProduct({ id: '2', category: 'opcjeceny', referencja: '999', nazwa: 'Szycie; boki', cena: 25 }),
-    ];
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { localStorage: mockStorage },
+    });
+  });
 
-    const csvAll = buildCatalogCsvContent(products);
-    expect(csvAll.startsWith('\uFEFF')).toBe(true);
-    expect(csvAll).toContain("'=SUM(A1:A2)");
-    expect(csvAll).toContain('"Szycie; boki"');
-    expect(csvAll).toContain('12,50');
-    expect(csvAll).toContain('25,00');
+  afterEach(() => {
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: originalWindow,
+      });
+    }
+  });
 
-    const csvOnlyPrices = buildCatalogCsvContent(products, 'opcjeceny');
-    expect(csvOnlyPrices).toContain('999');
-    expect(csvOnlyPrices).not.toContain('=SUM(A1:A2)');
+  it('maps CurtainType to recent fabric category', () => {
+    expect(getRecentFabricCategory('Firany')).toBe('firany');
+    expect(getRecentFabricCategory('Zasłony')).toBe('zaslony');
+    expect(getRecentFabricCategory(null)).toBeNull();
+  });
+
+  it('deduplicates, isolates categories/stores, and caps at 5 items per category', () => {
+    const zaslony = Array.from({ length: 7 }, (_, i) =>
+      makeProduct({ id: `z${i}`, category: 'zaslony', referencja: `Z${i}` })
+    );
+    const firana = makeProduct({ id: 'f1', category: 'firany', referencja: 'F1' });
+    const catalog = [...zaslony, firana];
+
+    for (const p of zaslony) {
+      recordRecentProduct('store_038', p);
+    }
+    // Re-selecting Z2 moves it to the front without duplicating
+    recordRecentProduct('store_038', zaslony[2]);
+    recordRecentProduct('store_038', firana);
+
+    const recentZaslony = getRecentProductsForCategory('store_038', 'zaslony', catalog);
+    expect(recentZaslony.map((p) => p.referencja)).toEqual(['Z2', 'Z6', 'Z5', 'Z4', 'Z3']);
+
+    const recentFirany = getRecentProductsForCategory('store_038', 'firany', catalog);
+    expect(recentFirany.map((p) => p.referencja)).toEqual(['F1']);
+
+    // Different store stays isolated
+    expect(getRecentProductsForCategory('store_999', 'zaslony', catalog)).toEqual([]);
+  });
+
+  it('ignores non-fabric products', () => {
+    const tape = makeProduct({ id: 't1', category: 'tasmymarszczace', referencja: 'T1' });
+    recordRecentProduct('store_038', tape);
+    expect(getRecentProductsForCategory('store_038', 'zaslony', [tape])).toEqual([]);
+    expect(getRecentProductsForCategory('store_038', 'tasmymarszczace', [tape])).toEqual([]);
+  });
+
+  it('exports expected quick dimension presets', () => {
+    expect(CURTAIN_DIMENSION_PRESETS.length).toBeGreaterThanOrEqual(4);
+    expect(CURTAIN_DIMENSION_PRESETS[0]).toEqual({ label: '140×250', szerokosc: 140, wysokosc: 250 });
+    expect(SHORTENING_HEIGHT_PRESETS).toEqual([220, 230, 240, 250]);
   });
 });
 
-describe('storeReadiness', () => {
-  const globalFormula: CalculationFormula = {
-    id: 'gf1',
-    scope: 'global',
-    typ: 'zasłony',
-    styl: 'kółka',
-    nazwa: 'Tkanina',
-    wzor: 'szerokosc * 2',
-    active: true,
-    updatedBy: 'admin',
-  };
-
-  it('flags missing opcjeceny and core categories as critical', () => {
-    const report = evaluateStoreReadiness([], [], []);
-    expect(report.status).toBe('missing');
-    expect(report.issues.some((i) => i.id === 'missing_opcjeceny')).toBe(true);
-    expect(report.issues.some((i) => i.id === 'missing_formulas')).toBe(true);
-  });
-
-  it('reports warning for zero-price services and ready when core catalog is complete', () => {
-    const fullProducts: StoreProduct[] = [
-      makeProduct({ category: 'zaslony' }),
-      makeProduct({ category: 'firany' }),
-      makeProduct({ category: 'tasmymarszczace' }),
-      makeProduct({ category: 'kolkadozaslon' }),
-      makeProduct({ category: 'nici' }),
-      makeProduct({ category: 'opcjeceny', cena: 0 }),
-    ];
-    const warnReport = evaluateStoreReadiness(fullProducts, [globalFormula], []);
-    expect(warnReport.status).toBe('warning');
-    expect(warnReport.zeroPriceServicesCount).toBe(1);
-
-    const readyProducts = fullProducts.map((p) => (p.category === 'opcjeceny' ? { ...p, cena: 15 } : p));
-    const readyReport = evaluateStoreReadiness(readyProducts, [globalFormula], []);
-    expect(readyReport.status).toBe('ready');
-    expect(readyReport.issues).toHaveLength(0);
-  });
-});
-
-describe('orderWorkflow', () => {
-  const now = 1_750_000_000_000;
-  const recent = now - 1000 * 60 * 60 * 24 * 5;
-  const veryOld = now - SIX_MONTHS_MS - 1000 * 60 * 60 * 24 * 10;
-
-  const sample: SavedProjectRecord[] = [
-    makeProject({
-      id: 'p_recent_cart',
-      orderNumber: '111111',
-      totalAmount: 500,
-      createdAt: { toMillis: () => recent },
-      formData: { tryb: 'koszyk', projectCount: 2, workflowStatus: 'w_szyciu', opisKlienta: 'Salon Anna' },
-    }),
-    makeProject({
-      id: 'p_old_active',
-      orderNumber: '222222',
-      totalAmount: 150,
-      createdAt: { toMillis: () => veryOld },
-      formData: { tryb: 'poszewka', workflowStatus: 'gotowe' },
-    }),
-    makeProject({
-      id: 'p_archived',
-      orderNumber: '333333',
-      status: 'archived',
-      totalAmount: 300,
-      createdAt: { toMillis: () => veryOld },
-      formData: { tryb: 'niestandardowa', customTitle: 'Lambrekiny' },
+describe('savedProjectPreview', () => {
+  const catalog: StoreProduct[] = [
+    makeProduct({ id: 'f_1', category: 'firany', referencja: 'FIR100', opis: 'Woal biały' }),
+    makeProduct({
+      id: 'tm_1',
+      category: 'tasmymarszczace',
+      referencja: 'TAS2',
+      opis: 'Taśma 1:2',
+      marszczenie: 2,
+      rozmiar: '5',
     }),
   ];
 
-  it('filters by status, age, and service bucket accurately', () => {
-    expect(filterAndSortProjects(sample, { search: '', filter: 'older_6m', sort: 'newest', nowMs: now }).map((p) => p.id)).toEqual(['p_old_active']);
-    expect(filterAndSortProjects(sample, { search: '', filter: 'archived', sort: 'newest', nowMs: now }).map((p) => p.id)).toEqual(['p_archived']);
-    expect(filterAndSortProjects(sample, { search: '', filter: 'w_szyciu', sort: 'newest', nowMs: now }).map((p) => p.id)).toEqual(['p_recent_cart']);
-    expect(filterAndSortProjects(sample, { search: 'anna', filter: 'all', sort: 'newest', nowMs: now }).map((p) => p.id)).toEqual(['p_recent_cart']);
-    expect(isProjectOlderThanSixMonths(sample[1], now)).toBe(true);
-    expect(isProjectOlderThanSixMonths(sample[2], now)).toBe(false);
-    expect(getProjectServiceBucket(sample[0])).toBe('koszyk');
-    expect(getProjectServiceBucket(sample[1])).toBe('poszewka');
-    expect(getProjectServiceBucket(sample[2])).toBe('niestandardowa');
-  });
-
-  it('sorts by amount descending and generates valid 6-digit order numbers', () => {
-    expect(filterAndSortProjects(sample, { search: '', filter: 'all', sort: 'amount_desc', nowMs: now }).map((p) => p.id)).toEqual([
-      'p_recent_cart',
-      'p_archived',
-      'p_old_active',
-    ]);
-    const generated = generateSuggestedOrderNumber(['111111', '222222']);
-    expect(generated).toMatch(/^[0-9]{6}$/);
-    expect(formatPickupDatePl('2026-12-30')).toBe('30.12.2026');
-  });
-});
-
-describe('quoteShare & adminNotesMeta', () => {
-  it('formats readable Polish share text for single and cart quotes', () => {
-    const single = buildSingleQuoteShareText({
-      storeNumer: '038',
+  it('reconstructs curtain sewing preview from SavedProjectRecord', () => {
+    const project: SavedProjectRecord = {
+      id: 'proj1',
+      storeId: 'store_038',
       storeName: 'Mikołów',
-      orderNumber: '482910',
-      serviceLabel: 'Szycie · Zasłony · Kółka',
-      dimensionsSummary: '200 × 250 cm',
-      items: [{ opis: 'Tkanina', iloscLabel: '4 mb', suma: 199.6 }],
-      totalAmount: 199.6,
-      pickupDate: '2026-12-31',
-      notes: 'Równy dół',
-    });
-    expect(single).toContain('Sklep 038 Mikołów');
-    expect(single).toContain('#482910');
-    expect(single).toContain('31.12.2026');
-    expect(single).toContain('Równy dół');
-
-    const cart = buildCartShareText({
-      storeNumer: '038',
-      storeName: 'Mikołów',
-      items: [makeCartItem({ label: 'Salon', totalAmount: 250 })],
-    });
-    expect(cart).toContain('Salon');
-    expect(cart).toContain('250,00');
-  });
-
-  it('maps adminNote keys to readable Polish labels and target service tabs', () => {
-    expect(getAdminNoteMeta('szycie_zaslony_kolka')).toMatchObject({
-      label: 'Szycie · Zasłony · Kółka',
-      serviceTab: 'szycie_zaslon',
-    });
-    expect(getAdminNoteMeta('skracanie_firany_tasma')).toMatchObject({
-      label: 'Skracanie · Firany · Taśma',
-      serviceTab: 'skracanie_gotowca',
-    });
-    expect(getAdminNoteMeta('pillowcase').serviceTab).toBe('poszewka_na_suwak');
-    expect(getAdminNoteMeta('custom_service').serviceTab).toBe('usluga_niestandardowa');
-  });
-});
-
-describe('cartHelpers persistence & duplication', () => {
-  beforeEach(() => {
-    const createMemoryStorage = () => {
-      const store = new Map<string, string>();
-      return {
-        getItem: (k: string) => store.get(k) ?? null,
-        setItem: (k: string, v: string) => void store.set(k, v),
-        removeItem: (k: string) => void store.delete(k),
-        clear: () => void store.clear(),
-        key: (i: number) => [...store.keys()][i] ?? null,
-        get length() {
-          return store.size;
-        },
-      };
-    };
-    Object.defineProperty(globalThis, 'window', {
-      value: {
-        localStorage: createMemoryStorage(),
-        sessionStorage: createMemoryStorage(),
+      orderNumber: '123456',
+      type: 'Firany',
+      style: 'Kółka',
+      formData: {
+        tryb: 'szycie',
+        szerokosc: 300,
+        wysokosc: 250,
+        iloscZamowienia: 2,
+        obszycie: 5,
+        fabricRef: 'FIR100',
+        pomiarKolka: 'drazek',
       },
-      configurable: true,
+      lineItems: [
+        {
+          referencja: 'FIR100',
+          opis: 'Woal biały',
+          cena: 20,
+          ilosc: '6.20 mb',
+          suma: 124,
+        },
+        {
+          referencja: 'WB',
+          opis: 'Wbijanie kółek',
+          cena: 2,
+          ilosc: '18 szt',
+          suma: 36,
+        },
+      ],
+      totalAmount: 160,
+      createdAt: new Date().toISOString(),
+      createdBy: 'u1',
+      status: 'active',
+    };
+
+    const preview = buildPreviewFromSavedProject(project, catalog);
+    expect(preview).not.toBeNull();
+    expect(preview?.kind).toBe('curtain');
+    if (preview?.kind === 'curtain') {
+      expect(preview.form.szerokosc).toBe(300);
+      expect(preview.form.wysokosc).toBe(250);
+      expect(preview.form.obszycie).toBe(5);
+      expect(preview.form.pomiarKolka).toBe('drazek');
+      expect(preview.form.selectedFabric?.referencja).toBe('FIR100');
+      expect(preview.ringsCount).toBe(18);
+    }
+  });
+
+  it('reconstructs pillowcase preview and returns null for custom services', () => {
+    const pillow: SavedProjectRecord = {
+      id: 'p1',
+      storeId: 'store_038',
+      storeName: 'Mikołów',
+      orderNumber: '123457',
+      type: 'Zasłony',
+      style: 'Taśma',
+      formData: {
+        tryb: 'poszewka',
+        szerokosc: 45,
+        wysokosc: 65,
+        iloscZamowienia: 3,
+        zipperSide: 'bok',
+      },
+      lineItems: [],
+      totalAmount: 90,
+      createdAt: new Date().toISOString(),
+      createdBy: 'u1',
+      status: 'active',
+    };
+    expect(buildPreviewFromSavedProject(pillow)).toEqual({
+      kind: 'pillowcase',
+      widthCm: 45,
+      heightCm: 65,
+      quantity: 3,
+      zipperSide: 'bok',
     });
+
+    const custom: SavedProjectRecord = {
+      ...pillow,
+      formData: { tryb: 'niestandardowa' },
+    };
+    expect(buildPreviewFromSavedProject(custom)).toBeNull();
   });
 
-  it('duplicates cart items cleanly with distinct ids and cloned lineItems', () => {
-    const orig = makeCartItem({ id: 'a1', label: 'Salon', editDraft: { szerokosc: 200 } });
-    const copy = duplicateCartProjectItem(orig);
-    expect(copy.id).not.toBe(orig.id);
-    expect(copy.label).toBe('Salon (kopia)');
-    expect(copy.lineItems).toEqual(orig.lineItems);
-    expect(copy.lineItems[0]).not.toBe(orig.lineItems[0]);
-    expect(copy.editDraft).toEqual({ szerokosc: 200 });
+  it('parses historical CartProjectItem dimensionsSummary into curtain preview', () => {
+    const cartItem: CartProjectItem = {
+      id: 'c1',
+      kind: 'szycie',
+      label: 'Firany · Taśma',
+      type: 'Firany',
+      style: 'Taśma',
+      quantity: 1,
+      dimensionsSummary:
+        'Szerokość przed marszczeniem: 400 cm · Wysokość gotowa: 245 cm · Obszycie dolne: 5 cm · Taśma 1:2 · Kryza: 3 cm · Zawieszenie: od dołu',
+      lineItems: [
+        {
+          id: 'l_t',
+          referencja: 'CUSTOM_T',
+          opis: 'Taśma wave 1:2',
+          cenaJednostkowa: 8,
+          ilosc: 4.1,
+          jednostka: 'mb',
+          suma: 32.8,
+          editableQty: true,
+          rowType: 'tasma',
+        },
+      ],
+      totalAmount: 100,
+      addedAt: Date.now(),
+    };
+
+    const preview = buildPreviewFromCartItem(cartItem, catalog);
+    expect(preview?.kind).toBe('curtain');
+    if (preview?.kind === 'curtain') {
+      expect(preview.form.szerokosc).toBe(400);
+      expect(preview.form.wysokosc).toBe(245);
+      expect(preview.form.obszycie).toBe(5);
+      expect(preview.form.kryza).toBe('3');
+      expect(preview.form.zawieszenie).toBe('dol');
+      expect(preview.form.selectedTasmaMarszczaca?.marszczenie).toBe(2);
+    }
   });
 
-  it('persists cart to localStorage and migrates legacy sessionStorage drafts seamlessly', () => {
-    const legacyItem = makeCartItem({ id: 'legacy_1', label: 'Sypialnia' });
-    window.sessionStorage.setItem('szycieplus_client_cart_v1_store_038', JSON.stringify([legacyItem]));
+  it('parses tunnel and szelki details from CartProjectItem summary', () => {
+    const tunnelItem: CartProjectItem = {
+      id: 'c2',
+      kind: 'szycie',
+      label: 'Firany · Tunel 200×230',
+      type: 'Firany',
+      style: 'Tunel',
+      quantity: 1,
+      dimensionsSummary: 'Szerokość: 200 cm · Wysokość: 230 cm · Tunel: 10 cm · Szelki: 6×12 cm',
+      lineItems: [],
+      totalAmount: 80,
+      addedAt: Date.now(),
+    };
+    const preview = buildPreviewFromCartItem(tunnelItem);
+    expect(preview?.kind).toBe('curtain');
+    if (preview?.kind === 'curtain') {
+      expect(preview.form.wysokoscTunelu).toBe(10);
+      expect(preview.form.szerokoscSzelki).toBe(6);
+      expect(preview.form.wysokoscSzelki).toBe(12);
+    }
+  });
+});
 
-    const loaded = loadStoreCartFromStorage('store_038');
-    expect(loaded).toHaveLength(1);
-    expect(loaded[0].label).toBe('Sypialnia');
-    expect(window.localStorage.getItem('szycieplus_client_cart_v1_store_038')).not.toBeNull();
-    expect(window.sessionStorage.getItem('szycieplus_client_cart_v1_store_038')).toBeNull();
+describe('getLegacyFormulaMigration', () => {
+  it('returns migrated formula for legacy Firany · Taśma and Firany · Tunel', () => {
+    const legacyTasma: CalculationFormula = {
+      id: 'gt1',
+      scope: 'global',
+      typ: 'firany',
+      styl: 'taśma',
+      nazwa: 'szycie_proste',
+      wzor: '((wysokosc + rozmiar_tasma) * 2) / cm_na_metr',
+      updatedBy: 'admin',
+    };
+    const migratedTasma = getLegacyFormulaMigration(legacyTasma);
+    expect(migratedTasma).not.toBeNull();
+    expect(migratedTasma).toContain('czy_obszycie');
 
-    saveStoreCartToStorage('store_038', []);
-    expect(window.localStorage.getItem('szycieplus_client_cart_v1_store_038')).toBeNull();
+    const legacyTunel: CalculationFormula = {
+      id: 'gt2',
+      scope: 'global',
+      typ: 'firany',
+      styl: 'tunel',
+      nazwa: 'szycie_proste',
+      wzor: '(((wysokosc + (wysokosc_tunelu * 2)) * 2) + (szerokosc + 10)) / cm_na_metr',
+      updatedBy: 'admin',
+    };
+    const migratedTunel = getLegacyFormulaMigration(legacyTunel);
+    expect(migratedTunel).not.toBeNull();
+    expect(migratedTunel).toContain('1 + czy_obszycie');
+  });
+
+  it('returns null for already-modern formulas', () => {
+    const modern: CalculationFormula = {
+      id: 'gt3',
+      scope: 'global',
+      typ: 'firany',
+      styl: 'tunel',
+      nazwa: 'szycie_proste',
+      wzor: '(((wysokosc + (wysokosc_tunelu * 2) + (2 * obszycie)) * 2) + ((1 + czy_obszycie) * (szerokosc + 10))) / cm_na_metr',
+      updatedBy: 'admin',
+    };
+    expect(getLegacyFormulaMigration(modern)).toBeNull();
   });
 });

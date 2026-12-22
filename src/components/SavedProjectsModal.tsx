@@ -6,12 +6,13 @@ import {
   Clock,
   FileDown,
   FolderOpen,
+  Loader2,
   Search,
   Share2,
   Trash2,
   X,
 } from 'lucide-react';
-import type { SavedProjectRecord, StoreRecord } from '../types/domain';
+import type { SavedProjectRecord, StoreProduct, StoreRecord } from '../types/domain';
 import {
   archiveStoreProject,
   bulkArchiveStoreProjects,
@@ -40,9 +41,20 @@ import {
 } from '../lib/orderWorkflow';
 import { buildSavedProjectShareText, shareOrCopyQuoteText } from '../lib/quoteShare';
 import { restoreSavedLineItem } from '../lib/savedProjectRestore';
+import {
+  buildPreviewFromCartItem,
+  buildPreviewFromSavedProject,
+  type ReconstructedProjectPreview,
+} from '../lib/savedProjectPreview';
+import { getEyeletGatheredRangeCm, getTapeGatheredWidthCm, isDualPrintCurtainConfig } from '../lib/tailorChecks';
+import {
+  SavedProjectSvgRenderer,
+  type CapturedPreviewItem,
+} from './SavedProjectSvgRenderer';
 
 interface SavedProjectsModalProps {
   store: StoreRecord;
+  products?: StoreProduct[];
   uid: string | null;
   isAdmin?: boolean;
   canManage: boolean;
@@ -64,6 +76,7 @@ const FILTER_CHIPS: Array<{ id: SavedProjectFilterId; label: string }> = [
 
 export function SavedProjectsModal({
   store,
+  products = [],
   uid,
   isAdmin = false,
   canManage,
@@ -80,6 +93,11 @@ export function SavedProjectsModal({
   const [bulkArchiving, setBulkArchiving] = useState(false);
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
   const [sharedProjectId, setSharedProjectId] = useState<string | null>(null);
+  const [exportingProjectId, setExportingProjectId] = useState<string | null>(null);
+  const [pendingPdfJob, setPendingPdfJob] = useState<{
+    project: SavedProjectRecord;
+    items: Array<{ id: string; preview: ReconstructedProjectPreview | null }>;
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
@@ -201,94 +219,176 @@ export function SavedProjectsModal({
     }
   };
 
+  const runPdfExportWithCaptured = useCallback(
+    async (p: SavedProjectRecord, captured: Record<string, CapturedPreviewItem>) => {
+      try {
+        const { exportCartToPdf, exportQuoteToPdf } = await import('../lib/pdfExport');
+
+        if (isSavedCartProject(p)) {
+          const restoredProjects = restoreCartFromSavedProject(p).map((proj, idx) => {
+            const cap = captured[`cart_${idx}`];
+            return {
+              ...proj,
+              previewImageDataUrl: cap?.flatDataUrl ?? proj.previewImageDataUrl ?? null,
+              clientPreviewImageDataUrl:
+                cap?.gatheredDataUrl ?? proj.clientPreviewImageDataUrl ?? null,
+            };
+          });
+          await exportCartToPdf({
+            storeName: store.nazwa,
+            storeNumer: store.numer,
+            orderNumber: p.orderNumber,
+            projects: restoredProjects,
+          });
+          return;
+        }
+
+        const isCustom = p.formData?.tryb === 'niestandardowa';
+        const isPillowcase = p.formData?.tryb === 'poszewka';
+        const isShortening = p.formData?.tryb === 'skracanie';
+        const shorteningSide = p.formData?.kierunekSkracania === 'gora' ? 'gora' : 'dol';
+        const notes = String(p.formData?.uwagiKrawcowej ?? '').trim();
+        const cap = captured.single;
+
+        if (isCustom) {
+          const title = String(p.formData?.customTitle ?? '').trim();
+          const dims = String(p.formData?.customDimensions ?? '').trim();
+          const customNote = String(p.formData?.customDescription ?? '').trim();
+          const qty = Math.max(1, Number(p.formData?.iloscZamowienia) || 1);
+          await exportQuoteToPdf({
+            storeName: store.nazwa,
+            storeNumer: store.numer,
+            orderNumber: p.orderNumber,
+            type: p.type,
+            style: p.style,
+            customHeaderBadge: 'USŁUGA NIESTANDARDOWA',
+            customConfigTitle: title || 'Usługa niestandardowa',
+            customFilePrefix: 'niestandardowa',
+            dimensionsSummary: [title, dims, `Ilość: ${qty} szt.`].filter(Boolean).join(' · '),
+            seamstressNotes: [customNote, notes].filter(Boolean).join('\n') || undefined,
+            items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'saved', true)),
+            totalAmount: p.totalAmount,
+            svgElement: null,
+          });
+          return;
+        }
+
+        if (isPillowcase) {
+          const w = Number(p.formData?.szerokosc) || 40;
+          const h = Number(p.formData?.wysokosc) || 40;
+          const qty = Math.max(1, Number(p.formData?.iloscZamowienia) || 1);
+          await exportQuoteToPdf({
+            storeName: store.nazwa,
+            storeNumer: store.numer,
+            orderNumber: p.orderNumber,
+            type: p.type,
+            style: p.style,
+            customHeaderBadge: 'USŁUGA SZYCIA — POSZEWKA NA SUWAK',
+            customConfigTitle: `Konfiguracja: Poszewka na suwak · ${w} × ${h} cm`,
+            customFilePrefix: `poszewka_${w}x${h}`,
+            dimensionsSummary: `Wymiary gotowej poszewki: ${w} × ${h} cm · Ilość: ${qty} szt.`,
+            seamstressNotes: notes || undefined,
+            items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'saved', false)),
+            totalAmount: p.totalAmount,
+            svgElement: cap?.flatSvg ?? null,
+          });
+          return;
+        }
+
+        const isDual = isDualPrintCurtainConfig(
+          p.type,
+          p.style,
+          isShortening ? 'skracanie' : 'szycie'
+        );
+        const flatWidth = Number(p.formData?.szerokosc) || 0;
+        const gatheredRange = isDual ? getEyeletGatheredRangeCm(flatWidth) : null;
+        const reconstructed = buildPreviewFromSavedProject(p, products);
+        const tapeRatio =
+          reconstructed?.kind === 'curtain'
+            ? Number(reconstructed.form.selectedTasmaMarszczaca?.marszczenie) || 2
+            : 2;
+        const tapeGatheredCm =
+          isDual && p.style === 'Taśma'
+            ? getTapeGatheredWidthCm(flatWidth, tapeRatio)
+            : 0;
+
+        const summary =
+          p.formData?.szerokosc && p.formData?.wysokosc
+            ? isShortening
+              ? `Gotowy produkt: ${String(p.formData.szerokosc)} × ${String(p.formData.wysokosc)} cm${
+                  shorteningSide === 'gora'
+                    ? ` · Skracanie od góry (${p.style})`
+                    : ' · Skracanie od dołu'
+                }`
+              : isDual && p.style === 'Taśma' && tapeGatheredCm > 0
+                ? `Szerokość (na płasko): ${String(p.formData.szerokosc)} cm (po zmarszczeniu ok. ${tapeGatheredCm} cm) · Wysokość: ${String(p.formData.wysokosc)} cm`
+                : isDual && gatheredRange
+                  ? `Szerokość (na płasko): ${String(p.formData.szerokosc)} cm (po zmarszczeniu ok. ${gatheredRange.minCm}–${gatheredRange.maxCm} cm) · Wysokość: ${String(p.formData.wysokosc)} cm`
+                  : `Szerokość: ${String(p.formData.szerokosc)} cm · Wysokość: ${String(p.formData.wysokosc)} cm`
+            : `${p.type} · ${p.style}`;
+
+        await exportQuoteToPdf({
+          storeName: store.nazwa,
+          storeNumer: store.numer,
+          orderNumber: p.orderNumber,
+          type: p.type,
+          style: p.style,
+          mode: isShortening ? 'skracanie' : 'szycie',
+          shorteningSide,
+          dimensionsSummary: summary,
+          seamstressNotes: notes || undefined,
+          items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'saved', false)),
+          totalAmount: p.totalAmount,
+          svgElement: cap?.flatSvg ?? null,
+          gatheredSvgElement: isDual ? cap?.gatheredSvg ?? null : null,
+          flatCaption:
+            isDual && flatWidth > 0
+              ? `WIZUALIZACJA DLA KRAWCOWEJ — NA PŁASKO (${flatWidth} cm)`
+              : undefined,
+          gatheredCaption:
+            isDual && p.style === 'Taśma' && tapeGatheredCm > 0
+              ? `WIZUALIZACJA DLA KLIENTA — PO ZMARSZCZENIU (OK. ${tapeGatheredCm} cm)`
+              : isDual && gatheredRange && gatheredRange.minCm > 0
+                ? `WIZUALIZACJA DLA KLIENTA — PO ZMARSZCZENIU (OK. ${gatheredRange.minCm}–${gatheredRange.maxCm} cm)`
+                : undefined,
+        });
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Nie udało się wygenerować pliku PDF.'
+        );
+      } finally {
+        setPendingPdfJob(null);
+        setExportingProjectId(null);
+      }
+    },
+    [products, store.nazwa, store.numer]
+  );
+
   const handleExportPdf = async (p: SavedProjectRecord) => {
-    const { exportCartToPdf, exportQuoteToPdf } = await import('../lib/pdfExport');
+    if (exportingProjectId) return;
+    setExportingProjectId(p.id);
+    setErrorMsg(null);
 
     if (isSavedCartProject(p)) {
-      const restoredProjects = restoreCartFromSavedProject(p);
-      await exportCartToPdf({
-        storeName: store.nazwa,
-        storeNumer: store.numer,
-        orderNumber: p.orderNumber,
-        projects: restoredProjects,
-      });
+      const restored = restoreCartFromSavedProject(p);
+      const items = restored.map((proj, idx) => ({
+        id: `cart_${idx}`,
+        preview: buildPreviewFromCartItem(proj, products),
+      }));
+      if (items.some((x) => x.preview !== null)) {
+        setPendingPdfJob({ project: p, items });
+        return;
+      }
+      await runPdfExportWithCaptured(p, {});
       return;
     }
 
-    const isCustom = p.formData?.tryb === 'niestandardowa';
-    const isPillowcase = p.formData?.tryb === 'poszewka';
-    const isShortening = p.formData?.tryb === 'skracanie';
-    const shorteningSide = p.formData?.kierunekSkracania === 'gora' ? 'gora' : 'dol';
-    const notes = String(p.formData?.uwagiKrawcowej ?? '').trim();
-
-    if (isCustom) {
-      const title = String(p.formData?.customTitle ?? '').trim();
-      const dims = String(p.formData?.customDimensions ?? '').trim();
-      const customNote = String(p.formData?.customDescription ?? '').trim();
-      const qty = Math.max(1, Number(p.formData?.iloscZamowienia) || 1);
-      await exportQuoteToPdf({
-        storeName: store.nazwa,
-        storeNumer: store.numer,
-        orderNumber: p.orderNumber,
-        type: p.type,
-        style: p.style,
-        customHeaderBadge: 'USŁUGA NIESTANDARDOWA',
-        customConfigTitle: title || 'Usługa niestandardowa',
-        customFilePrefix: 'niestandardowa',
-        dimensionsSummary: [title, dims, `Ilość: ${qty} szt.`].filter(Boolean).join(' · '),
-        seamstressNotes: [customNote, notes].filter(Boolean).join('\n') || undefined,
-        items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'saved', true)),
-        totalAmount: p.totalAmount,
-        svgElement: null,
-      });
+    const preview = buildPreviewFromSavedProject(p, products);
+    if (preview) {
+      setPendingPdfJob({ project: p, items: [{ id: 'single', preview }] });
       return;
     }
-
-    if (isPillowcase) {
-      const w = Number(p.formData?.szerokosc) || 40;
-      const h = Number(p.formData?.wysokosc) || 40;
-      const qty = Math.max(1, Number(p.formData?.iloscZamowienia) || 1);
-      await exportQuoteToPdf({
-        storeName: store.nazwa,
-        storeNumer: store.numer,
-        orderNumber: p.orderNumber,
-        type: p.type,
-        style: p.style,
-        customHeaderBadge: 'USŁUGA SZYCIA — POSZEWKA NA SUWAK',
-        customConfigTitle: `Konfiguracja: Poszewka na suwak · ${w} × ${h} cm`,
-        customFilePrefix: `poszewka_${w}x${h}`,
-        dimensionsSummary: `Wymiary gotowej poszewki: ${w} × ${h} cm · Ilość: ${qty} szt.`,
-        seamstressNotes: notes || undefined,
-        items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'saved', false)),
-        totalAmount: p.totalAmount,
-        svgElement: null,
-      });
-      return;
-    }
-
-    const summary =
-      p.formData?.szerokosc && p.formData?.wysokosc
-        ? isShortening
-          ? `Gotowy produkt: ${String(p.formData.szerokosc)} × ${String(p.formData.wysokosc)} cm${
-              shorteningSide === 'gora' ? ` · Skracanie od góry (${p.style})` : ' · Skracanie od dołu'
-            }`
-          : `Szerokość: ${String(p.formData.szerokosc)} cm · Wysokość: ${String(p.formData.wysokosc)} cm`
-        : `${p.type} · ${p.style}`;
-
-    await exportQuoteToPdf({
-      storeName: store.nazwa,
-      storeNumer: store.numer,
-      orderNumber: p.orderNumber,
-      type: p.type,
-      style: p.style,
-      mode: isShortening ? 'skracanie' : 'szycie',
-      shorteningSide,
-      dimensionsSummary: summary,
-      seamstressNotes: notes || undefined,
-      items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'saved', false)),
-      totalAmount: p.totalAmount,
-      svgElement: null,
-    });
+    await runPdfExportWithCaptured(p, {});
   };
 
   return (
@@ -594,11 +694,16 @@ export function SavedProjectsModal({
                     </button>
                     <button
                       type="button"
+                      disabled={exportingProjectId === p.id}
                       onClick={() => void handleExportPdf(p)}
-                      className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg"
-                      title="Pobierz PDF"
+                      className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 disabled:opacity-60 rounded-lg"
+                      title="Pobierz PDF z rysunkiem technicznym"
                     >
-                      <FileDown className="w-4 h-4" />
+                      {exportingProjectId === p.id ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
+                      ) : (
+                        <FileDown className="w-4 h-4" />
+                      )}
                     </button>
                     {canArchive && (
                       <button
@@ -646,6 +751,14 @@ export function SavedProjectsModal({
           )}
         </div>
       </div>
+      {pendingPdfJob && (
+        <SavedProjectSvgRenderer
+          items={pendingPdfJob.items}
+          onReady={(captured) => {
+            void runPdfExportWithCaptured(pendingPdfJob.project, captured);
+          }}
+        />
+      )}
     </div>
   );
 }

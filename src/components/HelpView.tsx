@@ -168,7 +168,10 @@ export function HelpView() {
               , aby zeskanować kod kreskowy aparatem telefonu.
             </li>
             <li>
-              Wpisz szerokość, wysokość oraz liczbę sztuk. Przy <strong className="text-slate-800">Kółkach</strong> kalkulator automatycznie pilnuje parzystej liczby kółek i pełnych paczek, a wybór pomiaru (<strong className="text-slate-800">od górnej krawędzi kółka</strong> / <strong className="text-slate-800">od góry</strong>) zaznacza sposób pomiaru na wizualizacji bez zmiany wysokości tkaniny. Jeśli wymiar przekracza szerokość lub wysokość belki tkaniny, pojawi się wyraźne ostrzeżenie.
+              Wpisz <strong className="text-slate-800">szerokość na płasko</strong>, wysokość oraz liczbę sztuk — dotyczy to wszystkich <strong className="text-slate-800">10 wariantów szycia</strong> (wszystkich 5 stylów Zasłon i wszystkich 5 stylów Firan). Przy Firanach wpis <strong className="text-slate-800">0 cm</strong> w polu obszycia dolnego oznacza fabryczną ołowiankę. Pod wyszukiwarką znajdziesz też pasek <strong className="text-slate-800">Ostatnie</strong> (4 ostatnio używane tkaniny) oraz <strong className="text-slate-800">szybkie wymiary</strong>.
+            </li>
+            <li>
+              Przy <strong className="text-slate-800">Kółkach</strong> kalkulator automatycznie pilnuje parzystej liczby kółek i pełnych paczek. Jeśli wymiar przekracza szerokość lub wysokość belki tkaniny, pojawi się wyraźne ostrzeżenie. Wydruk A4/PDF dla szycia generuje <strong className="text-slate-800">2 strony</strong>: <em>Dla krawcowej</em> (na płasko) oraz <em>Dla klienta</em> (po zmarszczeniu).
             </li>
             <li>
               Kliknij <strong className="text-slate-800">Oblicz wycenę</strong> — możesz kliknąć dowolną podkreśloną cenę lub ilość w kosztorysie, aby ją ręcznie skorygować (zmieniony wiersz podświetli się na żółto).
@@ -391,6 +394,15 @@ export function HelpView() {
           </li>
           <li>
             <strong>Katalog i raport KPI:</strong> w katalogu dostępny jest <strong>Eksport CSV</strong> (kopia zapasowa do Excela) oraz ostrzeżenia o brakujących cenach. Administrator może też wczytać raport KPI i gotowości wszystkich sklepów w panelu <em>Sklepy i dostępy</em>.
+          </li>
+          <li>
+            <strong>Rysunki techniczne w PDF z archiwum:</strong> pobierając PDF z listy <em>Zapisane projekty</em> (także dla zapisanych koszyków i poszewek), aplikacja automatycznie odtwarza czarno-biały rysunek techniczny na podstawie zapisanych wymiarów — bez dodatkowego obciążania bazy.
+          </li>
+          <li>
+            <strong>Ostatnio używane tkaniny i szybkie wymiary:</strong> w kalkulatorze pojawiły się klikalne skróty 4 ostatnich tkanin sklepu oraz typowe wymiary (<em>140×250, 200×250, 300×250, 400×250</em> / docelowe wysokości skracania).
+          </li>
+          <li>
+            <strong>Synchronizacja starych wzorów:</strong> jeśli w bazie znajdują się jeszcze starsze wzory (np. sprzed trybu „na płasko”), w <em>Konfiguratorze wzorów</em> pojawi się żółty pasek z przyciskiem jednorazowej aktualizacji wpisów w Firestore.
           </li>
           <li>
             <strong>Skrót klawiaturowy:</strong> w głównym kalkulatorze kombinacja <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono-num text-[11px]">Ctrl+Enter</kbd> (<kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono-num text-[11px]">⌘+Enter</kbd> na Mac) szybko przelicza wycenę.

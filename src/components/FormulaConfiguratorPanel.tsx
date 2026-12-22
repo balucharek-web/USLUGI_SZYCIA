@@ -40,6 +40,7 @@ import {
   saveGlobalFormulaAdmin,
   saveStoreFormula,
 } from '../services/firestoreService';
+import { getLegacyFormulaMigration } from '../lib/quoteEngine';
 
 const FORMULA_TYPES: FormulaType[] = ['zasłony', 'firany'];
 const FORMULA_STYLES: FormulaStyle[] = ['kółka', 'taśma', 'szelki', 'zabki', 'tunel'];
@@ -706,6 +707,73 @@ export function FormulaConfiguratorPanel({
     }
   };
 
+  const [syncingLegacy, setSyncingLegacy] = useState(false);
+
+  const legacyMigrations = useMemo(() => {
+    const items: Array<{ formula: CalculationFormula; nextWzor: string }> = [];
+    if (isAdmin) {
+      for (const f of globalFormulas) {
+        const nextWzor = getLegacyFormulaMigration(f);
+        if (nextWzor) items.push({ formula: f, nextWzor });
+      }
+    }
+    if (canEdit) {
+      for (const f of storeFormulas) {
+        const nextWzor = getLegacyFormulaMigration(f);
+        if (nextWzor) items.push({ formula: f, nextWzor });
+      }
+    }
+    return items;
+  }, [globalFormulas, storeFormulas, isAdmin, canEdit]);
+
+  const handleSyncLegacyFormulas = async () => {
+    if (legacyMigrations.length === 0 || syncingLegacy) return;
+    setSyncingLegacy(true);
+    setFeedback(null);
+    let updatedCount = 0;
+    try {
+      for (const { formula, nextWzor } of legacyMigrations) {
+        if (formula.scope === 'global') {
+          await saveGlobalFormulaAdmin({
+            id: formula.id,
+            typ: formula.typ,
+            styl: formula.styl,
+            nazwa: formula.nazwa,
+            wzor: nextWzor,
+            active: formula.active !== false,
+            uid,
+          });
+        } else {
+          await saveStoreFormula({
+            storeId: formula.storeId || store.id,
+            id: formula.id,
+            typ: formula.typ,
+            styl: formula.styl,
+            nazwa: formula.nazwa,
+            wzor: nextWzor,
+            uid,
+          });
+        }
+        updatedCount += 1;
+      }
+      await onRefreshFormulas();
+      setFeedback({
+        kind: 'success',
+        text: `Zaktualizowano ${updatedCount} wzorów w bazie do trybu „na płasko” i obsługi ołowianki.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text:
+          err instanceof Error
+            ? `Błąd aktualizacji wzorów: ${err.message}`
+            : 'Nie udało się zaktualizować wzorów w bazie.',
+      });
+    } finally {
+      setSyncingLegacy(false);
+    }
+  };
+
   const suggestedVars = SUGGESTED_VARS_BY_STYLE[filterStyle] || [];
   const canEditCurrentScope = scopeMode === 'global' ? isAdmin : canEdit;
   const activeType = selectedFormula?.typ ?? filterType;
@@ -774,6 +842,35 @@ export function FormulaConfiguratorPanel({
           )}
         </div>
       </div>
+
+      {legacyMigrations.length > 0 && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-950 leading-relaxed">
+              <strong className="font-semibold">
+                Wykryto {legacyMigrations.length}{' '}
+                {legacyMigrations.length === 1
+                  ? 'starszy wzór'
+                  : legacyMigrations.length < 5
+                    ? 'starsze wzory'
+                    : 'starszych wzorów'}{' '}
+                w bazie:
+              </strong>{' '}
+              kalkulator już przelicza je automatycznie po nowemu (na płasko + ołowianka). Kliknij przycisk, aby zaktualizować same wpisy w Firestore i zachować pełną zgodność podglądu.
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={syncingLegacy}
+            onClick={() => void handleSyncLegacyFormulas()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-60 rounded-lg whitespace-nowrap shrink-0 transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingLegacy ? 'animate-spin' : ''}`} />
+            <span>{syncingLegacy ? 'Aktualizuję...' : 'Zaktualizuj wzory w bazie'}</span>
+          </button>
+        </div>
+      )}
 
       {/* Scope + Type + Style Filter Bar */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center gap-4">

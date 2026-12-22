@@ -952,6 +952,7 @@ function AppShell() {
           <SavedProjectsModal
             key={activeStore.id}
             store={activeStore}
+            products={products}
             uid={firebaseUser?.uid || null}
             isAdmin={isAdmin}
             canManage={canManageActiveStore}

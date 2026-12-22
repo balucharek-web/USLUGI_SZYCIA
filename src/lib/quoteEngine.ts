@@ -224,6 +224,18 @@ function normalizeLegacyFormula(formula: CalculationFormula): CalculationFormula
   return formula;
 }
 
+/**
+ * Returns the migrated flat-width / czy_obszycie formula string when `formula`
+ * still holds a recognized legacy expression, or `null` when already up to date.
+ */
+export function getLegacyFormulaMigration(formula: CalculationFormula): string | null {
+  const normalized = normalizeLegacyFormula(formula);
+  if (normalized.wzor !== formula.wzor) {
+    return normalized.wzor;
+  }
+  return null;
+}
+
 export function calculateSewingQuote(params: {
   type: CurtainType;
   style: CurtainStyle;

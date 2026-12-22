@@ -482,12 +482,12 @@ export async function updateStoreAdmin(
 
 async function deleteStoreSubcollectionInBatches(
   storeId: string,
-  subcollection: 'products' | 'formulas' | 'projects' | 'members'
+  subcollection: 'products' | 'formulas' | 'projects' | 'members' | 'adminNotes'
 ): Promise<void> {
   const BATCH_LIMIT = 400;
   const colRef = collection(db, 'stores', storeId, subcollection);
   while (true) {
-    // products, formulas, and projects require where('storeId', '==', storeId) to satisfy firestore.rules
+    // products, formulas, projects, and adminNotes require where('storeId', '==', storeId) to satisfy firestore.rules
     const q =
       subcollection === 'members'
         ? query(colRef, limit(BATCH_LIMIT))
@@ -512,6 +512,7 @@ export async function deleteStoreAdmin(storeId: string): Promise<void> {
       deleteStoreSubcollectionInBatches(storeId, 'formulas'),
       deleteStoreSubcollectionInBatches(storeId, 'projects'),
       deleteStoreSubcollectionInBatches(storeId, 'members'),
+      deleteStoreSubcollectionInBatches(storeId, 'adminNotes'),
     ]);
 
     // Clear orphaned assignedStoreId references on /users docs so deleted store accounts cannot point to a missing store
@@ -1240,6 +1241,70 @@ export async function archiveStoreProject(storeId: string, projectId: string): P
   }
 }
 
+export async function bulkArchiveStoreProjects(
+  storeId: string,
+  projectIds: string[]
+): Promise<number> {
+  if (projectIds.length === 0) return 0;
+  const CHUNK_SIZE = 400;
+  let archived = 0;
+  try {
+    for (let i = 0; i < projectIds.length; i += CHUNK_SIZE) {
+      const chunk = projectIds.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const projectId of chunk) {
+        batch.update(doc(db, 'stores', storeId, 'projects', projectId), {
+          status: 'archived',
+          updatedAt: serverTimestamp(),
+        });
+        archived++;
+      }
+      await batch.commit();
+    }
+    return archived;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `stores/${storeId}/projects`);
+  }
+}
+
+export async function updateStoreProjectWorkflowAdmin(params: {
+  storeId: string;
+  projectId: string;
+  currentFormData: Record<string, unknown>;
+  workflowStatus: 'nowe' | 'w_szyciu' | 'gotowe' | 'odebrane';
+  opisKlienta?: string;
+  pickupDate?: string;
+}): Promise<Record<string, unknown>> {
+  const { storeId, projectId, currentFormData, workflowStatus, opisKlienta, pickupDate } = params;
+  const nextFormData: Record<string, unknown> = {
+    ...currentFormData,
+    workflowStatus,
+  };
+  if (opisKlienta !== undefined) {
+    const clean = clampString(opisKlienta, 60);
+    if (clean) nextFormData.opisKlienta = clean;
+    else delete nextFormData.opisKlienta;
+  }
+  if (pickupDate !== undefined) {
+    const cleanDate = pickupDate.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) nextFormData.pickupDate = cleanDate;
+    else delete nextFormData.pickupDate;
+  }
+  // Respect Firestore rule cap of 40 top-level formData keys
+  const boundedEntries = Object.entries(nextFormData).filter(([, v]) => v !== undefined).slice(0, 40);
+  const safeFormData = Object.fromEntries(boundedEntries);
+
+  try {
+    await updateDoc(doc(db, 'stores', storeId, 'projects', projectId), {
+      formData: safeFormData,
+      updatedAt: serverTimestamp(),
+    });
+    return safeFormData;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `stores/${storeId}/projects/${projectId}`);
+  }
+}
+
 export async function deleteStoreProject(storeId: string, projectId: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'stores', storeId, 'projects', projectId));
@@ -1294,7 +1359,6 @@ export async function saveStoreAdminNote(params: {
   noteKey: AdminFormNoteKey;
   text: string;
   updatedBy: string;
-  exists?: boolean;
 }): Promise<AdminFormNoteRecord> {
   const { storeId, noteKey, updatedBy } = params;
   const cleanText = clampString(params.text, BLUEPRINT_LIMITS.ADMIN_NOTE_MAX);
@@ -1306,9 +1370,8 @@ export async function saveStoreAdminNote(params: {
   const safeUpdatedBy = BLUEPRINT_LIMITS.ID_REGEX.test(updatedBy) ? updatedBy : 'kiosk';
 
   try {
-    const docExists =
-      typeof params.exists === 'boolean' ? params.exists : (await getDoc(ref)).exists();
-    if (docExists) {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
       await updateDoc(ref, {
         text: cleanText,
         updatedBy: safeUpdatedBy,
@@ -1333,6 +1396,33 @@ export async function saveStoreAdminNote(params: {
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function listStoreAdminNotes(storeId: string): Promise<AdminFormNoteRecord[]> {
+  const path = `stores/${storeId}/adminNotes`;
+  try {
+    const q = query(
+      collection(db, 'stores', storeId, 'adminNotes'),
+      where('storeId', '==', storeId),
+      limit(50)
+    );
+    const snap = await withTransientRetry(() => getDocs(q), [400]);
+    return snap.docs
+      .map((d) => {
+        const data = d.data() as Partial<AdminFormNoteRecord>;
+        return {
+          storeId,
+          noteKey: (data.noteKey || d.id) as AdminFormNoteKey,
+          text: typeof data.text === 'string' ? data.text : '',
+          updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : 'kiosk',
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        };
+      })
+      .filter((n) => n.text.trim().length > 0);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
   }
 }
 

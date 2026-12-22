@@ -175,6 +175,7 @@ export interface CartProjectItem {
   previewImageDataUrl?: string | null;
   clientPreviewImageDataUrl?: string | null;
   previewAspectRatio?: number;
+  editDraft?: Record<string, unknown>;
   addedAt: number;
 }
 

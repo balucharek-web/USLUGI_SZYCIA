@@ -32,10 +32,10 @@ export const FORMULA_VARIABLES = [
 
 export const SUGGESTED_VARS_BY_STYLE: Record<string, string[]> = {
   'kółka': ['szerokosc', 'wysokosc', 'obszycie', 'czy_obszycie', 'cm_na_metr', 'kolka_na_metr', 'IloscKolek', 'cenaKolka', 'ilosc_w_paczce'],
-  'taśma': ['szerokosc', 'wysokosc', 'obszycie', 'cm_na_metr', 'rozmiar_tasma', 'marszczenie_tasma'],
+  'taśma': ['szerokosc', 'wysokosc', 'obszycie', 'czy_obszycie', 'cm_na_metr', 'rozmiar_tasma', 'marszczenie_tasma'],
   'szelki': ['szerokosc', 'wysokosc', 'obszycie', 'czy_obszycie', 'cm_na_metr', 'kolka_na_metr', 'szerokosc_szelki', 'wysokosc_szelki', 'typ'],
   'zabki': ['szerokosc', 'wysokosc', 'obszycie', 'czy_obszycie', 'cm_na_metr', 'obszycieGora'],
-  'tunel': ['szerokosc', 'wysokosc', 'obszycie', 'cm_na_metr', 'wysokosc_tunelu'],
+  'tunel': ['szerokosc', 'wysokosc', 'obszycie', 'czy_obszycie', 'cm_na_metr', 'wysokosc_tunelu'],
 };
 
 export interface FormulaFunctionSpec {
@@ -650,15 +650,8 @@ export function simulateFormulaForCalculator(params: {
   const effectiveVars: Record<string, number> = { ...testVars };
   const appliedRules: string[] = [];
 
-  const detected = extractVariablesFromFormula(expr);
-
-  // Rule 1: Firany force obszycie = 0 in quoteEngine.ts (except Kółka, Żabki & Szelki, where 0 = ołowianka and >0 = bottom hem)
-  if (typ === 'firany' && styl !== 'kółka' && styl !== 'zabki' && styl !== 'szelki') {
-    if (effectiveVars.obszycie !== 0 && detected.includes('obszycie')) {
-      appliedRules.push(`Firany: kalkulator wymusza obszycie = 0 cm (zamiast ${effectiveVars.obszycie} cm)`);
-    }
-    effectiveVars.obszycie = 0;
-  }
+  // Rule 1: All sewing styles (including all Firany styles: 0 = ołowianka, >0 = bottom hem) respect obszycie
+  void typ;
   effectiveVars.czy_obszycie = (Number(effectiveVars.obszycie) || 0) > 0 ? 1 : 0;
 
   // Rule 2: Measurement origin (od drążka vs od góry) is informational only — height stays unchanged.
@@ -820,7 +813,6 @@ export function validateFormulaAcrossScenarios(params: {
   }
 
   const baseVars: Record<string, number> = { ...testVars };
-  if (typ === 'firany' && styl !== 'kółka' && styl !== 'zabki' && styl !== 'szelki') baseVars.obszycie = 0;
 
   interface ScenarioDef {
     name: string;

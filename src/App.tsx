@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Building2,
@@ -8,6 +8,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  MessageSquareWarning,
   RefreshCw,
   ShieldCheck,
   ShoppingCart,
@@ -26,25 +27,29 @@ import { PillowcaseWorkspace } from './components/PillowcaseWorkspace';
 import { StorePickerModal } from './components/StorePickerModal';
 import { LoginModal } from './components/LoginModal';
 import { PrintableCartSheet } from './components/PrintableCartSheet';
+import { lazyWithRetry } from './lib/lazyWithRetry';
 import type { TailoringServiceId } from './data/serviceRegistry';
 
-const ProductCatalogPanel = lazy(() =>
+const ProductCatalogPanel = lazyWithRetry(() =>
   import('./components/ProductCatalogPanel').then((m) => ({ default: m.ProductCatalogPanel }))
 );
-const FormulaConfiguratorPanel = lazy(() =>
+const FormulaConfiguratorPanel = lazyWithRetry(() =>
   import('./components/FormulaConfiguratorPanel').then((m) => ({ default: m.FormulaConfiguratorPanel }))
 );
-const StoresAndUsersPanel = lazy(() =>
+const StoresAndUsersPanel = lazyWithRetry(() =>
   import('./components/StoresAndUsersPanel').then((m) => ({ default: m.StoresAndUsersPanel }))
 );
-const SavedProjectsModal = lazy(() =>
+const SavedProjectsModal = lazyWithRetry(() =>
   import('./components/SavedProjectsModal').then((m) => ({ default: m.SavedProjectsModal }))
 );
-const HelpView = lazy(() =>
+const HelpView = lazyWithRetry(() =>
   import('./components/HelpView').then((m) => ({ default: m.HelpView }))
 );
-const ClientCartModal = lazy(() =>
+const ClientCartModal = lazyWithRetry(() =>
   import('./components/ClientCartModal').then((m) => ({ default: m.ClientCartModal }))
+);
+const AdminNotesInboxModal = lazyWithRetry(() =>
+  import('./components/AdminNotesInboxModal').then((m) => ({ default: m.AdminNotesInboxModal }))
 );
 import {
   getStoreMemberRecord,
@@ -63,6 +68,7 @@ import type {
   StoreRecord,
 } from './types/domain';
 import {
+  duplicateCartProjectItem,
   isSavedCartProject,
   loadStoreCartFromStorage,
   restoreCartFromSavedProject,
@@ -132,6 +138,8 @@ function AppShell() {
   const [cartItems, setCartItems] = useState<CartProjectItem[]>([]);
   const [cartModalOpen, setCartModalOpen] = useState(false);
   const [cartOrderNumber, setCartOrderNumber] = useState<string | undefined>(undefined);
+  const [adminInboxOpen, setAdminInboxOpen] = useState(false);
+  const [openAdminNotesCount, setOpenAdminNotesCount] = useState<number | null>(null);
 
   // Track previous auth role so logging in as a store opens the Store Panel cleanly once
   const prevRoleRef = useRef<'guest' | 'store' | 'admin'>('guest');
@@ -370,6 +378,73 @@ function AppShell() {
     [activeStoreId]
   );
 
+  const handleDuplicateCartItem = useCallback(
+    (itemId: string) => {
+      setCartItems((prev) => {
+        const source = prev.find((it) => it.id === itemId);
+        if (!source) return prev;
+        const next = [...prev, duplicateCartProjectItem(source)];
+        if (activeStoreId) saveStoreCartToStorage(activeStoreId, next);
+        return next;
+      });
+    },
+    [activeStoreId]
+  );
+
+  const handleEditCartItem = useCallback(
+    (item: CartProjectItem) => {
+      if (!activeStore) return;
+      const targetService: TailoringServiceId =
+        item.kind === 'niestandardowa'
+          ? 'usluga_niestandardowa'
+          : item.kind === 'poszewka'
+            ? 'poszewka_na_suwak'
+            : item.kind === 'skracanie'
+              ? 'skracanie_gotowca'
+              : 'szycie_zaslon';
+
+      const fd = item.editDraft ? { ...item.editDraft } : {
+        tryb: item.kind,
+        kierunekSkracania: item.shorteningSide || 'dol',
+        uwagiKrawcowej: item.seamstressNotes || '',
+        iloscZamowienia: item.quantity || 1,
+      };
+
+      const syntheticProject: SavedProjectRecord = {
+        id: `cart_edit_${item.id}`,
+        storeId: activeStore.id,
+        orderNumber: cartOrderNumber || '000000',
+        type: item.type,
+        style: item.style,
+        storeName: `${activeStore.numer} ${activeStore.nazwa}`,
+        status: 'active',
+        formData: fd,
+        lineItems: item.lineItems.map((li) => ({
+          referencja: li.referencja || '—',
+          opis: li.opis,
+          cena: li.cenaJednostkowa,
+          ilosc: `${li.ilosc} ${li.jednostka}`,
+          suma: li.suma,
+        })),
+        totalAmount: item.totalAmount,
+        createdBy: firebaseUser?.uid || 'kiosk',
+      };
+
+      // Remove original item so re-adding saves the edited version without duplicating
+      setCartItems((prev) => {
+        const next = prev.filter((it) => it.id !== item.id);
+        if (activeStoreId) saveStoreCartToStorage(activeStoreId, next);
+        return next;
+      });
+
+      setCartModalOpen(false);
+      setActiveService(targetService);
+      setLoadedProject(syntheticProject);
+      setActiveTab('calculator');
+    },
+    [activeStore, activeStoreId, cartOrderNumber, firebaseUser?.uid]
+  );
+
   const handleClearCart = useCallback(() => {
     setCartItems([]);
     setCartOrderNumber(undefined);
@@ -511,18 +586,42 @@ function AppShell() {
           <PWAInstallButton />
           {activeStore && (
             <>
-              {cartItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setCartModalOpen(true)}
-                  className="relative inline-flex items-center justify-center w-8 h-8 border rounded-lg transition-colors text-white bg-emerald-700 hover:bg-emerald-800 border-emerald-700"
-                  title={`Koszyk klienta (${cartItems.length} poz.)`}
-                  aria-label="Koszyk zlecenia klienta"
-                >
-                  <ShoppingCart className="w-4 h-4" />
+              <button
+                type="button"
+                onClick={() => setCartModalOpen(true)}
+                className={`relative inline-flex items-center justify-center w-8 h-8 border rounded-lg transition-colors ${
+                  cartItems.length > 0
+                    ? 'text-white bg-emerald-700 hover:bg-emerald-800 border-emerald-700'
+                    : 'text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 border-slate-200'
+                }`}
+                title={
+                  cartItems.length > 0
+                    ? `Koszyk klienta (${cartItems.length} poz.)`
+                    : 'Koszyk klienta — łącz kilka projektów w jedno zlecenie'
+                }
+                aria-label="Koszyk zlecenia klienta"
+              >
+                <ShoppingCart className="w-4 h-4" />
+                {cartItems.length > 0 && (
                   <span className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-slate-900 text-white text-[10px] font-mono-num font-bold flex items-center justify-center leading-none border border-white">
                     {cartItems.length}
                   </span>
+                )}
+              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setAdminInboxOpen(true)}
+                  className="relative inline-flex items-center justify-center w-8 h-8 text-amber-700 hover:text-amber-950 hover:bg-amber-50 border border-amber-200 hover:border-amber-300 rounded-lg transition-colors"
+                  title="Skrzynka uwag od wszystkich sklepów"
+                  aria-label="Skrzynka uwag od sklepów"
+                >
+                  <MessageSquareWarning className="w-4 h-4" />
+                  {openAdminNotesCount !== null && openAdminNotesCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-amber-600 text-white text-[10px] font-mono-num font-bold flex items-center justify-center leading-none border border-white">
+                      {openAdminNotesCount}
+                    </span>
+                  )}
                 </button>
               )}
               <button
@@ -602,6 +701,7 @@ function AppShell() {
           onSelectService={handleSelectService}
           onSelectTab={setActiveTab}
           onOpenProjects={() => setProjectsModalOpen(true)}
+          onOpenAdminInbox={isAdmin ? () => setAdminInboxOpen(true) : undefined}
         />
 
         {/* Main Content Canvas */}
@@ -641,7 +741,9 @@ function AppShell() {
             >
               <StoresAndUsersPanel
                 stores={stores}
+                globalFormulas={globalFormulas}
                 adminUid={firebaseUser.uid}
+                onOpenAdminInbox={() => setAdminInboxOpen(true)}
                 onRefreshAll={async () => {
                   await loadStoresAndGlobals();
                   await loadStoreScopedData(true);
@@ -771,6 +873,8 @@ function AppShell() {
                 key={activeStore.id}
                 store={activeStore}
                 products={products}
+                globalFormulas={globalFormulas}
+                storeFormulas={storeFormulas}
                 uid={firebaseUser.uid}
                 isAdmin={isAdmin}
                 canEdit={canEditActiveStore}
@@ -888,6 +992,8 @@ function AppShell() {
             isAdmin={isAdmin}
             canManageProjects={canManageActiveStore}
             onUpdateLabel={handleUpdateCartLabel}
+            onDuplicateItem={handleDuplicateCartItem}
+            onEditItem={handleEditCartItem}
             onRemoveItem={handleRemoveCartItem}
             onClearCart={handleClearCart}
             onOrderNumberChange={setCartOrderNumber}
@@ -898,6 +1004,25 @@ function AppShell() {
               }
             }}
             onClose={() => setCartModalOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {/* Admin Notes Inbox Modal (all stores aggregated) */}
+      {adminInboxOpen && isAdmin && (
+        <Suspense fallback={null}>
+          <AdminNotesInboxModal
+            stores={stores}
+            activeStoreId={activeStoreId}
+            onNotesCountChange={setOpenAdminNotesCount}
+            onJumpToStoreNote={(targetStoreId, targetService) => {
+              if (targetStoreId !== activeStoreId) {
+                handleAdminSwitchStore(targetStoreId);
+              }
+              setActiveService(targetService);
+              setActiveTab('calculator');
+            }}
+            onClose={() => setAdminInboxOpen(false)}
           />
         </Suspense>
       )}

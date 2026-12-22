@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BarChart3,
   Building2,
   Check,
   Copy,
@@ -8,13 +9,15 @@ import {
   EyeOff,
   FileUp,
   KeyRound,
+  Loader2,
+  MessageSquareWarning,
   Plus,
   Shield,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
-import type { StoreRecord, UserProfile, UserRole } from '../types/domain';
+import type { CalculationFormula, StoreRecord, UserProfile, UserRole } from '../types/domain';
 import {
   copyStoreDataAdmin,
   createStoreAdmin,
@@ -22,11 +25,18 @@ import {
   importParsedSqlDataAdmin,
   linkStoreLoginAccountAdmin,
   listAllUsersAdmin,
+  listStoreAdminNotes,
+  listStoreFormulas,
+  listStoreProducts,
+  listStoreProjects,
   seedInitialDatabaseAdmin,
   updateStoreAdmin,
   updateUserRoleAndStoreAdmin,
   type SqlImportProgress,
 } from '../services/firestoreService';
+import { formatPln } from '../lib/quoteEngine';
+import { getProjectServiceBucket } from '../lib/orderWorkflow';
+import { evaluateStoreReadiness, type StoreReadinessReport } from '../lib/storeReadiness';
 import {
   buildStoreLoginEmail,
   FIREBASE_PROJECT_ID,
@@ -36,18 +46,42 @@ import { parseSewingSqlDump, type SqlMigrationData } from '../lib/sqlDumpParser'
 
 interface StoresAndUsersPanelProps {
   stores: StoreRecord[];
+  globalFormulas?: CalculationFormula[];
   adminUid: string;
   onRefreshAll: () => Promise<void>;
+  onOpenAdminInbox?: () => void;
+}
+
+interface StoreKpiRow {
+  store: StoreRecord;
+  ordersCount: number;
+  activeOrdersCount: number;
+  totalValue: number;
+  openNotesCount: number;
+  readiness: StoreReadinessReport;
+}
+
+interface AdminKpiSnapshot {
+  generatedAt: string;
+  totalOrders: number;
+  totalValue: number;
+  totalOpenNotes: number;
+  serviceCounts: Record<'szycie' | 'skracanie' | 'poszewka' | 'niestandardowa' | 'koszyk', number>;
+  rows: StoreKpiRow[];
 }
 
 export function StoresAndUsersPanel({
   stores,
+  globalFormulas = [],
   adminUid,
   onRefreshAll,
+  onOpenAdminInbox,
 }: StoresAndUsersPanelProps) {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [kpiLoading, setKpiLoading] = useState(false);
+  const [kpiSnapshot, setKpiSnapshot] = useState<AdminKpiSnapshot | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   // Add Store form
@@ -328,6 +362,71 @@ export function StoresAndUsersPanel({
     }
   };
 
+  const handleLoadKpi = async () => {
+    setKpiLoading(true);
+    setFeedback(null);
+    try {
+      const serviceCounts: AdminKpiSnapshot['serviceCounts'] = {
+        szycie: 0,
+        skracanie: 0,
+        poszewka: 0,
+        niestandardowa: 0,
+        koszyk: 0,
+      };
+      let totalOrders = 0;
+      let totalValue = 0;
+      let totalOpenNotes = 0;
+
+      const rows: StoreKpiRow[] = await Promise.all(
+        stores.map(async (store) => {
+          const [projects, products, storeFormulas, notes] = await Promise.all([
+            listStoreProjects(store.id).catch(() => []),
+            listStoreProducts(store.id).catch(() => []),
+            listStoreFormulas(store.id).catch(() => []),
+            listStoreAdminNotes(store.id).catch(() => []),
+          ]);
+          let storeTotal = 0;
+          let activeCount = 0;
+          for (const p of projects) {
+            storeTotal += Number(p.totalAmount) || 0;
+            if (p.status !== 'archived') activeCount++;
+            serviceCounts[getProjectServiceBucket(p)] += 1;
+          }
+          totalOrders += projects.length;
+          totalValue += storeTotal;
+          totalOpenNotes += notes.length;
+
+          return {
+            store,
+            ordersCount: projects.length,
+            activeOrdersCount: activeCount,
+            totalValue: storeTotal,
+            openNotesCount: notes.length,
+            readiness: evaluateStoreReadiness(products, globalFormulas, storeFormulas),
+          };
+        })
+      );
+
+      rows.sort((a, b) => b.totalValue - a.totalValue || b.ordersCount - a.ordersCount);
+
+      setKpiSnapshot({
+        generatedAt: new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }),
+        totalOrders,
+        totalValue,
+        totalOpenNotes,
+        serviceCounts,
+        rows,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Nie udało się wygenerować raportu KPI.',
+      });
+    } finally {
+      setKpiLoading(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -340,15 +439,27 @@ export function StoresAndUsersPanel({
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={seeding}
-          onClick={() => void handleSeedInitial()}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
-        >
-          <Database className="w-4 h-4" />
-          <span>{seeding ? 'Ładowanie bazy...' : 'Załaduj 14 sklepów + 36 wzorów + cenniki'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenAdminInbox && (
+            <button
+              type="button"
+              onClick={onOpenAdminInbox}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <MessageSquareWarning className="w-4 h-4 text-amber-700" />
+              <span>Skrzynka uwag{kpiSnapshot ? ` (${kpiSnapshot.totalOpenNotes})` : ''}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={seeding}
+            onClick={() => void handleSeedInitial()}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <Database className="w-4 h-4" />
+            <span>{seeding ? 'Ładowanie bazy...' : 'Załaduj 14 sklepów + 36 wzorów + cenniki'}</span>
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -365,6 +476,130 @@ export function StoresAndUsersPanel({
           </button>
         </div>
       )}
+
+      {/* Admin KPI & Store Readiness Dashboard (loaded on demand to protect Firestore quota) */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="w-5 h-5 text-emerald-700" />
+              <h2 className="text-sm font-bold text-slate-900">
+                Podsumowanie KPI i gotowość sklepów
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500">
+              Pobierane na żądanie (oszczędność limitów Firestore) — pokazuje wartość zleceń, braki cen i otwarte uwagi.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={kpiLoading || stores.length === 0}
+            onClick={() => void handleLoadKpi()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            {kpiLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <BarChart3 className="w-3.5 h-3.5" />
+            )}
+            <span>{kpiLoading ? 'Liczenie statystyk...' : kpiSnapshot ? 'Odśwież raport KPI' : 'Wczytaj raport KPI'}</span>
+          </button>
+        </div>
+
+        {kpiSnapshot && (
+          <div className="space-y-4 pt-2 border-t border-slate-100">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                <div className="text-[11px] font-semibold text-slate-500">Łącznie zleceń</div>
+                <div className="text-xl font-mono-num font-bold text-slate-900 mt-0.5">
+                  {kpiSnapshot.totalOrders}
+                </div>
+              </div>
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
+                <div className="text-[11px] font-semibold text-emerald-800">Wartość wycen</div>
+                <div className="text-xl font-mono-num font-bold text-emerald-900 mt-0.5">
+                  {formatPln(kpiSnapshot.totalValue)}
+                </div>
+              </div>
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3">
+                <div className="text-[11px] font-semibold text-amber-800">Otwarte uwagi</div>
+                <div className="text-xl font-mono-num font-bold text-amber-900 mt-0.5">
+                  {kpiSnapshot.totalOpenNotes}
+                </div>
+              </div>
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                <div className="text-[11px] font-semibold text-slate-500">Zaktualizowano</div>
+                <div className="text-xl font-mono-num font-bold text-slate-900 mt-0.5">
+                  {kpiSnapshot.generatedAt}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+              <span className="font-semibold text-slate-500">Rozkład usług:</span>
+              <span className="px-2 py-0.5 rounded-md bg-slate-100">Szycie: <strong className="font-mono-num">{kpiSnapshot.serviceCounts.szycie}</strong></span>
+              <span className="px-2 py-0.5 rounded-md bg-slate-100">Skracanie: <strong className="font-mono-num">{kpiSnapshot.serviceCounts.skracanie}</strong></span>
+              <span className="px-2 py-0.5 rounded-md bg-slate-100">Poszewka: <strong className="font-mono-num">{kpiSnapshot.serviceCounts.poszewka}</strong></span>
+              <span className="px-2 py-0.5 rounded-md bg-slate-100">Niestandardowa: <strong className="font-mono-num">{kpiSnapshot.serviceCounts.niestandardowa}</strong></span>
+              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900">Koszyk: <strong className="font-mono-num">{kpiSnapshot.serviceCounts.koszyk}</strong></span>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="py-2 px-3 text-left font-semibold">Sklep</th>
+                    <th className="py-2 px-3 text-right font-semibold">Zlecenia</th>
+                    <th className="py-2 px-3 text-right font-semibold">Wartość</th>
+                    <th className="py-2 px-3 text-right font-semibold">Uwagi</th>
+                    <th className="py-2 px-3 text-left font-semibold">Gotowość katalogu</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {kpiSnapshot.rows.map((row) => (
+                    <tr key={row.store.id} className="hover:bg-slate-50">
+                      <td className="py-2 px-3 font-medium text-slate-900 whitespace-nowrap">
+                        <span className="font-mono-num font-bold mr-1.5">{row.store.numer}</span>
+                        {row.store.nazwa}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-num text-slate-700">
+                        {row.ordersCount} <span className="text-slate-400">({row.activeOrdersCount} akt.)</span>
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-num font-semibold text-emerald-700 whitespace-nowrap">
+                        {formatPln(row.totalValue)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-num">
+                        {row.openNotesCount > 0 ? (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">
+                            {row.openNotesCount}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">0</span>
+                        )}
+                      </td>
+                      <td className="py-2 px-3">
+                        {row.readiness.status === 'ready' ? (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+                            Gotowy ({row.readiness.totalProducts} poz.)
+                          </span>
+                        ) : row.readiness.status === 'warning' ? (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200 font-semibold">
+                            Uwagi: {row.readiness.issues.length} ({row.readiness.totalProducts} poz.)
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200 font-semibold">
+                            Braki ({row.readiness.issues.map((i) => i.label).join(', ')})
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* SQL Full Database Importer (127_0_0_1.sql) */}
       <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">

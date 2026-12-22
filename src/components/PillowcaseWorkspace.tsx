@@ -136,6 +136,8 @@ export function PillowcaseWorkspace({
   const [activeOrderNumber, setActiveOrderNumber] = useState<string | undefined>(undefined);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
+  const [customerLabel, setCustomerLabel] = useState('');
+  const [pickupDate, setPickupDate] = useState('');
   const [savingProject, setSavingProject] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [duplicateMatches, setDuplicateMatches] = useState<{
@@ -534,6 +536,27 @@ export function PillowcaseWorkspace({
     }
 
     const label = `Poszewka na suwak (${Math.round(numericWidth)}×${Math.round(numericHeight)} cm)`;
+    const editDraft: Record<string, unknown> = {
+      tryb: 'poszewka',
+      szerokosc: Math.round(numericWidth),
+      wysokosc: Math.round(numericHeight),
+      stronaSuwaka: zipperSide,
+      iloscZamowienia: numericQty,
+      uwagiKrawcowej: clampString(notes, BLUEPRINT_LIMITS.UWAGI_MAX),
+      selectedFabricId: selectedFabric?.id || '',
+      selectedFabricRef: selectedFabric?.referencja || '',
+      selectedFabricOpis: clampString(selectedFabric?.opis || '', 160),
+      selectedFabricRozmiar: selectedFabric?.rozmiar || '',
+      selectedFabricCena: selectedFabric?.cena ?? 0,
+      selectedNici: selectedNici.map((n) => ({
+        id: n.id || '',
+        referencja: n.referencja,
+        opis: n.opis,
+        kolor: n.kolor || '',
+        cena: n.cena,
+        qty: n.qty,
+      })),
+    };
     onAddToCart({
       id: `cart_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       label,
@@ -547,6 +570,7 @@ export function PillowcaseWorkspace({
       totalAmount,
       previewImageDataUrl: previewDataUrl,
       previewAspectRatio,
+      editDraft,
       addedAt: Date.now(),
     });
     setCartAddedBanner(`Dodano „${label}” do koszyka klienta.`);
@@ -633,6 +657,9 @@ export function PillowcaseWorkspace({
           cena: n.cena,
           qty: n.qty,
         })),
+        workflowStatus: 'nowe',
+        ...(customerLabel.trim() ? { opisKlienta: clampString(customerLabel, 60) } : {}),
+        ...(/^\d{4}-\d{2}-\d{2}$/.test(pickupDate.trim()) ? { pickupDate: pickupDate.trim() } : {}),
       };
 
       await saveProjectToStore({
@@ -1190,7 +1217,26 @@ export function PillowcaseWorkspace({
                 </div>
               </div>
 
-              {/* 6. Temporary prominent admin note — persisted permanently per store + form in Firestore */}
+              {/* 6. Restored seamstress order notes */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="pillow-uwagi-krawcowej"
+                  className="block text-[11px] font-semibold text-slate-700"
+                >
+                  Uwagi dla krawcowej (na wydruk zlecenia)
+                </label>
+                <textarea
+                  id="pillow-uwagi-krawcowej"
+                  rows={2}
+                  maxLength={BLUEPRINT_LIMITS.UWAGI_MAX}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value.slice(0, BLUEPRINT_LIMITS.UWAGI_MAX))}
+                  placeholder="np. ukryty suwak, dopasować wzór na froncie..."
+                  className="w-full px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white resize-none h-[52px] focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                />
+              </div>
+
+              {/* 7. Persistent diagnostic admin note (auto-expanded when saved note exists) */}
               <AdminNoteField
                 id="pillow-notes-admin"
                 storeId={store.id}
@@ -1198,7 +1244,8 @@ export function PillowcaseWorkspace({
                 scopeLabel="Poszewka na suwak"
                 uid={uid}
                 canClear={Boolean(isAdmin)}
-                textareaClassName="h-[58px]"
+                defaultCollapsedWhenEmpty
+                textareaClassName="h-[52px]"
               />
             </div>
 
@@ -1661,6 +1708,10 @@ export function PillowcaseWorkspace({
             setOrderNumber(val);
             if (duplicateMatches) setDuplicateMatches(null);
           }}
+          customerLabel={customerLabel}
+          onCustomerLabelChange={setCustomerLabel}
+          pickupDate={pickupDate}
+          onPickupDateChange={setPickupDate}
           saving={savingProject}
           canReplaceExisting={Boolean(canManageProjects && uid)}
           duplicateInfo={

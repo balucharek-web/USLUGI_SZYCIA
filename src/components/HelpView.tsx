@@ -374,6 +374,30 @@ export function HelpView() {
         </a>
       </section>
 
+      {/* Nowości i przydatne skróty */}
+      <section className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-5 space-y-2.5 text-xs text-slate-700">
+        <h2 className="text-sm font-bold text-emerald-950">
+          Nowe narzędzia i skróty pracy
+        </h2>
+        <ul className="space-y-1.5 list-disc pl-5 leading-relaxed">
+          <li>
+            <strong>Uwagi dla krawcowej + Uwagi dla admina:</strong> każdy formularz ma ponownie pole uwag drukowanych na zleceniu A4/PDF oraz zwijany przycisk zgłoszenia problemu dla administratora (rozwija się automatycznie, jeśli dana opcja ma zapisaną notatkę). Administrator widzi wszystkie zgłoszenia w oknie <strong>Skrzynka uwag</strong>.
+          </li>
+          <li>
+            <strong>Trwały koszyk klienta:</strong> roboczy koszyk zapisuje się lokalnie w przeglądarce (nie znika po zamknięciu karty). Każdą pozycję możesz teraz <strong>zduplikować</strong> (np. na kolejne okno), <strong>otworzyć do edycji w kalkulatorze</strong> lub <strong>udostępnić</strong> podsumowaniem tekstowym.
+          </li>
+          <li>
+            <strong>Zapisane projekty i filtry:</strong> lista zleceń ma szybkie filtry (<em>Aktywne, W szyciu, Gotowe, Zarchiwizowane, &gt; 6 mies., Koszyk, Poszewka, Niestandardowa</em>), sortowanie, zbiorczą archiwizację zleceń starszych niż 6 miesięcy, generowanie sugerowanego 6-cyfrowego numeru oraz opcjonalną etykietę zlecenia i planowany termin odbioru (nie wpisuj numeru telefonu).
+          </li>
+          <li>
+            <strong>Katalog i raport KPI:</strong> w katalogu dostępny jest <strong>Eksport CSV</strong> (kopia zapasowa do Excela) oraz ostrzeżenia o brakujących cenach. Administrator może też wczytać raport KPI i gotowości wszystkich sklepów w panelu <em>Sklepy i dostępy</em>.
+          </li>
+          <li>
+            <strong>Skrót klawiaturowy:</strong> w głównym kalkulatorze kombinacja <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono-num text-[11px]">Ctrl+Enter</kbd> (<kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono-num text-[11px]">⌘+Enter</kbd> na Mac) szybko przelicza wycenę.
+          </li>
+        </ul>
+      </section>
+
       {/* Lightbox modal for full-screen screenshot zoom */}
       {zoomedImage && (
         <div

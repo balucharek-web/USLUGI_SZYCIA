@@ -18,6 +18,7 @@ interface AdminNoteFieldProps {
   scopeLabel?: string;
   uid: string | null;
   canClear: boolean;
+  defaultCollapsedWhenEmpty?: boolean;
   className?: string;
   textareaClassName?: string;
 }
@@ -42,6 +43,11 @@ function formatNoteTimestamp(ts: unknown): string | null {
   }
 }
 
+function isPermissionDeniedError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err);
+  return raw.toLowerCase().includes('insufficient permissions') || raw.includes('permission-denied');
+}
+
 export function AdminNoteField({
   id,
   storeId,
@@ -49,12 +55,14 @@ export function AdminNoteField({
   scopeLabel,
   uid,
   canClear,
+  defaultCollapsedWhenEmpty = false,
   className = '',
   textareaClassName = 'h-[58px]',
 }: AdminNoteFieldProps) {
   const [savedNote, setSavedNote] = useState<AdminFormNoteRecord | null>(null);
   const [draft, setDraft] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const [expanded, setExpanded] = useState(!defaultCollapsedWhenEmpty);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -97,20 +105,29 @@ export function AdminNoteField({
         if (activeKeyRef.current !== requestKey) return;
         setSavedNote(note);
         setLoaded(true);
+        if (note?.text?.trim()) {
+          setExpanded(true);
+        } else if (defaultCollapsedWhenEmpty && !isDirtyRef.current) {
+          setExpanded(false);
+        }
         if (!isDirtyRef.current) {
           setDraft(note?.text ?? '');
         }
-      } catch {
+      } catch (err) {
         if (activeKeyRef.current !== requestKey) return;
         setLoaded(true);
-        setErrorMsg('Nie udało się pobrać uwag dla admina.');
+        setErrorMsg(
+          isPermissionDeniedError(err)
+            ? 'Brak uprawnień w bazie (wgraj nowe reguły Firestore dla kolekcji adminNotes w projekcie uslugi-szycia).'
+            : 'Nie udało się pobrać uwag dla admina.'
+        );
       } finally {
         if (isManualRefresh && activeKeyRef.current === requestKey) {
           setRefreshing(false);
         }
       }
     },
-    [storeId, noteKey]
+    [defaultCollapsedWhenEmpty, storeId, noteKey]
   );
 
   // Immediately clear stale note when switching store/style, then load fresh note
@@ -120,6 +137,7 @@ export function AdminNoteField({
     setSavedNote(null);
     setDraft('');
     setLoaded(false);
+    setExpanded(!defaultCollapsedWhenEmpty);
     setFeedback(null);
     setErrorMsg(null);
     isDirtyRef.current = false;
@@ -134,7 +152,7 @@ export function AdminNoteField({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [loadNote, storeId, noteKey]);
+  }, [defaultCollapsedWhenEmpty, loadNote, storeId, noteKey]);
 
   const savedText = savedNote?.text ?? '';
   const trimmedDraft = draft.trim();
@@ -162,7 +180,6 @@ export function AdminNoteField({
         noteKey,
         text: trimmedDraft,
         updatedBy: uid || 'kiosk',
-        exists: Boolean(savedNote),
       });
       if (activeKeyRef.current === targetKey) {
         setSavedNote(updatedRecord);
@@ -171,10 +188,14 @@ export function AdminNoteField({
         setFeedback('saved');
         scheduleClearFeedback();
       }
-    } catch {
+    } catch (err) {
       if (activeKeyRef.current === targetKey) {
         setFeedback('error');
-        setErrorMsg('Nie udało się zapisać uwagi.');
+        setErrorMsg(
+          isPermissionDeniedError(err)
+            ? 'Brak uprawnień w bazie — opublikuj zaktualizowane reguły Firestore (adminNotes) w projekcie uslugi-szycia.'
+            : 'Nie udało się zapisać uwagi.'
+        );
       }
     } finally {
       setSaving(false);
@@ -219,6 +240,21 @@ export function AdminNoteField({
       void handleSave();
     }
   };
+
+  if (defaultCollapsedWhenEmpty && !expanded && !hasSavedNote && !draft.trim() && !errorMsg) {
+    return (
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 hover:text-amber-950 bg-amber-50 hover:bg-amber-100 border border-amber-200/90 rounded-lg px-2.5 py-1 transition-colors"
+        >
+          <MessageSquareWarning className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          <span>Zgłoś uwagę dla admina{scopeLabel ? ` · ${scopeLabel}` : ''}</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div

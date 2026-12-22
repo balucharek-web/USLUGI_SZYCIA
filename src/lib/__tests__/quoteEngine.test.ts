@@ -281,16 +281,26 @@ describe('SafeMathParser & formula migration', () => {
     });
     expect(simRod.calculatorValue).toBeCloseTo(2.75, 2);
 
-    // Firany force obszycie = 0
-    const simFirana = simulateFormulaForCalculator({
+    // All Firany styles now respect obszycie (0 = ołowianka, >0 = bottom hem) and compute czy_obszycie automatically
+    const simFiranaWithHem = simulateFormulaForCalculator({
       expr: '(szerokosc + obszycie * 2) / cm_na_metr',
       typ: 'firany',
       styl: 'taśma',
       formulaKey: 'ilosc_tkaniny',
       testVars: baseVars,
     });
-    expect(simFirana.calculatorValue).toBeCloseTo(1.4, 2);
-    expect(simFirana.appliedRules.some((r) => r.includes('obszycie = 0'))).toBe(true);
+    expect(simFiranaWithHem.calculatorValue).toBeCloseTo(1.5, 2);
+    expect(simFiranaWithHem.effectiveVars.czy_obszycie).toBe(1);
+
+    const simFiranaOlowianka = simulateFormulaForCalculator({
+      expr: '(szerokosc + czy_obszycie * 10) / cm_na_metr',
+      typ: 'firany',
+      styl: 'tunel',
+      formulaKey: 'szycie_proste',
+      testVars: { ...baseVars, obszycie: 0 },
+    });
+    expect(simFiranaOlowianka.calculatorValue).toBeCloseTo(1.4, 2);
+    expect(simFiranaOlowianka.effectiveVars.czy_obszycie).toBe(0);
 
     // Multi-scenario validation warns on division by zero at boundary and on negative outputs
     const divZeroReport = validateFormulaAcrossScenarios({
@@ -681,10 +691,12 @@ describe('calculateSewingQuote', () => {
     }
 
     expect(isDualPrintCurtainConfig('Firany', 'Kółka', 'szycie')).toBe(true);
-    expect(isDualPrintCurtainConfig('Firany', 'Tunel', 'szycie')).toBe(false);
+    expect(isDualPrintCurtainConfig('Firany', 'Tunel', 'szycie')).toBe(true);
+    expect(isDualPrintCurtainConfig('Firany', 'Taśma', 'szycie')).toBe(true);
     expect(isDualPrintCurtainConfig('Firany', 'Kółka', 'skracanie')).toBe(false);
     expect(usesBottomHemField('Firany', 'Kółka', 'szycie')).toBe(true);
-    expect(usesBottomHemField('Firany', 'Tunel', 'szycie')).toBe(false);
+    expect(usesBottomHemField('Firany', 'Tunel', 'szycie')).toBe(true);
+    expect(usesBottomHemField('Firany', 'Taśma', 'szycie')).toBe(true);
     expect(usesBottomHemField('Firany', 'Kółka', 'skracanie')).toBe(false);
 
     const boltWarning = checkFabricBoltLimits({
@@ -749,9 +761,9 @@ describe('calculateSewingQuote', () => {
     }
 
     expect(isDualPrintCurtainConfig('Firany', 'Żabki', 'szycie')).toBe(true);
-    expect(isDualPrintCurtainConfig('Firany', 'Tunel', 'szycie')).toBe(false);
+    expect(isDualPrintCurtainConfig('Firany', 'Tunel', 'szycie')).toBe(true);
     expect(usesBottomHemField('Firany', 'Żabki', 'szycie')).toBe(true);
-    expect(usesBottomHemField('Firany', 'Tunel', 'szycie')).toBe(false);
+    expect(usesBottomHemField('Firany', 'Tunel', 'szycie')).toBe(true);
 
     const boltWarning = checkFabricBoltLimits({
       type: 'Firany',
@@ -865,6 +877,155 @@ describe('calculateSewingQuote', () => {
     });
     expect(boltWarning?.severity).toBe('warning');
     expect(boltWarning?.requiredCm).toBe(305);
+  });
+
+  it('calculates Firany · Taśma using flat width and optional bottom hem (0 = ołowianka), and normalizes legacy global and Mikołów formulas', () => {
+    const firana300 = STORE_PRODUCTS.find((p) => p.category === 'firany' && p.rozmiar === '300')!;
+    const tape5cm = STORE_PRODUCTS.find((p) => p.category === 'tasmymarszczace')!;
+    const legacyGlobalTasma: CalculationFormula[] = [
+      { id: 'old_t1', scope: 'global', typ: 'firany', styl: 'taśma', nazwa: 'ilosc_tkaniny', wzor: '((szerokosc * marszczenie_tasma) + 10) / cm_na_metr', active: true, updatedBy: 'u' },
+      { id: 'old_t2', scope: 'global', typ: 'firany', styl: 'taśma', nazwa: 'tasma_marszczaca', wzor: '((szerokosc * marszczenie_tasma) + 10) / cm_na_metr', active: true, updatedBy: 'u' },
+      { id: 'old_t3', scope: 'global', typ: 'firany', styl: 'taśma', nazwa: 'wszycie_tasmy', wzor: '(((szerokosc * marszczenie_tasma) + 10) * 2) / cm_na_metr', active: true, updatedBy: 'u' },
+      { id: 'old_t4', scope: 'global', typ: 'firany', styl: 'taśma', nazwa: 'szycie_proste', wzor: '((wysokosc + (rozmiar_tasma * 2)) * 2) / cm_na_metr', active: true, updatedBy: 'u' },
+    ];
+    const legacyMikolowTasma: CalculationFormula[] = [
+      { id: 'sf_firany_tasma_szycie_proste', scope: 'store', storeId: 'store_038', typ: 'firany', styl: 'taśma', nazwa: 'szycie_proste', wzor: '((wysokosc + rozmiar_tasma) * 2) / cm_na_metr', active: true, updatedBy: 'u' },
+      { id: 'sf_firany_tasma_wszycie_tasmy', scope: 'store', storeId: 'store_038', typ: 'firany', styl: 'taśma', nazwa: 'wszycie_tasmy', wzor: '(szerokosc * 2) / cm_na_metr', active: true, updatedBy: 'u' },
+    ];
+
+    for (const [gf, sf, expectedOlowSzycie, expectedHemSzycie] of [
+      [GLOBAL_FORMULAS, [], 5.2, 8.5],
+      [legacyGlobalTasma, [], 5.2, 8.5],
+      [legacyGlobalTasma, legacyMikolowTasma, 5.1, 8.4],
+    ] as [CalculationFormula[], CalculationFormula[], number, number][]) {
+      const olowianka = calculateSewingQuote({
+        type: 'Firany',
+        style: 'Taśma',
+        form: makeBaseForm({
+          selectedFabric: firana300,
+          selectedTasmaMarszczaca: { ...tape5cm, rozmiar: '5', marszczenie: 2 },
+          szerokosc: 300,
+          wysokosc: 250,
+          obszycie: 0,
+        }),
+        products: STORE_PRODUCTS,
+        globalFormulas: gf,
+        storeFormulas: sf,
+      });
+
+      expect(olowianka.warnings).toEqual([]);
+      expect(olowianka.formulaResults.ilosc_tkaniny).toBeCloseTo(3.1, 5);
+      expect(olowianka.formulaResults.tasma_marszczaca).toBeCloseTo(3.1, 5);
+      expect(olowianka.formulaResults.wszycie_tasmy).toBeCloseTo(6.2, 5);
+      expect(olowianka.formulaResults.szycie_proste).toBeCloseTo(expectedOlowSzycie, 5);
+
+      const withHem = calculateSewingQuote({
+        type: 'Firany',
+        style: 'Taśma',
+        form: makeBaseForm({
+          selectedFabric: firana300,
+          selectedTasmaMarszczaca: { ...tape5cm, rozmiar: '5', marszczenie: 2 },
+          szerokosc: 300,
+          wysokosc: 250,
+          obszycie: 5,
+        }),
+        products: STORE_PRODUCTS,
+        globalFormulas: gf,
+        storeFormulas: sf,
+      });
+
+      expect(withHem.warnings).toEqual([]);
+      expect(withHem.formulaResults.ilosc_tkaniny).toBeCloseTo(3.1, 5);
+      expect(withHem.formulaResults.wszycie_tasmy).toBeCloseTo(6.2, 5);
+      expect(withHem.formulaResults.szycie_proste).toBeCloseTo(expectedHemSzycie, 5);
+    }
+
+    expect(isDualPrintCurtainConfig('Firany', 'Taśma', 'szycie')).toBe(true);
+    expect(isDualPrintCurtainConfig('Firany', 'Taśma', 'skracanie')).toBe(false);
+    expect(usesBottomHemField('Firany', 'Taśma', 'szycie')).toBe(true);
+    expect(usesBottomHemField('Firany', 'Taśma', 'skracanie')).toBe(false);
+
+    const boltWarning = checkFabricBoltLimits({
+      type: 'Firany',
+      style: 'Taśma',
+      form: makeBaseForm({
+        selectedFabric: firana300,
+        selectedTasmaMarszczaca: { ...tape5cm, rozmiar: '5', marszczenie: 2 },
+        szerokosc: 300,
+        wysokosc: 290,
+        zawieszenie: 'gora',
+        obszycie: 5,
+      }),
+    });
+    expect(boltWarning?.severity).toBe('warning');
+    expect(boltWarning?.requiredCm).toBe(305);
+  });
+
+  it('calculates Firany · Tunel using flat width and optional bottom hem (0 = ołowianka), and normalizes legacy Firestore formulas', () => {
+    const firana300 = STORE_PRODUCTS.find((p) => p.category === 'firany' && p.rozmiar === '300')!;
+    const legacyFiranyTunel: CalculationFormula[] = [
+      { id: 'old_tu1', scope: 'global', typ: 'firany', styl: 'tunel', nazwa: 'ilosc_tkaniny', wzor: '(szerokosc + 10) / cm_na_metr', active: true, updatedBy: 'u' },
+      { id: 'old_tu2', scope: 'global', typ: 'firany', styl: 'tunel', nazwa: 'szycie_proste', wzor: '(((wysokosc + (wysokosc_tunelu * 2)) * 2) + (szerokosc + 10)) / cm_na_metr', active: true, updatedBy: 'u' },
+    ];
+
+    for (const formulaSet of [GLOBAL_FORMULAS, legacyFiranyTunel]) {
+      const olowianka = calculateSewingQuote({
+        type: 'Firany',
+        style: 'Tunel',
+        form: makeBaseForm({
+          selectedFabric: firana300,
+          szerokosc: 300,
+          wysokosc: 250,
+          wysokoscTunelu: 8,
+          obszycie: 0,
+        }),
+        products: STORE_PRODUCTS,
+        globalFormulas: formulaSet,
+        storeFormulas: [],
+      });
+
+      expect(olowianka.warnings).toEqual([]);
+      expect(olowianka.formulaResults.ilosc_tkaniny).toBeCloseTo(3.1, 5);
+      expect(olowianka.formulaResults.szycie_proste).toBeCloseTo(8.42, 5);
+
+      const withHem = calculateSewingQuote({
+        type: 'Firany',
+        style: 'Tunel',
+        form: makeBaseForm({
+          selectedFabric: firana300,
+          szerokosc: 300,
+          wysokosc: 250,
+          wysokoscTunelu: 8,
+          obszycie: 5,
+        }),
+        products: STORE_PRODUCTS,
+        globalFormulas: formulaSet,
+        storeFormulas: [],
+      });
+
+      expect(withHem.warnings).toEqual([]);
+      expect(withHem.formulaResults.ilosc_tkaniny).toBeCloseTo(3.1, 5);
+      expect(withHem.formulaResults.szycie_proste).toBeCloseTo(11.72, 5);
+    }
+
+    expect(isDualPrintCurtainConfig('Firany', 'Tunel', 'szycie')).toBe(true);
+    expect(isDualPrintCurtainConfig('Firany', 'Tunel', 'skracanie')).toBe(false);
+    expect(usesBottomHemField('Firany', 'Tunel', 'szycie')).toBe(true);
+    expect(usesBottomHemField('Firany', 'Tunel', 'skracanie')).toBe(false);
+
+    const boltWarning = checkFabricBoltLimits({
+      type: 'Firany',
+      style: 'Tunel',
+      form: makeBaseForm({
+        selectedFabric: firana300,
+        szerokosc: 300,
+        wysokosc: 280,
+        wysokoscTunelu: 8,
+        obszycie: 5,
+      }),
+    });
+    expect(boltWarning?.severity).toBe('warning');
+    expect(boltWarning?.requiredCm).toBe(306);
   });
 
   it('calculates Zasłony · Tunel with 2x tunnel height and warns when bottom hem or tunnel height is empty or zero', () => {

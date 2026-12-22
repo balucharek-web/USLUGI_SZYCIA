@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Calculator,
+  Check,
   FileDown,
   Loader2,
   Minus,
@@ -13,12 +14,14 @@ import {
   Save,
   ScanBarcode,
   Search,
+  Share2,
   ShoppingCart,
   Sparkles,
   Trash2,
   Undo2,
   X,
 } from 'lucide-react';
+import { buildSingleQuoteShareText, shareOrCopyQuoteText } from '../lib/quoteShare';
 import {
   BLUEPRINT_LIMITS,
   buildCalculatorAdminNoteKey,
@@ -271,6 +274,9 @@ export function CalculatorWorkspace({
   // Save project modal state
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
+  const [customerLabel, setCustomerLabel] = useState('');
+  const [pickupDate, setPickupDate] = useState('');
+  const [shareDone, setShareDone] = useState<'shared' | 'copied' | null>(null);
   const [savingProject, setSavingProject] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [activeOrderNumber, setActiveOrderNumber] = useState<string | undefined>(undefined);
@@ -1048,6 +1054,21 @@ export function CalculatorWorkspace({
     onScan: (code) => handleBarcodeScan(code, 'usb'),
   });
 
+  // Keyboard shortcut: Ctrl+Enter / Cmd+Enter submits the calculator form quickly on desktop counters
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !saveModalOpen && !scannerOpen) {
+        const formEl = document.getElementById('calculator-main-form') as HTMLFormElement | null;
+        if (formEl) {
+          e.preventDefault();
+          formEl.requestSubmit();
+        }
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [saveModalOpen, scannerOpen]);
+
   const handleReset = () => {
     const hasAnythingToUndo = Boolean(
       type ||
@@ -1257,6 +1278,29 @@ export function CalculatorWorkspace({
         ? `${snapType} — skracanie (${snapForm.szerokosc || '—'}×${snapForm.wysokosc || '—'} cm)`
         : `${snapType} · ${snapStyle} (${snapForm.szerokosc || '—'}×${snapForm.wysokosc || '—'} cm)`;
 
+      const editDraft: Record<string, unknown> = {
+        tryb: snapForm.tryb,
+        kierunekSkracania: snapForm.kierunekSkracania,
+        szerokosc: Number(snapForm.szerokosc) || 0,
+        wysokosc: Number(snapForm.wysokosc) || 0,
+        obszycie: Number(snapForm.obszycie) || 0,
+        obszycieGora: Number(snapForm.obszycieGora) || 0,
+        szerokoscSzelki: Number(snapForm.szerokoscSzelki) || 0,
+        wysokoscSzelki: Number(snapForm.wysokoscSzelki) || 0,
+        wysokoscTunelu: Number(snapForm.wysokoscTunelu) || 0,
+        zawieszenie: snapForm.zawieszenie,
+        pomiarKolka: snapForm.pomiarKolka,
+        kryza: snapForm.kryza,
+        uwagiKrawcowej: notes,
+        iloscZamowienia: Math.max(1, Math.round(Number(snapForm.iloscZamowienia) || 1)),
+        fabricRef: snapForm.selectedFabric?.referencja || '',
+        readyMadeRef: snapForm.selectedReadyMade?.referencja || '',
+        kolkaRef: snapForm.selectedKolka?.referencja || '',
+        tasmaKolkaRef: snapForm.selectedTasmaKolka?.referencja || '',
+        tasmaMarszczacaRef: snapForm.selectedTasmaMarszczaca?.referencja || '',
+        selectedNici: snapForm.selectedNici,
+      };
+
       const newCartItem: CartProjectItem = {
         id: `cart_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
         label: defaultLabel,
@@ -1272,6 +1316,7 @@ export function CalculatorWorkspace({
         previewImageDataUrl: snapshot?.dataUrl ?? null,
         clientPreviewImageDataUrl: clientSnapshot?.dataUrl ?? null,
         previewAspectRatio: snapshot?.aspectRatio,
+        editDraft,
         addedAt: Date.now(),
       };
 
@@ -1356,6 +1401,9 @@ export function CalculatorWorkspace({
           tasmaKolkaRef: snapForm.selectedTasmaKolka?.referencja || '',
           tasmaMarszczacaRef: snapForm.selectedTasmaMarszczaca?.referencja || '',
           selectedNici: snapForm.selectedNici,
+          workflowStatus: 'nowe',
+          ...(customerLabel.trim() ? { opisKlienta: clampString(customerLabel, 60) } : {}),
+          ...(/^\d{4}-\d{2}-\d{2}$/.test(pickupDate.trim()) ? { pickupDate: pickupDate.trim() } : {}),
         },
         lineItems: quoteItems.map((item) => ({
           referencja: item.referencja,
@@ -1372,6 +1420,8 @@ export function CalculatorWorkspace({
       });
       setActiveOrderNumber(cleanNum);
       setOrderNumber('');
+      setCustomerLabel('');
+      setPickupDate('');
       setDuplicateMatches(null);
       setSaveModalOpen(false);
       setSaveFeedback({
@@ -1388,7 +1438,7 @@ export function CalculatorWorkspace({
         kind: 'error',
         text:
           rawMsg.includes('Missing or insufficient permissions') || rawMsg.includes('permission-denied')
-            ? 'Brak uprawnień w bazie Firebase (uslugi-szycia) — opublikuj zaktualizowany plik firestore.rules w Firebase Console (Firestore → Rules → Publish).'
+            ? 'Brak uprawnień w bazie Firebase (uslugi-szycia) — opublikuj zaktualizowany plik firestore.rules w Firebase Console (Firestore → Security → Rules → Publish).'
             : rawMsg || 'Nie udało się zapisać projektu.',
       });
     } finally {
@@ -1526,6 +1576,7 @@ export function CalculatorWorkspace({
         {/* Column 1: Configuration Form (pinned footer, internal scroll when many options appear) */}
         <section className="no-print bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col overflow-hidden lg:h-full lg:min-h-0">
           <form
+            id="calculator-main-form"
             onSubmit={(e) => {
               e.preventDefault();
               handleCalculate();
@@ -2782,7 +2833,31 @@ export function CalculatorWorkspace({
                 </div>
               </div>
 
-              {/* Temporary prominent admin note — persisted separately per store + mode + type + style */}
+              {/* Restored seamstress order notes (saved with order & printed on A4/PDF) */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="calc-uwagi-krawcowej"
+                  className="block text-[11px] font-semibold text-slate-700"
+                >
+                  Uwagi dla krawcowej (na wydruk zlecenia)
+                </label>
+                <textarea
+                  id="calc-uwagi-krawcowej"
+                  rows={2}
+                  maxLength={BLUEPRINT_LIMITS.UWAGI_MAX}
+                  value={form.uwagiKrawcowej}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      uwagiKrawcowej: e.target.value.slice(0, BLUEPRINT_LIMITS.UWAGI_MAX),
+                    }))
+                  }
+                  placeholder="np. obszyć boki nicią nr 104, zostawić dłuższy szew u dołu..."
+                  className="w-full px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white resize-none h-[54px] focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                />
+              </div>
+
+              {/* Persistent diagnostic admin note (auto-expanded when saved note exists) */}
               <AdminNoteField
                 id="calc-uwagi-admin"
                 storeId={store.id}
@@ -2794,8 +2869,8 @@ export function CalculatorWorkspace({
                 }
                 uid={uid}
                 canClear={Boolean(isAdmin)}
-                className="lg:flex-1 lg:min-h-[76px] lg:max-h-[190px]"
-                textareaClassName="h-[64px] lg:h-full lg:flex-1 lg:min-h-[42px]"
+                defaultCollapsedWhenEmpty
+                textareaClassName="h-[52px]"
               />
             </div>
 
@@ -2934,6 +3009,48 @@ export function CalculatorWorkspace({
                       <FileDown className="w-3.5 h-3.5" />
                     )}
                     <span>{exportingPdf ? 'Generuję...' : 'PDF'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const snapType = calculatedSnapshot?.type ?? type;
+                      const snapStyle = calculatedSnapshot?.style ?? style;
+                      const snapForm = calculatedSnapshot?.form ?? form;
+                      if (!snapType || !snapStyle) return;
+                      const text = buildSingleQuoteShareText({
+                        storeNumer: store.numer,
+                        storeName: store.nazwa,
+                        orderNumber: activeOrderNumber,
+                        serviceLabel: `${snapForm.tryb === 'skracanie' ? 'Skracanie' : 'Szycie'} · ${snapType} · ${snapStyle}`,
+                        dimensionsSummary: buildDimensionsSummary(),
+                        items: quoteItems.map((li) => ({
+                          opis: li.opis,
+                          iloscLabel: formatLineItemQuantity(li),
+                          suma: li.suma,
+                        })),
+                        totalAmount,
+                        pickupDate: pickupDate || undefined,
+                        notes: form.uwagiKrawcowej,
+                      });
+                      void shareOrCopyQuoteText(text).then(
+                        (res) => {
+                          setShareDone(res);
+                          window.setTimeout(() => setShareDone(null), 2200);
+                        },
+                        () => {
+                          // User canceled share
+                        }
+                      );
+                    }}
+                    className="min-h-[36px] inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                    title="Udostępnij lub skopiuj podsumowanie wyceny dla klienta"
+                  >
+                    {shareDone ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-700" />
+                    ) : (
+                      <Share2 className="w-3.5 h-3.5" />
+                    )}
+                    <span className="hidden sm:inline">{shareDone === 'copied' ? 'Skopiowano' : 'Udostępnij'}</span>
                   </button>
                   <button
                     type="button"
@@ -3274,6 +3391,10 @@ export function CalculatorWorkspace({
               setDuplicateMatches(null);
             }
           }}
+          customerLabel={customerLabel}
+          onCustomerLabelChange={setCustomerLabel}
+          pickupDate={pickupDate}
+          onPickupDateChange={setPickupDate}
           saving={savingProject}
           canReplaceExisting={Boolean(canManageProjects && uid)}
           duplicateInfo={

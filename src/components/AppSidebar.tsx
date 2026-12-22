@@ -3,6 +3,7 @@ import {
   Building2,
   FolderOpen,
   LayoutGrid,
+  MessageSquareWarning,
   Package,
   SlidersHorizontal,
   X,
@@ -29,6 +30,7 @@ interface AppSidebarProps {
   onSelectService: (serviceId: TailoringServiceId) => void;
   onSelectTab: (tab: AppSectionTab) => void;
   onOpenProjects: () => void;
+  onOpenAdminInbox?: () => void;
 }
 
 /**
@@ -47,6 +49,7 @@ export function AppSidebar({
   onSelectService,
   onSelectTab,
   onOpenProjects,
+  onOpenAdminInbox,
 }: AppSidebarProps) {
   useEffect(() => {
     if (!open) return;
@@ -244,6 +247,19 @@ export function AppSidebar({
                   </button>
                 );
               })}
+              {isAdmin && onOpenAdminInbox && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenAdminInbox();
+                    onClose();
+                  }}
+                  className="w-full min-h-[40px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-amber-900 hover:bg-amber-50 transition-colors whitespace-nowrap"
+                >
+                  <MessageSquareWarning className="w-4 h-4 shrink-0 text-amber-600" />
+                  <span className="truncate">Skrzynka uwag</span>
+                </button>
+              )}
             </div>
           )}
         </nav>

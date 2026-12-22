@@ -253,7 +253,7 @@ export function isDualPrintCurtainConfig(
   tryb?: string
 ): boolean {
   if (tryb === 'skracanie') return false;
-  if (type === 'Zasłony') {
+  if (type === 'Zasłony' || type === 'Firany') {
     return (
       style === 'Kółka' ||
       style === 'Żabki' ||
@@ -262,15 +262,12 @@ export function isDualPrintCurtainConfig(
       style === 'Tunel'
     );
   }
-  if (type === 'Firany') {
-    return style === 'Kółka' || style === 'Żabki' || style === 'Szelki';
-  }
   return false;
 }
 
 /**
  * Returns true when the bottom hem field (`obszycie`) applies to the current configuration.
- * For Firany · Kółka, Żabki & Szelki, `0 cm` represents a factory lead-weighted bottom (ołowianka).
+ * For Firany (all sewing styles), `0 cm` represents a factory lead-weighted bottom (ołowianka).
  */
 export function usesBottomHemField(
   type: CurtainType | null | undefined,
@@ -278,10 +275,17 @@ export function usesBottomHemField(
   tryb?: string
 ): boolean {
   if (tryb === 'skracanie') return false;
-  return (
-    type === 'Zasłony' ||
-    (type === 'Firany' && (style === 'Kółka' || style === 'Żabki' || style === 'Szelki'))
-  );
+  if (type === 'Zasłony') return true;
+  if (type === 'Firany') {
+    return (
+      style === 'Kółka' ||
+      style === 'Żabki' ||
+      style === 'Szelki' ||
+      style === 'Taśma' ||
+      style === 'Tunel'
+    );
+  }
+  return false;
 }
 
 /**
@@ -393,8 +397,7 @@ export function checkFabricBoltLimits(params: {
     }
 
     const bottomHemAllowance =
-      (style === 'Kółka' || style === 'Żabki' || style === 'Szelki') &&
-      (Number(form.obszycie) || 0) > 0
+      usesBottomHemField(type, style, form.tryb) && (Number(form.obszycie) || 0) > 0
         ? (Number(form.obszycie) || 0) * 2
         : 0;
     const totalAllowance = Math.round((topAllowance + bottomHemAllowance) * 10) / 10;

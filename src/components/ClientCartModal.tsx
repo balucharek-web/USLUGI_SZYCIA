@@ -1,12 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   FileDown,
   Loader2,
+  Pencil,
   Plus,
   Printer,
   Save,
+  Share2,
   ShoppingCart,
   Trash2,
   X,
@@ -23,6 +27,7 @@ import {
   odmianaProjekt,
   serializeCartForFirestore,
 } from '../lib/cartHelpers';
+import { buildCartShareText, shareOrCopyQuoteText } from '../lib/quoteShare';
 import {
   extractTimestampMillis,
   findStoreProjectsByOrderNumber,
@@ -38,6 +43,8 @@ interface ClientCartModalProps {
   isAdmin?: boolean;
   canManageProjects: boolean;
   onUpdateLabel: (itemId: string, label: string) => void;
+  onDuplicateItem?: (itemId: string) => void;
+  onEditItem?: (item: CartProjectItem) => void;
   onRemoveItem: (itemId: string) => void;
   onClearCart: () => void;
   onOrderNumberChange?: (orderNumber: string | undefined) => void;
@@ -53,6 +60,8 @@ export function ClientCartModal({
   isAdmin = false,
   canManageProjects,
   onUpdateLabel,
+  onDuplicateItem,
+  onEditItem,
   onRemoveItem,
   onClearCart,
   onOrderNumberChange,
@@ -67,6 +76,9 @@ export function ClientCartModal({
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [orderNumber, setOrderNumber] = useState(initialOrderNumber || '');
   const [activeOrderNumber, setActiveOrderNumber] = useState<string | undefined>(initialOrderNumber);
+  const [customerLabel, setCustomerLabel] = useState('');
+  const [pickupDate, setPickupDate] = useState('');
+  const [shareDone, setShareDone] = useState<'shared' | 'copied' | null>(null);
   const [saving, setSaving] = useState(false);
   const [duplicateMatches, setDuplicateMatches] = useState<SavedProjectRecord[] | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
@@ -156,13 +168,23 @@ export function ClientCartModal({
       }
 
       const serialized = serializeCartForFirestore(items);
+      const enrichedFormData: Record<string, unknown> = {
+        ...serialized.formData,
+        workflowStatus: 'nowe',
+      };
+      if (customerLabel.trim()) {
+        enrichedFormData.opisKlienta = customerLabel.trim().slice(0, 60);
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(pickupDate.trim())) {
+        enrichedFormData.pickupDate = pickupDate.trim();
+      }
       await saveProjectToStore({
         storeId: store.id,
         orderNumber: cleanNum,
         type: serialized.type,
         style: serialized.style,
         storeName: `${store.numer} ${store.nazwa}`,
-        formData: serialized.formData,
+        formData: enrichedFormData,
         lineItems: serialized.lineItems,
         totalAmount: serialized.totalAmount,
         uid: effectiveUid,
@@ -406,15 +428,39 @@ export function ClientCartModal({
                       <div className="text-sm sm:text-base font-mono-num font-bold text-emerald-700 whitespace-nowrap">
                         {formatPln(item.totalAmount)}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onRemoveItem(item.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                        title="Usuń ten projekt z koszyka"
-                        aria-label={`Usuń projekt ${item.label}`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-0.5">
+                        {onEditItem && (item.editDraft || item.kind === 'poszewka' || item.kind === 'niestandardowa') && (
+                          <button
+                            type="button"
+                            onClick={() => onEditItem(item)}
+                            className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
+                            title="Edytuj ten projekt w kalkulatorze"
+                            aria-label={`Edytuj projekt ${item.label}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {onDuplicateItem && (
+                          <button
+                            type="button"
+                            onClick={() => onDuplicateItem(item.id)}
+                            className="p-1.5 text-slate-500 hover:text-sky-700 hover:bg-sky-50 rounded-lg transition-colors"
+                            title="Duplikuj projekt (np. kolejne podobne okno)"
+                            aria-label={`Duplikuj projekt ${item.label}`}
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onRemoveItem(item.id)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                          title="Usuń ten projekt z koszyka"
+                          aria-label={`Usuń projekt ${item.label}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -519,6 +565,36 @@ export function ClientCartModal({
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  const text = buildCartShareText({
+                    storeNumer: store.numer,
+                    storeName: store.nazwa,
+                    orderNumber: activeOrderNumber,
+                    items,
+                    pickupDate: pickupDate || undefined,
+                  });
+                  void shareOrCopyQuoteText(text, `Koszyk wyceny #${activeOrderNumber || ''}`).then(
+                    (res) => {
+                      setShareDone(res);
+                      window.setTimeout(() => setShareDone(null), 2400);
+                    },
+                    () => {
+                      // User canceled share dialog
+                    }
+                  );
+                }}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors whitespace-nowrap"
+                title="Udostępnij lub skopiuj podsumowanie dla klienta (SMS / WhatsApp / e-mail)"
+              >
+                {shareDone ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                ) : (
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{shareDone === 'copied' ? 'Skopiowano' : shareDone === 'shared' ? 'Wysłano' : 'Udostępnij'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => void handlePrintCombinedA4()}
                 className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors whitespace-nowrap"
                 title="Drukuj zbiorczą wycenę A4 (karty projektów + podsumowanie na końcu)"
@@ -538,6 +614,10 @@ export function ClientCartModal({
             setOrderNumber(val);
             if (duplicateMatches) setDuplicateMatches(null);
           }}
+          customerLabel={customerLabel}
+          onCustomerLabelChange={setCustomerLabel}
+          pickupDate={pickupDate}
+          onPickupDateChange={setPickupDate}
           saving={saving}
           canReplaceExisting={Boolean(canManageProjects && uid)}
           duplicateInfo={duplicateInfo}

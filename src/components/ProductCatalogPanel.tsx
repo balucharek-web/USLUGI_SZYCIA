@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   Database,
+  Download,
   FileUp,
   Plus,
   RefreshCw,
@@ -12,10 +14,13 @@ import {
 } from 'lucide-react';
 import {
   CATEGORY_META,
+  type CalculationFormula,
   type ProductCategory,
   type StoreProduct,
   type StoreRecord,
 } from '../types/domain';
+import { downloadCatalogCsv } from '../lib/csvExport';
+import { evaluateStoreReadiness } from '../lib/storeReadiness';
 import {
   batchImportCsvProducts,
   createStoreProduct,
@@ -66,20 +71,44 @@ function EditableCell({
 }: EditableCellProps) {
   const stringValue = String(value ?? '');
   const [draft, setDraft] = useState(stringValue);
+  const [cellState, setCellState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setDraft(stringValue);
   }, [stringValue]);
 
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
   const handleBlur = async () => {
     if (disabled) return;
     if (draft === stringValue) return;
+    setCellState('saving');
     const ok = await onCommit(draft);
+    if (timerRef.current) window.clearTimeout(timerRef.current);
     if (!ok) {
       // Revert visual draft if Firestore rejected the update
       setDraft(stringValue);
+      setCellState('error');
+      timerRef.current = window.setTimeout(() => setCellState('idle'), 2600);
+    } else {
+      setCellState('saved');
+      timerRef.current = window.setTimeout(() => setCellState('idle'), 1500);
     }
   };
+
+  const stateBorderClass =
+    cellState === 'saving'
+      ? 'ring-2 ring-sky-300 border-sky-400'
+      : cellState === 'saved'
+        ? 'ring-2 ring-emerald-300 border-emerald-500 bg-emerald-50/40'
+        : cellState === 'error'
+          ? 'ring-2 ring-rose-300 border-rose-500 bg-rose-50/40'
+          : '';
 
   return (
     <input
@@ -88,18 +117,28 @@ function EditableCell({
       min={min}
       value={draft}
       disabled={disabled}
-      title={title}
-      onChange={(e) => setDraft(e.target.value)}
+      title={
+        cellState === 'error'
+          ? 'Nie udało się zapisać zmiany — przywrócono poprzednią wartość'
+          : cellState === 'saved'
+            ? 'Zapisano w bazie'
+            : title
+      }
+      onChange={(e) => {
+        setDraft(e.target.value);
+        if (cellState !== 'idle') setCellState('idle');
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.currentTarget.blur();
         } else if (e.key === 'Escape') {
           setDraft(stringValue);
+          setCellState('idle');
           e.currentTarget.blur();
         }
       }}
       onBlur={() => void handleBlur()}
-      className={className}
+      className={`${className} ${stateBorderClass}`}
     />
   );
 }
@@ -107,6 +146,8 @@ function EditableCell({
 interface ProductCatalogPanelProps {
   store: StoreRecord;
   products: StoreProduct[];
+  globalFormulas?: CalculationFormula[];
+  storeFormulas?: CalculationFormula[];
   uid: string;
   isAdmin: boolean;
   canEdit: boolean;
@@ -116,12 +157,18 @@ interface ProductCatalogPanelProps {
 export function ProductCatalogPanel({
   store,
   products,
+  globalFormulas = [],
+  storeFormulas = [],
   uid,
   isAdmin,
   canEdit,
   onRefreshProducts,
 }: ProductCatalogPanelProps) {
   const [activeCategory, setActiveCategory] = useState<ProductCategory>('zaslony');
+  const readiness = useMemo(
+    () => evaluateStoreReadiness(products, globalFormulas, storeFormulas),
+    [globalFormulas, products, storeFormulas]
+  );
   const [search, setSearch] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -535,6 +582,23 @@ export function ProductCatalogPanel({
                 </button>
               </>
             )}
+            {products.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const count = downloadCatalogCsv(products, store.numer, activeCategory);
+                  setFeedback({
+                    kind: 'success',
+                    text: `Wyeksportowano ${count} pozycji kategorii „${meta.label}” do pliku CSV (kopia zapasowa).`,
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                title="Pobierz kopię zapasową aktywnej kategorii w formacie CSV (Excel)"
+              >
+                <Download className="w-3.5 h-3.5 text-slate-500" />
+                <span>Eksport CSV</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setAddModalOpen(true)}
@@ -546,6 +610,71 @@ export function ProductCatalogPanel({
           </div>
         )}
       </div>
+
+      {/* Store Readiness Banner */}
+      {readiness.issues.length > 0 && (
+        <div
+          className={`rounded-xl border px-4 py-3 flex flex-wrap items-start justify-between gap-3 ${
+            readiness.status === 'missing'
+              ? 'bg-rose-50 border-rose-200 text-rose-950'
+              : 'bg-amber-50 border-amber-200 text-amber-950'
+          }`}
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <AlertTriangle
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                readiness.status === 'missing' ? 'text-rose-600' : 'text-amber-600'
+              }`}
+            />
+            <div className="space-y-1 text-xs min-w-0">
+              <div className="font-bold">
+                {readiness.status === 'missing'
+                  ? 'Uwaga: brakuje kluczowych danych w sklepie'
+                  : 'Wskazówki gotowości katalogu sklepu'}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {readiness.issues.map((issue) => (
+                  <button
+                    key={issue.id}
+                    type="button"
+                    disabled={!issue.category}
+                    onClick={() => {
+                      if (issue.category) {
+                        setActiveCategory(issue.category);
+                        setSearch('');
+                      }
+                    }}
+                    title={issue.detail}
+                    className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold transition-colors ${
+                      issue.severity === 'critical'
+                        ? 'bg-white border-rose-300 text-rose-800 hover:bg-rose-100'
+                        : 'bg-white border-amber-300 text-amber-900 hover:bg-amber-100'
+                    }`}
+                  >
+                    {issue.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          {products.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const count = downloadCatalogCsv(products, store.numer);
+                setFeedback({
+                  kind: 'success',
+                  text: `Pobrano pełną kopię katalogu (${count} pozycji) jako CSV.`,
+                });
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg whitespace-nowrap"
+            >
+              <Download className="w-3 h-3" />
+              <span>Kopia całego katalogu</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Category tabs */}
       <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-3">

@@ -178,6 +178,8 @@ export function CustomServiceWorkspace({
   const [activeOrderNumber, setActiveOrderNumber] = useState<string | undefined>(undefined);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
+  const [customerLabel, setCustomerLabel] = useState('');
+  const [pickupDate, setPickupDate] = useState('');
   const [savingProject, setSavingProject] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [duplicateMatches, setDuplicateMatches] = useState<{
@@ -552,6 +554,13 @@ export function CustomServiceWorkspace({
       `Ilość: ${safeOrderQty} ${odmianaSztuka(safeOrderQty)}`,
     ].filter(Boolean);
 
+    const editDraft: Record<string, unknown> = {
+      tryb: 'niestandardowa',
+      customTitle: clampString(title, 160),
+      customDimensions: clampString(dimensionsText, 160),
+      uwagiKrawcowej: cleanNotes,
+      iloscZamowienia: safeOrderQty,
+    };
     onAddToCart({
       id: `cart_custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       label: cleanTitle,
@@ -565,6 +574,7 @@ export function CustomServiceWorkspace({
       totalAmount,
       previewImageDataUrl: sketchImageUrl || null,
       previewAspectRatio: 1.5,
+      editDraft,
       addedAt: Date.now(),
     });
     setCartAddedBanner(`Dodano „${cleanTitle}” do koszyka klienta.`);
@@ -636,6 +646,9 @@ export function CustomServiceWorkspace({
           customDimensions: clampString(dimensionsText, 160),
           uwagiKrawcowej: clampString(notes, BLUEPRINT_LIMITS.UWAGI_MAX),
           iloscZamowienia: safeOrderQty,
+          workflowStatus: 'nowe',
+          ...(customerLabel.trim() ? { opisKlienta: clampString(customerLabel, 60) } : {}),
+          ...(/^\d{4}-\d{2}-\d{2}$/.test(pickupDate.trim()) ? { pickupDate: pickupDate.trim() } : {}),
           ...(sketchFitsInDb && sketchImageUrl ? { sketchImageDataUrl: sketchImageUrl } : {}),
         },
         lineItems: quoteItems.map((item) => ({
@@ -673,7 +686,7 @@ export function CustomServiceWorkspace({
         kind: 'error',
         text:
           rawMsg.includes('Missing or insufficient permissions') || rawMsg.includes('permission-denied')
-            ? 'Brak uprawnień w bazie Firebase (uslugi-szycia) — opublikuj zaktualizowany plik firestore.rules w Firebase Console (Firestore → Rules → Publish).'
+            ? 'Brak uprawnień w bazie Firebase (uslugi-szycia) — opublikuj zaktualizowany plik firestore.rules w Firebase Console (Firestore → Security → Rules → Publish).'
             : rawMsg || 'Nie udało się zapisać zlecenia.',
       });
     } finally {
@@ -1206,7 +1219,26 @@ export function CustomServiceWorkspace({
               </div>
             </div>
 
-            {/* Temporary prominent admin note — persisted permanently per store + form in Firestore */}
+            {/* Restored seamstress order notes */}
+            <div className="space-y-1">
+              <label
+                htmlFor="custom-uwagi-krawcowej"
+                className="block text-[11px] font-semibold text-slate-700"
+              >
+                Uwagi dla krawcowej (na wydruk zlecenia)
+              </label>
+              <textarea
+                id="custom-uwagi-krawcowej"
+                rows={2}
+                maxLength={BLUEPRINT_LIMITS.UWAGI_MAX}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value.slice(0, BLUEPRINT_LIMITS.UWAGI_MAX))}
+                placeholder="np. sposób wykończenia, lamówka, nić..."
+                className="w-full px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white resize-none h-[52px] focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+              />
+            </div>
+
+            {/* Persistent diagnostic admin note (auto-expanded when saved note exists) */}
             <AdminNoteField
               id="custom-admin-notes"
               storeId={store.id}
@@ -1214,7 +1246,8 @@ export function CustomServiceWorkspace({
               scopeLabel="Usługa niestandardowa"
               uid={uid}
               canClear={Boolean(isAdmin)}
-              textareaClassName="h-[58px]"
+              defaultCollapsedWhenEmpty
+              textareaClassName="h-[52px]"
             />
           </div>
         </section>
@@ -1535,6 +1568,10 @@ export function CustomServiceWorkspace({
               setDuplicateMatches(null);
             }
           }}
+          customerLabel={customerLabel}
+          onCustomerLabelChange={setCustomerLabel}
+          pickupDate={pickupDate}
+          onPickupDateChange={setPickupDate}
           saving={savingProject}
           canReplaceExisting={Boolean(canManageProjects && uid)}
           duplicateInfo={

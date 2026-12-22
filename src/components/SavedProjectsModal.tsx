@@ -1,52 +1,87 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
+  Calendar,
+  Check,
   Clock,
   FileDown,
   FolderOpen,
   Search,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
 import type { SavedProjectRecord, StoreRecord } from '../types/domain';
 import {
   archiveStoreProject,
+  bulkArchiveStoreProjects,
   deleteStoreProject,
   extractTimestampMillis,
   listStoreProjects,
+  updateStoreProjectWorkflowAdmin,
 } from '../services/firestoreService';
 import { formatPln } from '../lib/quoteEngine';
-import { restoreSavedLineItem } from '../lib/savedProjectRestore';
 import {
   isSavedCartProject,
   odmianaProjekt,
   restoreCartFromSavedProject,
 } from '../lib/cartHelpers';
-
-const SIX_MONTHS_MS = 180 * 24 * 60 * 60 * 1000;
+import {
+  filterAndSortProjects,
+  formatPickupDatePl,
+  getProjectCustomerLabel,
+  getProjectPickupDate,
+  getProjectWorkflowStatus,
+  isProjectOlderThanSixMonths,
+  WORKFLOW_STATUS_META,
+  type OrderWorkflowStatus,
+  type SavedProjectFilterId,
+  type SavedProjectSortId,
+} from '../lib/orderWorkflow';
+import { buildSavedProjectShareText, shareOrCopyQuoteText } from '../lib/quoteShare';
+import { restoreSavedLineItem } from '../lib/savedProjectRestore';
 
 interface SavedProjectsModalProps {
   store: StoreRecord;
   uid: string | null;
-  isAdmin: boolean;
+  isAdmin?: boolean;
   canManage: boolean;
-  onClose: () => void;
   onLoadProject: (project: SavedProjectRecord) => void;
+  onClose: () => void;
 }
+
+const FILTER_CHIPS: Array<{ id: SavedProjectFilterId; label: string }> = [
+  { id: 'all', label: 'Wszystkie' },
+  { id: 'active', label: 'Aktywne' },
+  { id: 'w_szyciu', label: 'W szyciu' },
+  { id: 'gotowe', label: 'Gotowe' },
+  { id: 'archived', label: 'Zarchiwizowane' },
+  { id: 'older_6m', label: '> 6 mies.' },
+  { id: 'cart', label: 'Koszyk' },
+  { id: 'pillowcase', label: 'Poszewka' },
+  { id: 'custom', label: 'Niestandardowa' },
+];
 
 export function SavedProjectsModal({
   store,
   uid,
-  isAdmin,
+  isAdmin = false,
   canManage,
-  onClose,
   onLoadProject,
+  onClose,
 }: SavedProjectsModalProps) {
   const [projects, setProjects] = useState<SavedProjectRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<SavedProjectFilterId>('all');
+  const [sort, setSort] = useState<SavedProjectSortId>('newest');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmBulkArchive, setConfirmBulkArchive] = useState(false);
+  const [bulkArchiving, setBulkArchiving] = useState(false);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+  const [sharedProjectId, setSharedProjectId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -58,7 +93,7 @@ export function SavedProjectsModal({
       const rawMsg = err instanceof Error ? err.message : '';
       if (rawMsg.includes('Missing or insufficient permissions') || rawMsg.includes('permission-denied')) {
         setErrorMsg(
-          'Brak uprawnień w bazie Firebase (uslugi-szycia) — opublikuj zaktualizowany plik firestore.rules w Firebase Console (Firestore → Rules → Publish), aby odblokować projekty bez logowania.'
+          'Brak uprawnień w bazie Firebase (uslugi-szycia) — opublikuj zaktualizowany plik firestore.rules w Firebase Console (Firestore → Security → Rules → Publish), aby odblokować projekty bez logowania.'
         );
       } else {
         setErrorMsg(rawMsg || 'Nie udało się pobrać listy projektów.');
@@ -80,147 +115,166 @@ export function SavedProjectsModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return projects;
-    return projects.filter((p) => {
-      const isCartOrder = isSavedCartProject(p);
-      const isCustom = p.formData?.tryb === 'niestandardowa';
-      const isShortening = p.formData?.tryb === 'skracanie';
-      const isPillowcase = p.formData?.tryb === 'poszewka';
-      const cartText = isCartOrder
-        ? `koszyk klienta zbiorcze ${
-            Array.isArray(p.formData?.cartProjects)
-              ? (p.formData.cartProjects as Array<Record<string, unknown>>)
-                  .map((c) => `${String(c.label ?? '')} ${String(c.dimensionsSummary ?? '')}`)
-                  .join(' ')
-              : ''
-          }`.toLowerCase()
-        : '';
-      const customText = isCustom
-        ? `usługa niestandardowa ${String(p.formData?.customTitle ?? '')} ${String(p.formData?.customDimensions ?? '')}`.toLowerCase()
-        : '';
-      const pillowText = isPillowcase
-        ? `poszewka na suwak ${String(p.formData?.szerokosc ?? '')}x${String(p.formData?.wysokosc ?? '')}`.toLowerCase()
-        : '';
-      const sideText =
-        isShortening
-          ? p.formData?.kierunekSkracania === 'gora'
-            ? 'skracanie od góry'
-            : 'skracanie od dołu'
-          : '';
-      return (
-        p.orderNumber.includes(q) ||
-        p.type.toLowerCase().includes(q) ||
-        p.style.toLowerCase().includes(q) ||
-        cartText.includes(q) ||
-        sideText.includes(q) ||
-        customText.includes(q) ||
-        pillowText.includes(q) ||
-        String(p.formData?.uwagiKrawcowej ?? '').toLowerCase().includes(q)
-      );
-    });
-  }, [projects, search]);
+  const olderThanSixMonthsProjects = useMemo(
+    () => projects.filter((p) => isProjectOlderThanSixMonths(p)),
+    [projects]
+  );
+
+  const filtered = useMemo(
+    () => filterAndSortProjects(projects, { search, filter, sort }),
+    [projects, search, filter, sort]
+  );
 
   const handleArchive = async (p: SavedProjectRecord) => {
+    setErrorMsg(null);
     try {
       await archiveStoreProject(store.id, p.id);
       setProjects((prev) =>
         prev.map((x) => (x.id === p.id ? { ...x, status: 'archived' } : x))
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Błąd archiwizacji projektu.');
+      setErrorMsg(err instanceof Error ? err.message : 'Nie udało się zarchiwizować zlecenia.');
+    }
+  };
+
+  const handleBulkArchiveOld = async () => {
+    if (!canManage || olderThanSixMonthsProjects.length === 0) return;
+    setBulkArchiving(true);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    try {
+      const ids = olderThanSixMonthsProjects.map((p) => p.id);
+      const count = await bulkArchiveStoreProjects(store.id, ids);
+      const idSet = new Set(ids);
+      setProjects((prev) =>
+        prev.map((x) => (idSet.has(x.id) ? { ...x, status: 'archived' } : x))
+      );
+      setConfirmBulkArchive(false);
+      setInfoMsg(`Zarchiwizowano ${count} zleceń starszych niż 6 miesięcy.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Nie udało się zbiorczo zarchiwizować zleceń.');
+    } finally {
+      setBulkArchiving(false);
+    }
+  };
+
+  const handleWorkflowChange = async (p: SavedProjectRecord, nextStatus: OrderWorkflowStatus) => {
+    if (!isAdmin) return;
+    setUpdatingStatusId(p.id);
+    setErrorMsg(null);
+    try {
+      const nextFormData = await updateStoreProjectWorkflowAdmin({
+        storeId: store.id,
+        projectId: p.id,
+        currentFormData: p.formData || {},
+        workflowStatus: nextStatus,
+      });
+      setProjects((prev) =>
+        prev.map((x) => (x.id === p.id ? { ...x, formData: nextFormData } : x))
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Nie udało się zmienić statusu realizacji.');
+    } finally {
+      setUpdatingStatusId(null);
     }
   };
 
   const handleDelete = async (p: SavedProjectRecord) => {
+    setErrorMsg(null);
     try {
       await deleteStoreProject(store.id, p.id);
       setProjects((prev) => prev.filter((x) => x.id !== p.id));
       setConfirmDeleteId(null);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Błąd usuwania projektu.');
+      setErrorMsg(err instanceof Error ? err.message : 'Nie udało się usunąć zlecenia.');
+    }
+  };
+
+  const handleShare = async (p: SavedProjectRecord) => {
+    const text = buildSavedProjectShareText(p);
+    try {
+      await shareOrCopyQuoteText(text, `Zlecenie #${p.orderNumber}`);
+      setSharedProjectId(p.id);
+      window.setTimeout(() => setSharedProjectId(null), 2200);
+    } catch {
+      // User canceled Web Share dialog
     }
   };
 
   const handleExportPdf = async (p: SavedProjectRecord) => {
+    const { exportCartToPdf, exportQuoteToPdf } = await import('../lib/pdfExport');
+
     if (isSavedCartProject(p)) {
-      const { exportCartToPdf } = await import('../lib/pdfExport');
-      const restoredCart = restoreCartFromSavedProject(p);
+      const restoredProjects = restoreCartFromSavedProject(p);
       await exportCartToPdf({
         storeName: store.nazwa,
         storeNumer: store.numer,
         orderNumber: p.orderNumber,
-        projects: restoredCart,
+        projects: restoredProjects,
       });
       return;
     }
 
     const isCustom = p.formData?.tryb === 'niestandardowa';
     const isPillowcase = p.formData?.tryb === 'poszewka';
+    const isShortening = p.formData?.tryb === 'skracanie';
+    const shorteningSide = p.formData?.kierunekSkracania === 'gora' ? 'gora' : 'dol';
     const notes = String(p.formData?.uwagiKrawcowej ?? '').trim();
 
     if (isCustom) {
-      const { exportCustomQuoteToPdf } = await import('../lib/pdfExport');
-      const sketchUrl =
-        typeof p.formData?.sketchImageDataUrl === 'string' &&
-        p.formData.sketchImageDataUrl.startsWith('data:image/')
-          ? p.formData.sketchImageDataUrl
-          : null;
-      await exportCustomQuoteToPdf({
+      const title = String(p.formData?.customTitle ?? '').trim();
+      const dims = String(p.formData?.customDimensions ?? '').trim();
+      const customNote = String(p.formData?.customDescription ?? '').trim();
+      const qty = Math.max(1, Number(p.formData?.iloscZamowienia) || 1);
+      await exportQuoteToPdf({
         storeName: store.nazwa,
         storeNumer: store.numer,
         orderNumber: p.orderNumber,
-        title: String(p.formData?.customTitle ?? '').trim() || 'Usługa krawiecka niestandardowa',
-        dimensionsText: String(p.formData?.customDimensions ?? '').trim() || undefined,
-        quantity: Math.max(1, Math.round(Number(p.formData?.iloscZamowienia) || 1)),
-        seamstressNotes: notes || undefined,
-        items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'pdf', false)),
+        type: p.type,
+        style: p.style,
+        customHeaderBadge: 'USŁUGA NIESTANDARDOWA',
+        customConfigTitle: title || 'Usługa niestandardowa',
+        customFilePrefix: 'niestandardowa',
+        dimensionsSummary: [title, dims, `Ilość: ${qty} szt.`].filter(Boolean).join(' · '),
+        seamstressNotes: [customNote, notes].filter(Boolean).join('\n') || undefined,
+        items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'saved', true)),
         totalAmount: p.totalAmount,
-        sketchImageUrl: sketchUrl,
+        svgElement: null,
       });
       return;
     }
 
     if (isPillowcase) {
-      const { exportQuoteToPdf } = await import('../lib/pdfExport');
-      const w = String(p.formData?.szerokosc ?? '—');
-      const h = String(p.formData?.wysokosc ?? '—');
-      const sideLabel = p.formData?.stronaSuwaka === 'bok' ? 'z boku' : 'na dole';
-      const qty = Math.max(1, Math.round(Number(p.formData?.iloscZamowienia) || 1));
+      const w = Number(p.formData?.szerokosc) || 40;
+      const h = Number(p.formData?.wysokosc) || 40;
+      const qty = Math.max(1, Number(p.formData?.iloscZamowienia) || 1);
       await exportQuoteToPdf({
         storeName: store.nazwa,
         storeNumer: store.numer,
         orderNumber: p.orderNumber,
-        type: 'Zasłony',
-        style: 'Żabki',
+        type: p.type,
+        style: p.style,
         customHeaderBadge: 'USŁUGA SZYCIA — POSZEWKA NA SUWAK',
         customConfigTitle: `Konfiguracja: Poszewka na suwak · ${w} × ${h} cm`,
         customFilePrefix: `poszewka_${w}x${h}`,
-        dimensionsSummary: `Rozmiar gotowy: ${w} × ${h} cm · Suwak: ${sideLabel} · Ilość: ${qty} szt.`,
+        dimensionsSummary: `Wymiary gotowej poszewki: ${w} × ${h} cm · Ilość: ${qty} szt.`,
         seamstressNotes: notes || undefined,
-        items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'pdf', false)),
+        items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'saved', false)),
         totalAmount: p.totalAmount,
+        svgElement: null,
       });
       return;
     }
 
-    const { exportQuoteToPdf } = await import('../lib/pdfExport');
-    const isShortening = p.formData?.tryb === 'skracanie';
-    const shorteningSide = p.formData?.kierunekSkracania === 'gora' ? 'gora' : 'dol';
-    const summaryParts: string[] = [];
-    if (isShortening) {
-      summaryParts.push(
-        `Skracanie gotowca: ${shorteningSide === 'gora' ? 'od góry (nowe zawieszenie)' : 'od dołu'}`
-      );
-    }
-    summaryParts.push(
-      `Szerokość: ${String(p.formData?.szerokosc ?? '—')} cm`,
-      `${isShortening ? 'Wysokość docelowa' : 'Wysokość'}: ${String(p.formData?.wysokosc ?? '—')} cm`
-    );
-    if ((!isShortening || shorteningSide === 'gora') && p.style === 'Kółka' && p.formData?.pomiarKolka === 'drazek') {
-      summaryParts.push('Pomiar: od górnej krawędzi kółka');
-    }
+    const summary =
+      p.formData?.szerokosc && p.formData?.wysokosc
+        ? isShortening
+          ? `Gotowy produkt: ${String(p.formData.szerokosc)} × ${String(p.formData.wysokosc)} cm${
+              shorteningSide === 'gora' ? ` · Skracanie od góry (${p.style})` : ' · Skracanie od dołu'
+            }`
+          : `Szerokość: ${String(p.formData.szerokosc)} cm · Wysokość: ${String(p.formData.wysokosc)} cm`
+        : `${p.type} · ${p.style}`;
+
     await exportQuoteToPdf({
       storeName: store.nazwa,
       storeNumer: store.numer,
@@ -229,33 +283,34 @@ export function SavedProjectsModal({
       style: p.style,
       mode: isShortening ? 'skracanie' : 'szycie',
       shorteningSide,
-      dimensionsSummary: summaryParts.join(' · '),
+      dimensionsSummary: summary,
       seamstressNotes: notes || undefined,
-      items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'pdf', false)),
+      items: p.lineItems.map((li, idx) => restoreSavedLineItem(li, idx, 'saved', false)),
       totalAmount: p.totalAmount,
+      svgElement: null,
     });
   };
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+      className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="saved-projects-title"
     >
       <div
-        className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden"
+        className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div className="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
           <div>
             <h2 id="saved-projects-title" className="text-base font-bold text-slate-900">
               Zapisane projekty — Sklep {store.numer} {store.nazwa}
             </h2>
             <p className="text-xs text-slate-500">
               {canManage
-                ? 'Wyłącznie zlecenia tego sklepu · Starsze niż 6 miesięcy oznaczane są do archiwizacji'
+                ? 'Filtruj, sortuj i archiwizuj zlecenia sklepu · Starsze niż 6 miesięcy oznaczane są do archiwizacji'
                 : 'Wyłącznie zlecenia tego sklepu · Archiwizacja i usuwanie wymagają logowania sklepu'}
             </p>
           </div>
@@ -269,25 +324,109 @@ export function SavedProjectsModal({
           </button>
         </div>
 
-        <div className="px-6 py-3 border-b border-slate-100 flex items-center gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Szukaj po 6-cyfrowym numerze zlecenia lub stylu..."
-              className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
+        {/* Search, Sort & Filter Chips */}
+        <div className="px-5 sm:px-6 py-3 border-b border-slate-100 space-y-2.5 bg-slate-50/40 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Szukaj po numerze, stylu, etykiecie lub uwagach..."
+                className="w-full pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as SavedProjectSortId)}
+              aria-label="Sortowanie zleceń"
+              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
+            >
+              <option value="newest">Najnowsze</option>
+              <option value="oldest">Najstarsze</option>
+              <option value="amount_desc">Kwota (malejąco)</option>
+              <option value="amount_asc">Kwota (rosnąco)</option>
+              <option value="order_number">Nr zlecenia</option>
+            </select>
+
+            <span className="text-xs font-mono-num text-slate-500 whitespace-nowrap">
+              {filtered.length} / {projects.length}
+            </span>
           </div>
-          <span className="text-xs font-mono-num text-slate-500 whitespace-nowrap">
-            {filtered.length} zleceń
-          </span>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {FILTER_CHIPS.map((chip) => {
+                const active = filter === chip.id;
+                const count =
+                  chip.id === 'older_6m' ? olderThanSixMonthsProjects.length : null;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setFilter(chip.id)}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {chip.label}
+                    {count !== null && count > 0 ? ` (${count})` : ''}
+                  </button>
+                );
+              })}
+            </div>
+
+            {canManage && olderThanSixMonthsProjects.length > 0 && (
+              confirmBulkArchive ? (
+                <div className="flex items-center gap-1.5 bg-amber-50 border border-amber-300 rounded-lg px-2 py-1">
+                  <span className="text-[11px] font-semibold text-amber-950">
+                    Zarchiwizować {olderThanSixMonthsProjects.length} starych?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={bulkArchiving}
+                    onClick={() => void handleBulkArchiveOld()}
+                    className="px-2 py-0.5 text-[11px] font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-60 rounded"
+                  >
+                    {bulkArchiving ? '...' : 'Tak'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBulkArchive(false)}
+                    className="px-2 py-0.5 text-[11px] text-slate-700 bg-white border border-slate-200 rounded"
+                  >
+                    Nie
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmBulkArchive(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Archive className="w-3 h-3" />
+                  <span>Archiwizuj &gt; 6 mies. ({olderThanSixMonthsProjects.length})</span>
+                </button>
+              )
+            )}
+          </div>
         </div>
 
         {errorMsg && (
-          <div className="mx-6 mt-3 px-3 py-2 text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg">
+          <div className="mx-5 sm:mx-6 mt-3 px-3 py-2 text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg">
             {errorMsg}
+          </div>
+        )}
+        {infoMsg && (
+          <div className="mx-5 sm:mx-6 mt-3 px-3 py-2 text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg flex items-center justify-between">
+            <span>{infoMsg}</span>
+            <button type="button" onClick={() => setInfoMsg(null)} className="p-0.5">
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 
@@ -299,15 +438,19 @@ export function SavedProjectsModal({
           ) : filtered.length === 0 ? (
             <div className="p-10 text-center space-y-2">
               <FolderOpen className="w-8 h-8 text-slate-300 mx-auto" />
-              <div className="text-sm font-medium text-slate-700">Brak zapisanych zleceń</div>
+              <div className="text-sm font-medium text-slate-700">
+                {projects.length === 0 ? 'Brak zapisanych zleceń' : 'Brak zleceń dla wybranego filtra'}
+              </div>
               <p className="text-xs text-slate-500">
-                Oblicz wycenę w kalkulatorze i kliknij „Zapisz zlecenie”, aby pojawiło się na tej liście.
+                {projects.length === 0
+                  ? 'Oblicz wycenę w kalkulatorze i kliknij „Zapisz zlecenie”, aby pojawiło się na tej liście.'
+                  : 'Wyczyść wyszukiwarkę lub wybierz zakładkę „Wszystkie”.'}
               </p>
             </div>
           ) : (
             filtered.map((p) => {
               const createdMs = extractTimestampMillis(p.createdAt);
-              const isOlderThan6Months = createdMs > 0 && Date.now() - createdMs > SIX_MONTHS_MS;
+              const isOlderThan6Months = isProjectOlderThanSixMonths(p);
               const dateLabel = createdMs
                 ? new Date(createdMs).toLocaleDateString('pl-PL')
                 : 'Dziś';
@@ -320,19 +463,25 @@ export function SavedProjectsModal({
                     p.status !== 'archived'));
 
               const isCartOrder = isSavedCartProject(p);
-              const cartCountVal = Number(p.formData?.projectCount) || (Array.isArray(p.formData?.cartProjects) ? p.formData.cartProjects.length : 1);
+              const cartCountVal =
+                Number(p.formData?.projectCount) ||
+                (Array.isArray(p.formData?.cartProjects) ? p.formData.cartProjects.length : 1);
               const isCustom = p.formData?.tryb === 'niestandardowa';
               const isPillowcase = p.formData?.tryb === 'poszewka';
               const customTitle = String(p.formData?.customTitle ?? '').trim();
               const isShortening = p.formData?.tryb === 'skracanie';
               const shorteningSide = p.formData?.kierunekSkracania === 'gora' ? 'gora' : 'dol';
+              const wfStatus = getProjectWorkflowStatus(p);
+              const wfMeta = WORKFLOW_STATUS_META[wfStatus];
+              const customerLabel = getProjectCustomerLabel(p);
+              const pickupDateIso = getProjectPickupDate(p);
 
               return (
                 <div
                   key={p.id}
-                  className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50"
+                  className="px-5 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50"
                 >
-                  <div className="min-w-0 space-y-0.5">
+                  <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono-num text-sm font-bold text-slate-900">
                         #{p.orderNumber}
@@ -354,24 +503,64 @@ export function SavedProjectsModal({
                                 : `${p.type} · ${p.style}`}
                         </span>
                       )}
-                      {p.status === 'archived' && (
-                        <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+
+                      {p.status === 'archived' ? (
+                        <span className="text-[11px] font-medium text-slate-500 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">
                           Zarchiwizowane
                         </span>
+                      ) : isAdmin ? (
+                        <select
+                          value={wfStatus}
+                          disabled={updatingStatusId === p.id}
+                          onChange={(e) =>
+                            void handleWorkflowChange(p, e.target.value as OrderWorkflowStatus)
+                          }
+                          aria-label={`Status realizacji zlecenia ${p.orderNumber}`}
+                          className={`text-[11px] font-semibold px-1.5 py-0.5 rounded border focus:outline-none ${wfMeta.badgeClass}`}
+                        >
+                          <option value="nowe">Nowe</option>
+                          <option value="w_szyciu">W szyciu</option>
+                          <option value="gotowe">Gotowe</option>
+                          <option value="odebrane">Odebrane</option>
+                        </select>
+                      ) : (
+                        wfStatus !== 'nowe' && (
+                          <span
+                            className={`text-[11px] font-semibold px-1.5 py-0.5 rounded border ${wfMeta.badgeClass}`}
+                          >
+                            {wfMeta.label}
+                          </span>
+                        )
                       )}
-                      {isOlderThan6Months && p.status !== 'archived' && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded">
+
+                      {isOlderThan6Months && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
                           <Clock className="w-3 h-3" />
                           &gt; 6 mies.
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-slate-500">
-                      Data: {dateLabel} · Pozycji: {p.lineItems.length} · Wartość:{' '}
-                      <strong className="font-mono-num text-emerald-700">
-                        {formatPln(p.totalAmount)}
-                      </strong>
+
+                    <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span>Data: {dateLabel}</span>
+                      <span>· Pozycji: {p.lineItems.length}</span>
+                      <span>
+                        · Wartość:{' '}
+                        <strong className="font-mono-num text-emerald-700">
+                          {formatPln(p.totalAmount)}
+                        </strong>
+                      </span>
+                      {customerLabel && (
+                        <span className="text-slate-700 font-medium">· {customerLabel}</span>
+                      )}
+                      {pickupDateIso && (
+                        <span className="inline-flex items-center gap-1 text-slate-600">
+                          <Calendar className="w-3 h-3" />
+                          Odbiór: {formatPickupDatePl(pickupDateIso)}
+                        </span>
+                      )}
                     </div>
+
                     {typeof p.formData?.uwagiKrawcowej === 'string' &&
                       p.formData.uwagiKrawcowej.trim() !== '' && (
                         <div className="text-[11px] text-amber-900 bg-amber-50/80 border border-amber-200/70 rounded px-2 py-0.5 truncate max-w-md">
@@ -380,7 +569,7 @@ export function SavedProjectsModal({
                       )}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -390,6 +579,18 @@ export function SavedProjectsModal({
                       className="px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
                     >
                       Otwórz
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleShare(p)}
+                      className="p-1.5 text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-lg"
+                      title="Udostępnij lub skopiuj podsumowanie wyceny"
+                    >
+                      {sharedProjectId === p.id ? (
+                        <Check className="w-4 h-4 text-emerald-700" />
+                      ) : (
+                        <Share2 className="w-4 h-4" />
+                      )}
                     </button>
                     <button
                       type="button"

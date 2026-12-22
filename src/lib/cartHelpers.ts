@@ -242,33 +242,67 @@ export function restoreCartFromSavedProject(project: SavedProjectRecord): CartPr
   ];
 }
 
+export function duplicateCartProjectItem(item: CartProjectItem): CartProjectItem {
+  const baseLabel = (item.label || 'Projekt').replace(/\s*\(kopia(?:\s+\d+)?\)$/i, '').trim();
+  return {
+    ...item,
+    id: `cart_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    label: `${baseLabel} (kopia)`.slice(0, 80),
+    lineItems: item.lineItems.map((li) => ({ ...li })),
+    editDraft: item.editDraft ? { ...item.editDraft } : undefined,
+    addedAt: Date.now(),
+  };
+}
+
 export function loadStoreCartFromStorage(storeId: string): CartProjectItem[] {
+  const key = `${CART_STORAGE_PREFIX}${storeId}`;
   try {
-    const raw = window.sessionStorage.getItem(`${CART_STORAGE_PREFIX}${storeId}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as CartProjectItem[]) : [];
+    const rawLocal = window.localStorage.getItem(key);
+    if (rawLocal) {
+      const parsed = JSON.parse(rawLocal);
+      if (Array.isArray(parsed)) return parsed as CartProjectItem[];
+    }
+  } catch {
+    // Fall through to legacy sessionStorage
+  }
+
+  try {
+    const rawSession = window.sessionStorage.getItem(key);
+    if (!rawSession) return [];
+    const parsed = JSON.parse(rawSession);
+    if (!Array.isArray(parsed)) return [];
+    const items = parsed as CartProjectItem[];
+    // One-time seamless migration into localStorage
+    if (items.length > 0) {
+      saveStoreCartToStorage(storeId, items);
+      window.sessionStorage.removeItem(key);
+    }
+    return items;
   } catch {
     return [];
   }
 }
 
 export function saveStoreCartToStorage(storeId: string, items: CartProjectItem[]): void {
+  const key = `${CART_STORAGE_PREFIX}${storeId}`;
   try {
     if (items.length === 0) {
-      window.sessionStorage.removeItem(`${CART_STORAGE_PREFIX}${storeId}`);
+      window.localStorage.removeItem(key);
+      window.sessionStorage.removeItem(key);
       return;
     }
-    window.sessionStorage.setItem(`${CART_STORAGE_PREFIX}${storeId}`, JSON.stringify(items));
+    window.localStorage.setItem(key, JSON.stringify(items));
+    window.sessionStorage.removeItem(key);
   } catch {
-    // Fallback without preview images if sessionStorage quota is tight
+    // Fallback without heavy preview images if localStorage quota is tight
     try {
       const slim = items.map((item) => ({
         ...item,
         previewImageDataUrl: null,
         clientPreviewImageDataUrl: null,
       }));
-      window.sessionStorage.setItem(`${CART_STORAGE_PREFIX}${storeId}`, JSON.stringify(slim));
+      window.localStorage.setItem(key, JSON.stringify(slim));
+      window.sessionStorage.removeItem(key);
     } catch {
       // Ignore storage failures in private browsing
     }

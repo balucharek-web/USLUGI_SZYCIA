@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { isDynamicImportError } from '../lib/lazyWithRetry';
 
 interface State {
   hasError: boolean;
@@ -16,6 +17,14 @@ export class ErrorBoundary extends React.Component<
   }
 
   static getDerivedStateFromError(error: Error): State {
+    if (isDynamicImportError(error)) {
+      return {
+        hasError: true,
+        errorMessage:
+          'Nie udało się pobrać modułu aplikacji (np. po aktualizacji wersji lub chwilowej przerwie w połączeniu). Kliknij „Odśwież aplikację”, aby załadować najnowszą wersję.',
+      };
+    }
+
     let friendly = error.message || 'Wystąpił nieoczekiwany błąd aplikacji.';
     try {
       const parsed = JSON.parse(error.message) as {

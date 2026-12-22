@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { AlertTriangle, Check, X } from 'lucide-react';
+import { AlertTriangle, Check, Sparkles, X } from 'lucide-react';
+import { generateSuggestedOrderNumber } from '../lib/orderWorkflow';
 
 interface DuplicateOrderInfo {
   orderNumber: string;
@@ -13,6 +14,10 @@ interface SaveProjectModalProps {
   saving: boolean;
   canReplaceExisting?: boolean;
   duplicateInfo?: DuplicateOrderInfo | null;
+  customerLabel?: string;
+  onCustomerLabelChange?: (val: string) => void;
+  pickupDate?: string;
+  onPickupDateChange?: (val: string) => void;
   onSubmit: (e: React.FormEvent) => void;
   onClose: () => void;
 }
@@ -23,6 +28,10 @@ export function SaveProjectModal({
   saving,
   canReplaceExisting = true,
   duplicateInfo = null,
+  customerLabel,
+  onCustomerLabelChange,
+  pickupDate,
+  onPickupDateChange,
   onSubmit,
   onClose,
 }: SaveProjectModalProps) {
@@ -68,15 +77,26 @@ export function SaveProjectModal({
           </button>
         </div>
         <p className="text-xs text-slate-500 leading-relaxed">
-          Podaj 6-cyfrowy numer zlecenia (np. z systemu sklepowego). Zlecenie zostanie zapisane wyłącznie w bazie wybranego sklepu.
+          Podaj 6-cyfrowy numer zlecenia (np. z systemu sklepowego) lub wygeneruj propozycję. Zlecenie zostanie zapisane wyłącznie w bazie wybranego sklepu.
         </p>
         <div>
-          <label
-            htmlFor="save-order-number"
-            className="block text-xs font-semibold text-slate-700 mb-1"
-          >
-            Numer zlecenia (dokładnie 6 cyfr)
-          </label>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label
+              htmlFor="save-order-number"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              Numer zlecenia (dokładnie 6 cyfr)
+            </label>
+            <button
+              type="button"
+              onClick={() => onOrderNumberChange(generateSuggestedOrderNumber())}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900"
+              title="Wstaw sugerowany 6-cyfrowy numer (MMDDRR)"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>Wygeneruj nr</span>
+            </button>
+          </div>
           <input
             id="save-order-number"
             type="text"
@@ -91,6 +111,48 @@ export function SaveProjectModal({
             autoFocus
           />
         </div>
+
+        {(onCustomerLabelChange || onPickupDateChange) && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            {onCustomerLabelChange && (
+              <div>
+                <label
+                  htmlFor="save-customer-label"
+                  className="block text-[11px] font-semibold text-slate-600 mb-1"
+                >
+                  Etykieta zlecenia (opcjonalnie)
+                </label>
+                <input
+                  id="save-customer-label"
+                  type="text"
+                  maxLength={60}
+                  value={customerLabel ?? ''}
+                  onChange={(e) => onCustomerLabelChange(e.target.value.slice(0, 60))}
+                  placeholder="np. Salon / Pani Anna"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
+                />
+                <p className="text-[10px] text-slate-400 mt-0.5">Nie wpisuj numeru telefonu ani danych wrażliwych.</p>
+              </div>
+            )}
+            {onPickupDateChange && (
+              <div>
+                <label
+                  htmlFor="save-pickup-date"
+                  className="block text-[11px] font-semibold text-slate-600 mb-1"
+                >
+                  Planowany odbiór (opcjonalnie)
+                </label>
+                <input
+                  id="save-pickup-date"
+                  type="date"
+                  value={pickupDate ?? ''}
+                  onChange={(e) => onPickupDateChange(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {isConfirmingReplace && duplicateInfo && (
           <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 flex items-start gap-2.5 text-xs text-amber-950">

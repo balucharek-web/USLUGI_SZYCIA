@@ -125,6 +125,48 @@ const LEGACY_FIRANY_SZELKI_FLAT_FIXES: Record<string, { legacyList: string[]; fi
   },
 };
 
+const LEGACY_FIRANY_TASMA_FLAT_FIXES: Record<string, Array<{ legacy: string; fixed: string }>> = {
+  ilosc_tkaniny: [
+    {
+      legacy: '((szerokosc * marszczenie_tasma) + 10) / cm_na_metr',
+      fixed: '(szerokosc + 10) / cm_na_metr',
+    },
+  ],
+  tasma_marszczaca: [
+    {
+      legacy: '((szerokosc * marszczenie_tasma) + 10) / cm_na_metr',
+      fixed: '(szerokosc + 10) / cm_na_metr',
+    },
+  ],
+  wszycie_tasmy: [
+    {
+      legacy: '(((szerokosc * marszczenie_tasma) + 10) * 2) / cm_na_metr',
+      fixed: '((szerokosc + 10) * 2) / cm_na_metr',
+    },
+    {
+      legacy: '(szerokosc * 2) / cm_na_metr',
+      fixed: '((szerokosc + 10) * 2) / cm_na_metr',
+    },
+  ],
+  szycie_proste: [
+    {
+      legacy: '((wysokosc + (rozmiar_tasma * 2)) * 2) / cm_na_metr',
+      fixed: '(((wysokosc + (rozmiar_tasma * 2) + (2 * obszycie)) * 2) + (czy_obszycie * (szerokosc + 10))) / cm_na_metr',
+    },
+    {
+      legacy: '((wysokosc + rozmiar_tasma) * 2) / cm_na_metr',
+      fixed: '(((wysokosc + rozmiar_tasma + (2 * obszycie)) * 2) + (czy_obszycie * (szerokosc + 10))) / cm_na_metr',
+    },
+  ],
+};
+
+const LEGACY_FIRANY_TUNEL_FLAT_FIXES: Record<string, { legacy: string; fixed: string }> = {
+  szycie_proste: {
+    legacy: '(((wysokosc + (wysokosc_tunelu * 2)) * 2) + (szerokosc + 10)) / cm_na_metr',
+    fixed: '(((wysokosc + (wysokosc_tunelu * 2) + (2 * obszycie)) * 2) + ((1 + czy_obszycie) * (szerokosc + 10))) / cm_na_metr',
+  },
+};
+
 function normalizeLegacyFormula(formula: CalculationFormula): CalculationFormula {
   const tapeFix = LEGACY_MIKOLOW_FLAT_TAPE_FIXES[formula.id];
   if (tapeFix) {
@@ -157,6 +199,25 @@ function normalizeLegacyFormula(formula: CalculationFormula): CalculationFormula
       const compact = formula.wzor.replace(/\s+/g, '');
       if (szelkiFix.legacyList.some((l) => compact === l.replace(/\s+/g, ''))) {
         return { ...formula, wzor: szelkiFix.fixed };
+      }
+    }
+  }
+  if (formula.typ === 'firany' && formula.styl === 'taśma') {
+    const tasmaFixes = LEGACY_FIRANY_TASMA_FLAT_FIXES[formula.nazwa];
+    if (tasmaFixes) {
+      const compact = formula.wzor.replace(/\s+/g, '');
+      const matched = tasmaFixes.find((f) => compact === f.legacy.replace(/\s+/g, ''));
+      if (matched) {
+        return { ...formula, wzor: matched.fixed };
+      }
+    }
+  }
+  if (formula.typ === 'firany' && formula.styl === 'tunel') {
+    const tunelFix = LEGACY_FIRANY_TUNEL_FLAT_FIXES[formula.nazwa];
+    if (tunelFix) {
+      const compact = formula.wzor.replace(/\s+/g, '');
+      if (compact === tunelFix.legacy.replace(/\s+/g, '')) {
+        return { ...formula, wzor: tunelFix.fixed };
       }
     }
   }

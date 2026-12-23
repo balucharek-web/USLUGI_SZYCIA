@@ -173,26 +173,6 @@ export function PillowcaseSvgPreview({
         strokeWidth="1"
       />
 
-      {/* Center dimension label inside cushion */}
-      <text
-        x={x + w / 2}
-        y={y + h / 2 - 4}
-        textAnchor="middle"
-        fill="#0f172a"
-        fontSize="15"
-        fontWeight="700"
-      >
-        {safeW} × {safeH} cm
-      </text>
-      <text
-        x={x + w / 2}
-        y={y + h / 2 + 13}
-        textAnchor="middle"
-        fill="#64748b"
-        fontSize="9.5"
-      >
-        rozmiar gotowy (+2 cm szew/str.)
-      </text>
 
       {/* Zipper line (high-contrast emerald/dark dashed teeth + pull tab) */}
       <line

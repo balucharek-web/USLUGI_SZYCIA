@@ -209,6 +209,7 @@ interface CalculatorWorkspaceProps {
   loadedProject: SavedProjectRecord | null;
   onClearLoadedProject: () => void;
   onAddToCart?: (item: CartProjectItem) => void;
+  onOpenCart?: () => void;
 }
 
 export function CalculatorWorkspace({
@@ -228,6 +229,7 @@ export function CalculatorWorkspace({
   loadedProject,
   onClearLoadedProject,
   onAddToCart,
+  onOpenCart,
 }: CalculatorWorkspaceProps) {
   const activeServiceDef = getTailoringService(activeService);
   const activeCalcMode = activeServiceDef.calculatorMode ?? 'szycie';
@@ -1497,7 +1499,7 @@ export function CalculatorWorkspace({
         kind: 'error',
         text:
           rawMsg.includes('Missing or insufficient permissions') || rawMsg.includes('permission-denied')
-            ? 'Brak uprawnień w bazie Firebase (uslugi-szycia) — opublikuj zaktualizowany plik firestore.rules w Firebase Console (Firestore → Security → Rules → Publish).'
+            ? 'Brak uprawnień do zapisu w tym sklepie. Zaloguj się ponownie lub skontaktuj z administratorem.'
             : rawMsg || 'Nie udało się zapisać projektu.',
       });
     } finally {
@@ -1548,6 +1550,8 @@ export function CalculatorWorkspace({
       {/* Barcode Scan Toast Feedback */}
       {scanNotice && (
         <div
+          role={scanNotice.kind === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
           className={`no-print px-3.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 shrink-0 ${
             scanNotice.kind === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
@@ -1562,22 +1566,26 @@ export function CalculatorWorkspace({
             type="button"
             onClick={() => setScanNotice(null)}
             className="p-0.5 hover:opacity-70 shrink-0"
-            aria-label="Zamknij komunikat skanera"
+            aria-label="Zamknij komunikat"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Undo Reset Toast Banner */}
+      {/* Undo Reset Floating Bottom Toast (visible even when scrolled on mobile) */}
       {undoSnapshot && (
-        <div className="no-print px-3.5 py-2 rounded-lg border border-slate-300 bg-slate-900 text-white text-xs flex items-center justify-between gap-3 shrink-0 shadow-xs">
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-1.5rem)] max-w-md px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-900 text-white text-xs flex items-center justify-between gap-3 shadow-xl"
+        >
           <span>Wyczyszczono formularz i wycenę.</span>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleUndoReset}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 rounded-md transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
             >
               <Undo2 className="w-3.5 h-3.5" />
               <span>Cofnij</span>
@@ -1596,6 +1604,8 @@ export function CalculatorWorkspace({
 
       {saveFeedback && (
         <div
+          role={saveFeedback.kind === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
           className={`no-print px-3.5 py-2 rounded-lg border text-xs flex items-center justify-between shrink-0 ${
             saveFeedback.kind === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
@@ -1667,6 +1677,9 @@ export function CalculatorWorkspace({
                           key={t}
                           type="button"
                           onClick={() => {
+                            if (type === t) return;
+                            const hadFabric = Boolean(form.selectedFabric);
+                            const prevFabricRef = form.selectedFabric?.referencja;
                             setType(t);
                             setMissingFields((prev) => ({ ...prev, type: false }));
                             setForm((prev) => ({
@@ -1674,6 +1687,12 @@ export function CalculatorWorkspace({
                               selectedFabric: null,
                             }));
                             setFabricQuery('');
+                            if (hadFabric) {
+                              setScanNotice({
+                                kind: 'error',
+                                text: `Zmieniono rodzaj na „${t}” — wyczyszczono wcześniej wybraną tkaninę${prevFabricRef ? ` (${prevFabricRef})` : ''}. Dobierz produkt z nowej kategorii.`,
+                              });
+                            }
                           }}
                           className={`min-h-[40px] lg:min-h-[36px] px-3 py-1.5 text-sm font-semibold rounded-lg border transition-colors ${
                             type === t
@@ -1790,6 +1809,9 @@ export function CalculatorWorkspace({
                   <input
                     id="calc-fabric-search"
                     type="text"
+                    role="combobox"
+                    aria-expanded={fabricOpen && fabricQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH}
+                    aria-controls="calc-fabric-listbox"
                     autoComplete="off"
                     autoCorrect="off"
                     autoCapitalize="none"
@@ -1883,7 +1905,11 @@ export function CalculatorWorkspace({
                   )}
                 </div>
                 {fabricOpen && fabricQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH && (
-                  <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                  <div
+                    id="calc-fabric-listbox"
+                    role="listbox"
+                    className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto"
+                  >
                     {catalogLoading ? (
                       <div className="px-3 py-3 text-xs text-slate-500 flex items-center gap-2">
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
@@ -1898,6 +1924,8 @@ export function CalculatorWorkspace({
                         <button
                           key={p.id}
                           type="button"
+                          role="option"
+                          aria-selected={idx === fabricHighlightIdx}
                           onMouseDown={() => selectFabricProduct(p)}
                           onMouseEnter={() => setFabricHighlightIdx(idx)}
                           className={`w-full text-left px-3 py-2.5 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 transition-colors ${
@@ -1944,6 +1972,9 @@ export function CalculatorWorkspace({
                     <input
                       id="calc-readymade-search"
                       type="text"
+                      role="combobox"
+                      aria-expanded={readyMadeOpen && readyMadeQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH}
+                      aria-controls="calc-readymade-listbox"
                       autoComplete="off"
                       autoCorrect="off"
                       autoCapitalize="none"
@@ -2061,7 +2092,11 @@ export function CalculatorWorkspace({
                     </div>
                   )}
                   {readyMadeOpen && readyMadeQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH && (
-                    <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                    <div
+                      id="calc-readymade-listbox"
+                      role="listbox"
+                      className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto"
+                    >
                       {catalogLoading ? (
                         <div className="px-3 py-3 text-xs text-slate-500 flex items-center gap-2">
                           <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
@@ -2076,6 +2111,8 @@ export function CalculatorWorkspace({
                           <button
                             key={p.id}
                             type="button"
+                            role="option"
+                            aria-selected={idx === readyMadeHighlightIdx}
                             onMouseDown={() => selectReadyMadeProduct(p)}
                             onMouseEnter={() => setReadyMadeHighlightIdx(idx)}
                             className={`w-full text-left px-3 py-2.5 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 transition-colors ${
@@ -2677,6 +2714,9 @@ export function CalculatorWorkspace({
                     <input
                       id="calc-tasma-marsz"
                       type="text"
+                      role="combobox"
+                      aria-expanded={tasmaOpen && tasmaQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH}
+                      aria-controls="calc-tasma-listbox"
                       autoComplete="off"
                       autoCorrect="off"
                       autoCapitalize="none"
@@ -2769,7 +2809,11 @@ export function CalculatorWorkspace({
                     )}
                   </div>
                   {tasmaOpen && tasmaQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH && (
-                    <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-52 overflow-y-auto">
+                    <div
+                      id="calc-tasma-listbox"
+                      role="listbox"
+                      className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-52 overflow-y-auto"
+                    >
                       {catalogLoading ? (
                         <div className="px-3 py-3 text-xs text-slate-500 flex items-center gap-2">
                           <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
@@ -2784,6 +2828,8 @@ export function CalculatorWorkspace({
                           <button
                             key={t.id}
                             type="button"
+                            role="option"
+                            aria-selected={idx === tasmaHighlightIdx}
                             onMouseDown={() => selectTasmaProduct(t)}
                             onMouseEnter={() => setTasmaHighlightIdx(idx)}
                             className={`w-full text-left px-3 py-2.5 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 transition-colors ${
@@ -2868,7 +2914,7 @@ export function CalculatorWorkspace({
                             type="button"
                             onClick={() => handleRemoveThread(t.referencja)}
                             className="w-9 h-9 flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-md transition-colors"
-                            aria-label="Usuń nici"
+                            aria-label={`Usuń nici ${t.referencja}`}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -3053,6 +3099,8 @@ export function CalculatorWorkspace({
             shareDone={shareDone}
             cartAddedBanner={cartAddedBanner}
             onDismissCartBanner={() => setCartAddedBanner(null)}
+            onOpenCart={onOpenCart}
+            onRequestLogin={onRequestLogin}
             onRestoreCalculated={handleRestoreCalculated}
             onAddToCart={() => void handleAddToCart()}
             onOpenSaveModal={() => setSaveModalOpen(true)}
@@ -3166,6 +3214,7 @@ export function CalculatorWorkspace({
           onCustomerLabelChange={setCustomerLabel}
           pickupDate={pickupDate}
           onPickupDateChange={setPickupDate}
+          summaryText={`${form.tryb === 'skracanie' ? 'Skracanie' : 'Szycie'} · ${calculatedSnapshot?.type ?? type ?? ''} · ${calculatedSnapshot?.style ?? style ?? ''} · ${buildDimensionsSummary()} · ${formatPln(totalAmount)}`}
           saving={savingProject}
           canReplaceExisting={Boolean(canManageProjects && uid)}
           duplicateInfo={

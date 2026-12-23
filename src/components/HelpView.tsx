@@ -260,23 +260,23 @@ export function HelpView() {
           </div>
           <div className="space-y-2 text-sm text-slate-600 leading-relaxed">
             <p>
-              <strong className="text-slate-800">Pojedynczy projekt:</strong> działa bez koszyka — kliknij bezpośrednio <strong className="text-slate-800">Zapisz</strong> (podaj 6-cyfrowy numer zlecenia),{' '}
+              <strong className="text-slate-800">Pojedynczy projekt:</strong> działa bez koszyka — kliknij bezpośrednio{' '}
               <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
                 <FileDown className="w-3.5 h-3.5 text-emerald-700" />
                 PDF
               </span>{' '}
-              lub <strong className="text-slate-800">A4</strong>, aby wydrukować czarno-białą kartę z kosztorysem i rysunkiem.
+              lub <strong className="text-slate-800">A4</strong>, aby wydrukować czarno-białą kartę z kosztorysem i rysunkiem (działa także bez logowania). Po zalogowaniu na konto sklepu lub administratora możesz dodatkowo kliknąć <strong className="text-slate-800">Zapisz</strong> (podaj 6-cyfrowy numer zlecenia).
             </p>
             <p>
-              <strong className="text-slate-800">Wiele projektów dla jednego klienta (Koszyk):</strong> kliknij <strong className="text-slate-800">Do koszyka</strong> przy pierwszym projekcie — w górnym pasku pojawi się zielona ikona koszyka z licznikiem. Wybierz z menu kolejną usługę i dodaj następny projekt. W koszyku nazwiesz pomieszczenia (np. Salon, Sypialnia), zapiszesz całość pod jednym numerem zlecenia oraz pobierzesz <strong className="text-slate-800">Zbiorczy PDF</strong> lub uruchomisz <strong className="text-slate-800">Drukuj A4</strong> w jednym spójnym stylu (najpierw osobna karta techniczna i rysunek każdego projektu, a na ostatniej stronie łączne podsumowanie kosztów i podpisy).
+              <strong className="text-slate-800">Wiele projektów dla jednego klienta (Koszyk):</strong> kliknij <strong className="text-slate-800">Do koszyka</strong> przy pierwszym projekcie — w górnym pasku pojawi się zielona ikona koszyka z licznikiem. Wybierz z menu kolejną usługę i dodaj następny projekt. W koszyku nazwiesz pomieszczenia (np. Salon, Sypialnia), wyedytujesz lub zduplikujesz pozycje, po zalogowaniu zapiszesz całość pod jednym numerem zlecenia oraz pobierzesz <strong className="text-slate-800">Zbiorczy PDF</strong> lub uruchomisz <strong className="text-slate-800">Drukuj A4</strong> w jednym spójnym stylu (najpierw osobna karta techniczna i rysunek każdego projektu, a na ostatniej stronie łączne podsumowanie kosztów i podpisy).
             </p>
             <p>
-              <strong className="text-slate-800">Zapisane projekty:</strong> ikona{' '}
+              <strong className="text-slate-800">Zapisane projekty (tylko po zalogowaniu):</strong> po zalogowaniu kontem sklepu lub administratora ikona{' '}
               <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
                 <FolderOpen className="w-3.5 h-3.5 text-emerald-700" />
                 folderu
               </span>{' '}
-              w górnym pasku otwiera listę zapisanych zleceń sklepu z wyszukiwaniem po numerze i szybkim otwieraniem lub pobraniem PDF.
+              w górnym pasku otwiera listę zapisanych zleceń sklepu z wyszukiwaniem po numerze, filtrami, szybkim otwieraniem lub pobraniem PDF.
             </p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -1,6 +1,7 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { AlertTriangle, Check, Sparkles, X } from 'lucide-react';
 import { generateSuggestedOrderNumber } from '../lib/orderWorkflow';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface DuplicateOrderInfo {
   orderNumber: string;
@@ -18,6 +19,7 @@ interface SaveProjectModalProps {
   onCustomerLabelChange?: (val: string) => void;
   pickupDate?: string;
   onPickupDateChange?: (val: string) => void;
+  summaryText?: string;
   onSubmit: (e: React.FormEvent) => void;
   onClose: () => void;
 }
@@ -32,9 +34,13 @@ export function SaveProjectModal({
   onCustomerLabelChange,
   pickupDate,
   onPickupDateChange,
+  summaryText,
   onSubmit,
   onClose,
 }: SaveProjectModalProps) {
+  const dialogRef = useRef<HTMLFormElement | null>(null);
+  useModalFocusTrap(dialogRef, true);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !saving) onClose();
@@ -58,6 +64,7 @@ export function SaveProjectModal({
       aria-labelledby="save-project-title"
     >
       <form
+        ref={dialogRef}
         onSubmit={onSubmit}
         onClick={(e) => e.stopPropagation()}
         className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4"
@@ -70,13 +77,18 @@ export function SaveProjectModal({
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
             aria-label="Zamknij okno zapisu"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
-        <p className="text-xs text-slate-500 leading-relaxed">
+        {summaryText && (
+          <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 leading-snug">
+            {summaryText}
+          </div>
+        )}
+        <p className="text-xs text-slate-600 leading-relaxed">
           Podaj 6-cyfrowy numer zlecenia (np. z systemu sklepowego) lub wygeneruj propozycję. Zlecenie zostanie zapisane wyłącznie w bazie wybranego sklepu.
         </p>
         <div>
@@ -131,7 +143,7 @@ export function SaveProjectModal({
                   placeholder="np. Salon / Pani Anna"
                   className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
                 />
-                <p className="text-[10px] text-slate-400 mt-0.5">Nie wpisuj numeru telefonu ani danych wrażliwych.</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Nie wpisuj numeru telefonu ani danych wrażliwych.</p>
               </div>
             )}
             {onPickupDateChange && (
@@ -155,7 +167,7 @@ export function SaveProjectModal({
         )}
 
         {isConfirmingReplace && duplicateInfo && (
-          <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 flex items-start gap-2.5 text-xs text-amber-950">
+          <div role="alert" className="bg-amber-50 border border-amber-300 rounded-lg p-3 flex items-start gap-2.5 text-xs text-amber-950">
             <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
             <div className="leading-relaxed">
               Zlecenie nr <strong className="font-mono-num">#{duplicateInfo.orderNumber}</strong> już

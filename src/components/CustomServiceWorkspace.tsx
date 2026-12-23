@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   ClipboardList,
   FileDown,
   Layers,
   Loader2,
+  LogIn,
   Minus,
   PenLine,
   Plus,
@@ -13,6 +15,7 @@ import {
   Save,
   ScanBarcode,
   Search,
+  Share2,
   ShoppingCart,
   Trash2,
   Undo2,
@@ -37,6 +40,7 @@ import {
 } from '../lib/quoteEngine';
 import { filterAndRankProducts, MIN_SEARCH_QUERY_LENGTH } from '../lib/productSearch';
 import { restoreSavedLineItem } from '../lib/savedProjectRestore';
+import { buildSingleQuoteShareText, shareOrCopyQuoteText } from '../lib/quoteShare';
 import { AdminNoteField } from './AdminNoteField';
 import {
   extractTimestampMillis,
@@ -89,6 +93,7 @@ interface CustomServiceWorkspaceProps {
   loadedProject: SavedProjectRecord | null;
   onClearLoadedProject: () => void;
   onAddToCart?: (item: CartProjectItem) => void;
+  onOpenCart?: () => void;
 }
 
 function defaultUnitForCategory(category: ProductCategory): CustomUnit {
@@ -147,6 +152,7 @@ export function CustomServiceWorkspace({
   loadedProject,
   onClearLoadedProject,
   onAddToCart,
+  onOpenCart,
 }: CustomServiceWorkspaceProps) {
   const [title, setTitle] = useState('');
   const [dimensionsText, setDimensionsText] = useState('');
@@ -195,6 +201,7 @@ export function CustomServiceWorkspace({
   // Undo reset banner
   const [undoSnapshot, setUndoSnapshot] = useState<CustomUndoSnapshot | null>(null);
   const [cartAddedBanner, setCartAddedBanner] = useState<string | null>(null);
+  const [shareDone, setShareDone] = useState<'shared' | 'copied' | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanNotice, setScanNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(
     null
@@ -694,7 +701,7 @@ export function CustomServiceWorkspace({
         kind: 'error',
         text:
           rawMsg.includes('Missing or insufficient permissions') || rawMsg.includes('permission-denied')
-            ? 'Brak uprawnień w bazie Firebase (uslugi-szycia) — opublikuj zaktualizowany plik firestore.rules w Firebase Console (Firestore → Security → Rules → Publish).'
+            ? 'Brak uprawnień do zapisu w tym sklepie. Zaloguj się ponownie lub skontaktuj z administratorem.'
             : rawMsg || 'Nie udało się zapisać zlecenia.',
       });
     } finally {
@@ -742,6 +749,8 @@ export function CustomServiceWorkspace({
       {/* Barcode Scan Toast Feedback */}
       {scanNotice && (
         <div
+          role={scanNotice.kind === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
           className={`no-print px-3.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 shrink-0 ${
             scanNotice.kind === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
@@ -763,15 +772,19 @@ export function CustomServiceWorkspace({
         </div>
       )}
 
-      {/* Undo Reset Toast */}
+      {/* Undo Reset Floating Bottom Toast */}
       {undoSnapshot && (
-        <div className="no-print bg-slate-900 text-white rounded-xl px-3.5 py-2 flex items-center justify-between gap-3 text-xs shadow-sm shrink-0">
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-1.5rem)] max-w-md bg-slate-900 border border-slate-700 text-white rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs shadow-xl"
+        >
           <span>Wyczyszczono formularz i szkic usługi niestandardowej.</span>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleUndoReset}
-              className="inline-flex items-center gap-1 px-2.5 py-1 font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-md transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold bg-white hover:bg-slate-100 text-slate-900 rounded-lg transition-colors whitespace-nowrap"
             >
               <Undo2 className="w-3.5 h-3.5" />
               <span>Cofnij</span>
@@ -1294,7 +1307,7 @@ export function CustomServiceWorkspace({
                   <span>Do koszyka</span>
                 </button>
               )}
-              {canSaveProjects && (
+              {canSaveProjects ? (
                 <button
                   type="button"
                   disabled={quoteItems.length === 0}
@@ -1307,6 +1320,17 @@ export function CustomServiceWorkspace({
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>Zapisz</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={quoteItems.length === 0}
+                  onClick={onRequestLogin}
+                  className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                  title="Zaloguj się na konto sklepu, aby zapisać zlecenie w bazie"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Zaloguj, aby zapisać</span>
                 </button>
               )}
               <button
@@ -1326,6 +1350,49 @@ export function CustomServiceWorkspace({
               <button
                 type="button"
                 disabled={quoteItems.length === 0}
+                onClick={() => {
+                  const text = buildSingleQuoteShareText({
+                    storeNumer: store.numer,
+                    storeName: store.nazwa,
+                    orderNumber: activeOrderNumber,
+                    serviceLabel: title.trim() || 'Usługa niestandardowa',
+                    dimensionsSummary: [dimensionsText.trim(), `Ilość: ${safeOrderQty} szt.`]
+                      .filter(Boolean)
+                      .join(' · '),
+                    items: quoteItems.map((li) => ({
+                      opis: li.opis,
+                      iloscLabel: formatLineItemQuantity(li),
+                      suma: li.suma,
+                    })),
+                    totalAmount,
+                    pickupDate: pickupDate || undefined,
+                    notes,
+                  });
+                  void shareOrCopyQuoteText(text).then(
+                    (res) => {
+                      setShareDone(res);
+                      window.setTimeout(() => setShareDone(null), 2200);
+                    },
+                    () => {
+                      // User canceled share
+                    }
+                  );
+                }}
+                className="min-h-[30px] inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-40 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                title="Udostępnij lub skopiuj podsumowanie wyceny dla klienta"
+              >
+                {shareDone ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-700" />
+                ) : (
+                  <Share2 className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {shareDone === 'copied' ? 'Skopiowano' : 'Udostępnij'}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={quoteItems.length === 0}
                 onClick={handlePrintA4}
                 className="min-h-[30px] inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-40 border border-slate-200 rounded-lg transition-colors"
                 title="Drukuj czarno-białą kartkę A4 (1/1)"
@@ -1337,24 +1404,41 @@ export function CustomServiceWorkspace({
           </div>
 
           {cartAddedBanner && (
-            <div className="mx-3.5 mt-2.5 px-3 py-2 text-xs rounded-lg border bg-emerald-50 border-emerald-200 text-emerald-950 shrink-0 flex items-center justify-between gap-2">
+            <div
+              role="status"
+              aria-live="polite"
+              className="mx-3.5 mt-2.5 px-3 py-2 text-xs rounded-lg border bg-emerald-50 border-emerald-200 text-emerald-950 shrink-0 flex flex-wrap items-center justify-between gap-2"
+            >
               <div className="flex items-center gap-1.5 min-w-0">
                 <ShoppingCart className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                 <span className="font-medium truncate">{cartAddedBanner}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setCartAddedBanner(null)}
-                className="p-0.5 text-emerald-700/70 hover:text-emerald-900 shrink-0"
-                aria-label="Zamknij"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onOpenCart && (
+                  <button
+                    type="button"
+                    onClick={onOpenCart}
+                    className="px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors whitespace-nowrap"
+                  >
+                    Otwórz koszyk
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setCartAddedBanner(null)}
+                  className="p-0.5 text-emerald-700/70 hover:text-emerald-900 shrink-0"
+                  aria-label="Zamknij"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
 
           {saveFeedback && (
             <div
+              role={saveFeedback.kind === 'error' ? 'alert' : 'status'}
+              aria-live="polite"
               className={`mx-3.5 mt-2.5 px-3 py-2 text-xs rounded-lg border shrink-0 flex items-center justify-between gap-2 ${
                 saveFeedback.kind === 'success'
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
@@ -1580,6 +1664,7 @@ export function CustomServiceWorkspace({
           onCustomerLabelChange={setCustomerLabel}
           pickupDate={pickupDate}
           onPickupDateChange={setPickupDate}
+          summaryText={`${title.trim() || 'Usługa niestandardowa'} · ${quoteItems.length} poz. · ${formatPln(totalAmount)}`}
           saving={savingProject}
           canReplaceExisting={Boolean(canManageProjects && uid)}
           duplicateInfo={

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, Check, LogIn, Search, X } from 'lucide-react';
 import type { StoreRecord } from '../types/domain';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface StorePickerModalProps {
   stores: StoreRecord[];
@@ -22,6 +23,8 @@ export function StorePickerModal({
   onOpenLogin,
 }: StorePickerModalProps) {
   const [query, setQuery] = useState('');
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(dialogRef, true);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -51,6 +54,7 @@ export function StorePickerModal({
       aria-labelledby="store-picker-title"
     >
       <div
+        ref={dialogRef}
         className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-xl max-h-[88vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >

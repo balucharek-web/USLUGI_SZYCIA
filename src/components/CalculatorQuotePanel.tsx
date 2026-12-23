@@ -3,6 +3,7 @@ import {
   Check,
   FileDown,
   Loader2,
+  LogIn,
   Minus,
   Plus,
   Printer,
@@ -33,6 +34,8 @@ interface CalculatorQuotePanelProps {
   shareDone: 'shared' | 'copied' | null;
   cartAddedBanner: string | null;
   onDismissCartBanner: () => void;
+  onOpenCart?: () => void;
+  onRequestLogin?: () => void;
   onRestoreCalculated: () => void;
   onAddToCart: () => void;
   onOpenSaveModal: () => void;
@@ -64,6 +67,8 @@ export function CalculatorQuotePanel({
   shareDone,
   cartAddedBanner,
   onDismissCartBanner,
+  onOpenCart,
+  onRequestLogin,
   onRestoreCalculated,
   onAddToCart,
   onOpenSaveModal,
@@ -117,7 +122,7 @@ export function CalculatorQuotePanel({
                 <span>Do koszyka</span>
               </button>
             )}
-            {canSaveProjects && (
+            {canSaveProjects ? (
               <button
                 type="button"
                 onClick={onOpenSaveModal}
@@ -127,7 +132,17 @@ export function CalculatorQuotePanel({
                 <Save className="w-3.5 h-3.5" />
                 <span>Zapisz</span>
               </button>
-            )}
+            ) : onRequestLogin ? (
+              <button
+                type="button"
+                onClick={onRequestLogin}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                title="Zaloguj się na konto sklepu, aby zapisać zlecenie w bazie"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Zaloguj, aby zapisać</span>
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={exportingPdf}
@@ -169,24 +184,43 @@ export function CalculatorQuotePanel({
       </div>
 
       {cartAddedBanner && (
-        <div className="no-print px-3.5 py-2 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between gap-2 text-xs text-emerald-950 shrink-0">
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print px-3.5 py-2 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950 shrink-0"
+        >
           <div className="flex items-center gap-2 min-w-0">
             <ShoppingCart className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
             <span className="font-medium truncate">{cartAddedBanner}</span>
           </div>
-          <button
-            type="button"
-            onClick={onDismissCartBanner}
-            className="p-1 text-emerald-700/70 hover:text-emerald-900 shrink-0"
-            aria-label="Zamknij"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenCart && (
+              <button
+                type="button"
+                onClick={onOpenCart}
+                className="px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors whitespace-nowrap"
+              >
+                Otwórz koszyk
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onDismissCartBanner}
+              className="p-1 text-emerald-700/70 hover:text-emerald-900 shrink-0"
+              aria-label="Zamknij"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
       {isQuoteStale && (
-        <div className="no-print px-3.5 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2 text-xs text-amber-900 shrink-0">
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print px-3.5 py-2 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2 text-xs text-amber-900 shrink-0"
+        >
           <div className="flex items-center gap-1.5 min-w-0">
             <AlertCircle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
             <span className="truncate">

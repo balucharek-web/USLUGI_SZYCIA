@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Calendar,
@@ -51,6 +51,7 @@ import {
   SavedProjectSvgRenderer,
   type CapturedPreviewItem,
 } from './SavedProjectSvgRenderer';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface SavedProjectsModalProps {
   store: StoreRecord;
@@ -100,6 +101,8 @@ export function SavedProjectsModal({
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(dialogRef, true);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -111,7 +114,7 @@ export function SavedProjectsModal({
       const rawMsg = err instanceof Error ? err.message : '';
       if (rawMsg.includes('Missing or insufficient permissions') || rawMsg.includes('permission-denied')) {
         setErrorMsg(
-          'Brak uprawnień w bazie Firebase (uslugi-szycia) — opublikuj zaktualizowany plik firestore.rules w Firebase Console (Firestore → Security → Rules → Publish), aby odblokować projekty bez logowania.'
+          'Brak uprawnień do odczytu zleceń tego sklepu. Zaloguj się na konto sklepu lub skontaktuj z administratorem.'
         );
       } else {
         setErrorMsg(rawMsg || 'Nie udało się pobrać listy projektów.');
@@ -410,6 +413,7 @@ export function SavedProjectsModal({
       aria-labelledby="saved-projects-title"
     >
       <div
+        ref={dialogRef}
         className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >

@@ -119,7 +119,7 @@ export function AdminNoteField({
         setLoaded(true);
         setErrorMsg(
           isPermissionDeniedError(err)
-            ? 'Brak uprawnień w bazie (wgraj nowe reguły Firestore dla kolekcji adminNotes w projekcie uslugi-szycia).'
+            ? 'Brak uprawnień do odczytu uwag. Sprawdź, czy jesteś zalogowany na konto tego sklepu.'
             : 'Nie udało się pobrać uwag dla admina.'
         );
       } finally {
@@ -196,7 +196,7 @@ export function AdminNoteField({
         setFeedback('error');
         setErrorMsg(
           isPermissionDeniedError(err)
-            ? 'Brak uprawnień w bazie — opublikuj zaktualizowane reguły Firestore (adminNotes) w projekcie uslugi-szycia.'
+            ? 'Brak uprawnień do zapisu uwag. Zaloguj się ponownie lub skontaktuj z administratorem.'
             : 'Nie udało się zapisać uwagi.'
         );
       }
@@ -294,7 +294,7 @@ export function AdminNoteField({
 
         <div ref={actionBtnContainerRef} className="flex items-center gap-1.5 shrink-0">
           {feedback === 'saved' && !isDirty && (
-            <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-800">
+            <span role="status" aria-live="polite" className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-800">
               <Check className="w-3 h-3" />
               OK
             </span>
@@ -371,10 +371,10 @@ export function AdminNoteField({
       />
 
       {errorMsg && (
-        <p className="text-[11px] font-semibold text-rose-700 leading-tight">{errorMsg}</p>
+        <p role="alert" className="text-[11px] font-semibold text-rose-700 leading-tight">{errorMsg}</p>
       )}
       {!canClear && hasSavedNote && (
-        <p className="text-[10px] font-medium text-amber-900/90 leading-tight">
+        <p className="text-[11px] font-medium text-amber-900 leading-tight">
           Wiadomość jest zapisana na stałe w tej opcji dla admina (tylko admin może ją wyczyścić).
         </p>
       )}

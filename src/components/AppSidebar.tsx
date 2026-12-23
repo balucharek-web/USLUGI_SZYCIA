@@ -1,10 +1,12 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   Building2,
   FolderOpen,
+  HelpCircle,
   LayoutGrid,
   MessageSquareWarning,
   Package,
+  RefreshCw,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
@@ -15,6 +17,7 @@ import {
 } from '../data/serviceRegistry';
 import type { StoreRecord } from '../types/domain';
 import { ServiceIcon } from './ServiceIcons';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 export type AppSectionTab = 'home' | 'calculator' | 'products' | 'formulas' | 'admin';
 
@@ -31,6 +34,9 @@ interface AppSidebarProps {
   onSelectTab: (tab: AppSectionTab) => void;
   onOpenProjects: () => void;
   onOpenAdminInbox?: () => void;
+  onRefreshStoreData?: () => void;
+  refreshingStoreData?: boolean;
+  onOpenHelp?: () => void;
 }
 
 /**
@@ -50,7 +56,12 @@ export function AppSidebar({
   onSelectTab,
   onOpenProjects,
   onOpenAdminInbox,
+  onRefreshStoreData,
+  refreshingStoreData = false,
+  onOpenHelp,
 }: AppSidebarProps) {
+  const drawerRef = useRef<HTMLElement | null>(null);
+  useModalFocusTrap(drawerRef, open);
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -103,7 +114,10 @@ export function AppSidebar({
         onClick={onClose}
         aria-hidden="true"
       />
-      <aside className="relative z-10 w-72 max-w-[85vw] bg-white h-full shadow-2xl border-r border-slate-200 flex flex-col">
+      <aside
+        ref={drawerRef}
+        className="relative z-10 w-72 max-w-[85vw] bg-white h-full shadow-2xl border-r border-slate-200 flex flex-col"
+      >
         <div className="h-12 px-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <img src="./ico-192.png" alt="Szycie+" className="w-6 h-6 rounded-md" />
@@ -258,6 +272,46 @@ export function AppSidebar({
                 >
                   <MessageSquareWarning className="w-4 h-4 shrink-0 text-amber-600" />
                   <span className="truncate">Skrzynka uwag</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Utility shortcuts (especially helpful on compact mobile screens) */}
+          {(onRefreshStoreData || onOpenHelp) && (
+            <div className="pt-3 border-t border-slate-100 space-y-1">
+              <div className="px-2.5 pb-1 text-[11px] font-semibold text-slate-500 tracking-tight">
+                Narzędzia
+              </div>
+              {activeStore && onRefreshStoreData && (
+                <button
+                  type="button"
+                  disabled={refreshingStoreData}
+                  onClick={() => {
+                    onRefreshStoreData();
+                    onClose();
+                  }}
+                  className="w-full min-h-[42px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap"
+                >
+                  <RefreshCw
+                    className={`w-4 h-4 shrink-0 text-slate-500 ${
+                      refreshingStoreData ? 'animate-spin text-emerald-700' : ''
+                    }`}
+                  />
+                  <span className="truncate">Odśwież cennik z bazy</span>
+                </button>
+              )}
+              {onOpenHelp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenHelp();
+                    onClose();
+                  }}
+                  className="w-full min-h-[42px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                >
+                  <HelpCircle className="w-4 h-4 shrink-0 text-slate-500" />
+                  <span className="truncate">Pomoc i instrukcja</span>
                 </button>
               )}
             </div>

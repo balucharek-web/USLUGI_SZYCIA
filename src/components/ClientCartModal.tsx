@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -6,6 +6,7 @@ import {
   Copy,
   FileDown,
   Loader2,
+  LogIn,
   Pencil,
   Plus,
   Printer,
@@ -15,6 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import {
   BLUEPRINT_LIMITS,
   type CartProjectItem,
@@ -49,6 +51,7 @@ interface ClientCartModalProps {
   onClearCart: () => void;
   onOrderNumberChange?: (orderNumber: string | undefined) => void;
   onAddAnotherProject: () => void;
+  onRequestLogin?: () => void;
   onClose: () => void;
 }
 
@@ -66,6 +69,7 @@ export function ClientCartModal({
   onClearCart,
   onOrderNumberChange,
   onAddAnotherProject,
+  onRequestLogin,
   onClose,
 }: ClientCartModalProps) {
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
@@ -80,8 +84,11 @@ export function ClientCartModal({
   const [pickupDate, setPickupDate] = useState('');
   const [shareDone, setShareDone] = useState<'shared' | 'copied' | null>(null);
   const [saving, setSaving] = useState(false);
+  const [justSavedOrder, setJustSavedOrder] = useState(false);
   const [duplicateMatches, setDuplicateMatches] = useState<SavedProjectRecord[] | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(dialogRef, !saveModalOpen);
 
   useEffect(() => {
     if (initialOrderNumber) {
@@ -207,6 +214,7 @@ export function ClientCartModal({
       onOrderNumberChange?.(cleanNum);
       setDuplicateMatches(null);
       setSaveModalOpen(false);
+      setJustSavedOrder(true);
       setFeedback({
         kind: 'success',
         text: replacedOld
@@ -219,7 +227,7 @@ export function ClientCartModal({
       setFeedback({
         kind: 'error',
         text: isPermErr
-          ? 'Brak uprawnień do zapisu w tym sklepie. Sprawdź reguły Firestore dla projektów sklepu.'
+          ? 'Brak uprawnień do zapisu w tym sklepie. Zaloguj się ponownie lub skontaktuj z administratorem.'
           : raw || 'Nie udało się zapisać zlecenia zbiorczego.',
       });
       setSaveModalOpen(false);
@@ -249,6 +257,7 @@ export function ClientCartModal({
       aria-labelledby="client-cart-title"
     >
       <div
+        ref={dialogRef}
         className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
@@ -323,16 +332,48 @@ export function ClientCartModal({
         {/* Feedback Banner */}
         {feedback && (
           <div
-            className={`mx-4 sm:mx-6 mt-3 px-3.5 py-2.5 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+            role={feedback.kind === 'error' ? 'alert' : 'status'}
+            aria-live="polite"
+            className={`mx-4 sm:mx-6 mt-3 px-3.5 py-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
               feedback.kind === 'success'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                 : 'bg-rose-50 border-rose-200 text-rose-900'
             }`}
           >
-            <span>{feedback.text}</span>
-            <button type="button" onClick={() => setFeedback(null)} className="p-0.5 shrink-0">
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <span className="flex-1 min-w-[180px]">{feedback.text}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {feedback.kind === 'success' && justSavedOrder && items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClearCart();
+                    setActiveOrderNumber(undefined);
+                    setOrderNumber('');
+                    setCustomerLabel('');
+                    setPickupDate('');
+                    setJustSavedOrder(false);
+                    setFeedback({
+                      kind: 'success',
+                      text: 'Koszyk wyczyszczony — możesz rozpocząć wycenę dla kolejnego klienta.',
+                    });
+                  }}
+                  className="px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors whitespace-nowrap"
+                >
+                  Nowy klient (wyczyść)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedback(null);
+                  setJustSavedOrder(false);
+                }}
+                className="p-0.5 shrink-0"
+                aria-label="Zamknij komunikat"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -544,7 +585,7 @@ export function ClientCartModal({
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>Dodaj projekt</span>
               </button>
-              {canManageProjects && uid && (
+              {canManageProjects && uid ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -557,7 +598,17 @@ export function ClientCartModal({
                   <Save className="w-3.5 h-3.5 shrink-0" />
                   <span>Zapisz jako 1 zlecenie</span>
                 </button>
-              )}
+              ) : onRequestLogin ? (
+                <button
+                  type="button"
+                  onClick={onRequestLogin}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                  title="Zaloguj się na konto sklepu, aby zapisać zlecenie w bazie"
+                >
+                  <LogIn className="w-3.5 h-3.5 shrink-0" />
+                  <span>Zaloguj, aby zapisać</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 disabled={exportingPdf}
@@ -627,6 +678,7 @@ export function ClientCartModal({
           onCustomerLabelChange={setCustomerLabel}
           pickupDate={pickupDate}
           onPickupDateChange={setPickupDate}
+          summaryText={`Koszyk: ${items.length} ${odmianaProjekt(items.length)} · Łącznie ${formatPln(grandTotal)}`}
           saving={saving}
           canReplaceExisting={Boolean(canManageProjects && uid)}
           duplicateInfo={duplicateInfo}

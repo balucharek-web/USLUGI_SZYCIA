@@ -599,7 +599,7 @@ function AppShell() {
               <button
                 type="button"
                 onClick={() => setCartModalOpen(true)}
-                className={`relative inline-flex items-center justify-center w-8 h-8 border rounded-lg transition-colors ${
+                className={`relative inline-flex items-center justify-center w-9 h-9 sm:w-8 sm:h-8 border rounded-lg transition-colors ${
                   cartItems.length > 0
                     ? 'text-white bg-emerald-700 hover:bg-emerald-800 border-emerald-700'
                     : 'text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 border-slate-200'
@@ -622,7 +622,7 @@ function AppShell() {
                 <button
                   type="button"
                   onClick={() => setAdminInboxOpen(true)}
-                  className="relative inline-flex items-center justify-center w-8 h-8 text-amber-700 hover:text-amber-950 hover:bg-amber-50 border border-amber-200 hover:border-amber-300 rounded-lg transition-colors"
+                  className="relative inline-flex items-center justify-center w-9 h-9 sm:w-8 sm:h-8 text-amber-700 hover:text-amber-950 hover:bg-amber-50 border border-amber-200 hover:border-amber-300 rounded-lg transition-colors"
                   title="Skrzynka uwag od wszystkich sklepów"
                   aria-label="Skrzynka uwag od sklepów"
                 >
@@ -638,7 +638,7 @@ function AppShell() {
                 <button
                   type="button"
                   onClick={() => setProjectsModalOpen(true)}
-                  className="inline-flex items-center justify-center w-8 h-8 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-lg transition-colors"
+                  className="inline-flex items-center justify-center w-9 h-9 sm:w-8 sm:h-8 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-lg transition-colors"
                   title={`Zapisane projekty — Sklep ${activeStore.numer} ${activeStore.nazwa}`}
                   aria-label="Zapisane projekty sklepu"
                 >
@@ -649,7 +649,7 @@ function AppShell() {
                 type="button"
                 disabled={storeDataLoading}
                 onClick={() => void handleForceRefreshStoreData()}
-                className="inline-flex items-center justify-center w-8 h-8 text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 disabled:opacity-50 border border-slate-200 rounded-lg transition-colors"
+                className="hidden sm:inline-flex items-center justify-center w-8 h-8 text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 disabled:opacity-50 border border-slate-200 rounded-lg transition-colors"
                 title="Odśwież cennik, katalog i wzory bezpośrednio z bazy Firebase"
                 aria-label="Odśwież dane sklepu z bazy"
               >
@@ -660,7 +660,7 @@ function AppShell() {
           <button
             type="button"
             onClick={() => setHelpModalOpen(true)}
-            className="inline-flex items-center justify-center w-8 h-8 text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 border border-slate-200 rounded-lg transition-colors"
+            className="hidden sm:inline-flex items-center justify-center w-8 h-8 text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 border border-slate-200 rounded-lg transition-colors"
             title="Pomoc i instrukcja obsługi"
             aria-label="Pomoc"
           >
@@ -714,6 +714,9 @@ function AppShell() {
           onSelectTab={setActiveTab}
           onOpenProjects={() => setProjectsModalOpen(true)}
           onOpenAdminInbox={isAdmin ? () => setAdminInboxOpen(true) : undefined}
+          onRefreshStoreData={() => void handleForceRefreshStoreData()}
+          refreshingStoreData={storeDataLoading}
+          onOpenHelp={() => setHelpModalOpen(true)}
         />
 
         {/* Main Content Canvas */}
@@ -835,6 +838,7 @@ function AppShell() {
               loadedProject={loadedProject}
               onClearLoadedProject={() => setLoadedProject(null)}
               onAddToCart={handleAddProjectToCart}
+              onOpenCart={() => setCartModalOpen(true)}
             />
           ) : activeTab === 'calculator' && activeService === 'usluga_niestandardowa' ? (
             <CustomServiceWorkspace
@@ -854,6 +858,7 @@ function AppShell() {
               loadedProject={loadedProject}
               onClearLoadedProject={() => setLoadedProject(null)}
               onAddToCart={handleAddProjectToCart}
+              onOpenCart={() => setCartModalOpen(true)}
             />
           ) : activeTab === 'calculator' ? (
             <CalculatorWorkspace
@@ -877,6 +882,7 @@ function AppShell() {
               loadedProject={loadedProject}
               onClearLoadedProject={() => setLoadedProject(null)}
               onAddToCart={handleAddProjectToCart}
+              onOpenCart={() => setCartModalOpen(true)}
             />
           ) : activeTab === 'products' && canManageActiveStore && firebaseUser ? (
             <Suspense
@@ -1032,6 +1038,11 @@ function AppShell() {
               if (activeTab !== 'calculator') {
                 setActiveTab('home');
               }
+            }}
+            onRequestLogin={() => {
+              setCartModalOpen(false);
+              clearAuthError();
+              setLoginModalOpen(true);
             }}
             onClose={() => setCartModalOpen(false)}
           />

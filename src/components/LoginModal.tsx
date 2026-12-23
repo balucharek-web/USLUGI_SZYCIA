@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Building2, Eye, EyeOff, KeyRound, LogIn, ShieldCheck, X } from 'lucide-react';
 import type { StoreRecord } from '../types/domain';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
 interface LoginModalProps {
   stores: StoreRecord[];
@@ -28,6 +29,8 @@ export function LoginModal({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(dialogRef, true);
 
   useEffect(() => {
     if (!storeNumer && (defaultStoreNumer || stores[0]?.numer)) {
@@ -86,6 +89,7 @@ export function LoginModal({
       aria-labelledby="login-modal-title"
     >
       <div
+        ref={dialogRef}
         className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
@@ -151,7 +155,7 @@ export function LoginModal({
 
         <div className="p-6 space-y-4">
           {authError && (
-            <div className="px-3.5 py-2.5 text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg leading-relaxed">
+            <div role="alert" className="px-3.5 py-2.5 text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg leading-relaxed">
               {authError}
             </div>
           )}

@@ -133,8 +133,8 @@ export async function provisionStoreFirebaseAccount(
   password: string
 ): Promise<{ uid: string; email: string }> {
   const email = buildStoreLoginEmail(storeNumer);
-  if (password.length < 6) {
-    throw new Error('Hasło sklepu musi mieć co najmniej 6 znaków (wymóg Firebase Auth).');
+  if (password.length < 8) {
+    throw new Error('Hasło sklepu musi mieć co najmniej 8 znaków (zalecane bezpieczeństwo).');
   }
 
   const secondaryName = 'store-account-provisioner';
@@ -181,15 +181,8 @@ export interface FirestoreErrorInfo {
   operationType: OperationType;
   path: string | null;
   authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
+    isSignedIn: boolean;
     isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
   };
 }
 
@@ -201,16 +194,8 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
+      isSignedIn: Boolean(auth.currentUser),
+      isAnonymous: auth.currentUser?.isAnonymous ?? null,
     },
     operationType,
     path,

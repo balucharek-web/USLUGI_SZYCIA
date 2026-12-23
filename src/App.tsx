@@ -138,6 +138,7 @@ function AppShell() {
   const [cartItems, setCartItems] = useState<CartProjectItem[]>([]);
   const [cartModalOpen, setCartModalOpen] = useState(false);
   const [cartOrderNumber, setCartOrderNumber] = useState<string | undefined>(undefined);
+  const [editingCartItemId, setEditingCartItemId] = useState<string | null>(null);
   const [adminInboxOpen, setAdminInboxOpen] = useState(false);
   const [openAdminNotesCount, setOpenAdminNotesCount] = useState<number | null>(null);
 
@@ -304,6 +305,7 @@ function AppShell() {
     setProjectsModalOpen(false);
     setActiveTab('home');
     setLoadedProject(null);
+    setEditingCartItemId(null);
   };
 
   const handleAdminSwitchStore = (storeId: string) => {
@@ -311,6 +313,7 @@ function AppShell() {
     setActiveStoreId(storeId);
     setProjectsModalOpen(false);
     setLoadedProject(null);
+    setEditingCartItemId(null);
   };
 
   const handleForceRefreshStoreData = async () => {
@@ -339,21 +342,30 @@ function AppShell() {
     if (!activeStoreId) {
       setCartItems([]);
       setCartOrderNumber(undefined);
+      setEditingCartItemId(null);
       return;
     }
     setCartItems(loadStoreCartFromStorage(activeStoreId));
     setCartOrderNumber(undefined);
+    setEditingCartItemId(null);
   }, [activeStoreId]);
 
   const handleAddProjectToCart = useCallback(
     (item: CartProjectItem) => {
+      const replaceId = editingCartItemId;
       setCartItems((prev) => {
-        const next = [...prev, item];
+        const next =
+          replaceId && prev.some((it) => it.id === replaceId)
+            ? prev.map((it) => (it.id === replaceId ? item : it))
+            : [...prev, item];
         if (activeStoreId) saveStoreCartToStorage(activeStoreId, next);
         return next;
       });
+      if (replaceId) {
+        setEditingCartItemId(null);
+      }
     },
-    [activeStoreId]
+    [activeStoreId, editingCartItemId]
   );
 
   const handleUpdateCartLabel = useCallback(
@@ -374,6 +386,7 @@ function AppShell() {
         if (activeStoreId) saveStoreCartToStorage(activeStoreId, next);
         return next;
       });
+      setEditingCartItemId((prev) => (prev === itemId ? null : prev));
     },
     [activeStoreId]
   );
@@ -430,24 +443,20 @@ function AppShell() {
         createdBy: firebaseUser?.uid || 'kiosk',
       };
 
-      // Remove original item so re-adding saves the edited version without duplicating
-      setCartItems((prev) => {
-        const next = prev.filter((it) => it.id !== item.id);
-        if (activeStoreId) saveStoreCartToStorage(activeStoreId, next);
-        return next;
-      });
-
+      // Keep original item intact in cart until the updated version is actually re-added
+      setEditingCartItemId(item.id);
       setCartModalOpen(false);
       setActiveService(targetService);
       setLoadedProject(syntheticProject);
       setActiveTab('calculator');
     },
-    [activeStore, activeStoreId, cartOrderNumber, firebaseUser?.uid]
+    [activeStore, cartOrderNumber, firebaseUser?.uid]
   );
 
   const handleClearCart = useCallback(() => {
     setCartItems([]);
     setCartOrderNumber(undefined);
+    setEditingCartItemId(null);
     if (activeStoreId) saveStoreCartToStorage(activeStoreId, []);
   }, [activeStoreId]);
 
@@ -467,6 +476,7 @@ function AppShell() {
   const isCalculatorWideLayout = activeTab === 'calculator' && Boolean(activeStore);
 
   const handleSelectService = (serviceId: TailoringServiceId) => {
+    setEditingCartItemId(null);
     setActiveService(serviceId);
     setActiveTab('calculator');
   };
@@ -624,15 +634,17 @@ function AppShell() {
                   )}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setProjectsModalOpen(true)}
-                className="inline-flex items-center justify-center w-8 h-8 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-lg transition-colors"
-                title={`Zapisane projekty — Sklep ${activeStore.numer} ${activeStore.nazwa}`}
-                aria-label="Zapisane projekty sklepu"
-              >
-                <FolderOpen className="w-4 h-4" />
-              </button>
+              {canManageActiveStore && (
+                <button
+                  type="button"
+                  onClick={() => setProjectsModalOpen(true)}
+                  className="inline-flex items-center justify-center w-8 h-8 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-lg transition-colors"
+                  title={`Zapisane projekty — Sklep ${activeStore.numer} ${activeStore.nazwa}`}
+                  aria-label="Zapisane projekty sklepu"
+                >
+                  <FolderOpen className="w-4 h-4" />
+                </button>
+              )}
               <button
                 type="button"
                 disabled={storeDataLoading}
@@ -731,6 +743,11 @@ function AppShell() {
             </div>
           )}
 
+          <ErrorBoundary
+            fallbackMode="section"
+            resetKey={`${activeTab}_${activeService}_${activeStoreId || ''}`}
+            title="Nie udało się wyświetlić tego widoku"
+          >
           {activeTab === 'admin' && isAdmin && firebaseUser ? (
             <Suspense
               fallback={
@@ -808,7 +825,7 @@ function AppShell() {
               catalogLoading={storeDataLoading}
               uid={firebaseUser?.uid || null}
               isAdmin={isAdmin}
-              canSaveProjects={Boolean(activeStore)}
+              canSaveProjects={canManageActiveStore}
               canManageProjects={canManageActiveStore}
               onBackToMenu={() => setActiveTab('home')}
               onRequestLogin={() => {
@@ -827,7 +844,7 @@ function AppShell() {
               catalogLoading={storeDataLoading}
               uid={firebaseUser?.uid || null}
               isAdmin={isAdmin}
-              canSaveProjects={Boolean(activeStore)}
+              canSaveProjects={canManageActiveStore}
               canManageProjects={canManageActiveStore}
               onBackToMenu={() => setActiveTab('home')}
               onRequestLogin={() => {
@@ -848,7 +865,7 @@ function AppShell() {
               catalogLoading={storeDataLoading}
               uid={firebaseUser?.uid || null}
               isAdmin={isAdmin}
-              canSaveProjects={Boolean(activeStore)}
+              canSaveProjects={canManageActiveStore}
               canManageProjects={canManageActiveStore}
               activeService={activeService}
               onSelectService={handleSelectService}
@@ -914,6 +931,7 @@ function AppShell() {
               onOpenProjects={() => setProjectsModalOpen(true)}
             />
           )}
+          </ErrorBoundary>
         </main>
       </div>
 
@@ -946,8 +964,13 @@ function AppShell() {
         />
       )}
 
-      {/* Saved Projects Modal (per-store read/open/PDF for everyone; archive & delete for authenticated store staff/admin) */}
-      {projectsModalOpen && activeStore && (
+      {/* Saved Projects Modal (authenticated store staff & admin only) */}
+      {projectsModalOpen && activeStore && canManageActiveStore && (
+        <ErrorBoundary
+          fallbackMode="modal"
+          title="Nie udało się otworzyć zapisanych projektów"
+          onReset={() => setProjectsModalOpen(false)}
+        >
         <Suspense fallback={null}>
           <SavedProjectsModal
             key={activeStore.id}
@@ -980,10 +1003,16 @@ function AppShell() {
             }}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Client Multi-Project Cart Modal */}
       {cartModalOpen && activeStore && (
+        <ErrorBoundary
+          fallbackMode="modal"
+          title="Nie udało się otworzyć koszyka klienta"
+          onReset={() => setCartModalOpen(false)}
+        >
         <Suspense fallback={null}>
           <ClientCartModal
             store={activeStore}
@@ -1007,10 +1036,16 @@ function AppShell() {
             onClose={() => setCartModalOpen(false)}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Admin Notes Inbox Modal (all stores aggregated) */}
       {adminInboxOpen && isAdmin && (
+        <ErrorBoundary
+          fallbackMode="modal"
+          title="Nie udało się otworzyć skrzynki uwag"
+          onReset={() => setAdminInboxOpen(false)}
+        >
         <Suspense fallback={null}>
           <AdminNotesInboxModal
             stores={stores}
@@ -1026,6 +1061,7 @@ function AppShell() {
             onClose={() => setAdminInboxOpen(false)}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Print-Only Collective Cart Sheet (isolated via body.printing-cart) */}

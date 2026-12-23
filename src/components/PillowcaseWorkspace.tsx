@@ -105,6 +105,7 @@ export function PillowcaseWorkspace({
   canSaveProjects,
   canManageProjects = false,
   onBackToMenu,
+  onRequestLogin,
   loadedProject,
   onClearLoadedProject,
   onAddToCart,
@@ -596,6 +597,14 @@ export function PillowcaseWorkspace({
         totalAmount,
         svgElement: svgRef.current,
       });
+    } catch (err) {
+      setSaveFeedback({
+        kind: 'error',
+        text:
+          err instanceof Error && err.message
+            ? `Nie udało się wygenerować PDF: ${err.message}`
+            : 'Nie udało się wygenerować pliku PDF. Spróbuj ponownie.',
+      });
     } finally {
       setExportingPdf(false);
     }
@@ -615,7 +624,12 @@ export function PillowcaseWorkspace({
     }
 
     const canModifyExisting = Boolean(canManageProjects && uid);
-    const effectiveUid = canModifyExisting && uid ? uid : 'kiosk';
+    if (!canSaveProjects || !uid) {
+      setSaveModalOpen(false);
+      onRequestLogin();
+      return;
+    }
+    const effectiveUid = uid;
 
     setSavingProject(true);
     setSaveFeedback(null);

@@ -829,8 +829,20 @@ export function CustomSketchPad({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setPhotoError('Wybierz plik graficzny (JPG, PNG, WEBP).');
+    const allowedImageTypes = new Set([
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/gif',
+      'image/heic',
+      'image/heif',
+    ]);
+    if (!allowedImageTypes.has(file.type.toLowerCase())) {
+      setPhotoError('Wybierz plik graficzny JPG, PNG, WEBP, GIF lub HEIC (pliki SVG nie są obsługiwane).');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setPhotoError('Zdjęcie jest zbyt duże (maksymalnie 10 MB).');
       return;
     }
     setPhotoError(null);

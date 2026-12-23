@@ -429,6 +429,13 @@ export function ProductCatalogPanel({
     setImportingCsv(true);
     setFeedback(null);
     try {
+      if (file.size > 5 * 1024 * 1024) {
+        setFeedback({
+          kind: 'error',
+          text: 'Plik CSV jest zbyt duży (maksymalnie 5 MB). Podziel go na mniejsze pliki.',
+        });
+        return;
+      }
       const text = await file.text();
       const { items, skipped } = parseStoreReportCsv(text, activeCategory);
       if (items.length === 0) {

@@ -41,31 +41,37 @@ export function SavedProjectSvgRenderer({ items, onReady }: SavedProjectSvgRende
     const captureAll = async () => {
       if (cancelled || firedRef.current) return;
       firedRef.current = true;
-      const { captureSvgSnapshot } = await import('../lib/pdfExport');
       const result: Record<string, CapturedPreviewItem> = {};
 
-      for (const entry of items) {
-        if (!entry.preview) {
+      try {
+        const { captureSvgSnapshot } = await import('../lib/pdfExport');
+
+        for (const entry of items) {
+          if (cancelled) return;
+          if (!entry.preview) {
+            result[entry.id] = {
+              flatSvg: null,
+              gatheredSvg: null,
+              flatDataUrl: null,
+              gatheredDataUrl: null,
+            };
+            continue;
+          }
+          const flatSvg = flatRefs.current[entry.id] ?? null;
+          const gatheredSvg = gatheredRefs.current[entry.id] ?? null;
+          const [flatSnap, gatheredSnap] = await Promise.all([
+            flatSvg ? captureSvgSnapshot(flatSvg).catch(() => null) : Promise.resolve(null),
+            gatheredSvg ? captureSvgSnapshot(gatheredSvg).catch(() => null) : Promise.resolve(null),
+          ]);
           result[entry.id] = {
-            flatSvg: null,
-            gatheredSvg: null,
-            flatDataUrl: null,
-            gatheredDataUrl: null,
+            flatSvg,
+            gatheredSvg,
+            flatDataUrl: flatSnap?.dataUrl ?? null,
+            gatheredDataUrl: gatheredSnap?.dataUrl ?? null,
           };
-          continue;
         }
-        const flatSvg = flatRefs.current[entry.id] ?? null;
-        const gatheredSvg = gatheredRefs.current[entry.id] ?? null;
-        const [flatSnap, gatheredSnap] = await Promise.all([
-          flatSvg ? captureSvgSnapshot(flatSvg) : Promise.resolve(null),
-          gatheredSvg ? captureSvgSnapshot(gatheredSvg) : Promise.resolve(null),
-        ]);
-        result[entry.id] = {
-          flatSvg,
-          gatheredSvg,
-          flatDataUrl: flatSnap?.dataUrl ?? null,
-          gatheredDataUrl: gatheredSnap?.dataUrl ?? null,
-        };
+      } catch (err) {
+        console.warn('Nie udało się odtworzyć rysunku SVG do eksportu PDF:', err);
       }
 
       if (!cancelled) {

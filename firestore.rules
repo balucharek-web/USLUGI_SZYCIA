@@ -128,7 +128,10 @@ service cloud.firestore {
         data.active is bool &&
         data.ownerId is string && isValidId(data.ownerId) &&
         data.memberUids is list && data.memberUids.size() <= 25 &&
-        (data.memberUids.size() == 0 || (data.memberUids[0] is string && data.memberUids[0].size() <= 128)) &&
+        (data.memberUids.size() == 0 || (
+          data.memberUids[0] is string && isValidId(data.memberUids[0]) &&
+          data.memberUids[data.memberUids.size() - 1] is string && isValidId(data.memberUids[data.memberUids.size() - 1])
+        )) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -191,6 +194,17 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidLineItem(item) {
+      return item is map &&
+        item.keys().hasAll(['referencja', 'opis', 'cena', 'ilosc', 'suma']) &&
+        item.keys().hasOnly(['referencja', 'opis', 'cena', 'ilosc', 'suma']) &&
+        item.referencja is string && item.referencja.size() <= 64 &&
+        item.opis is string && item.opis.size() <= 300 &&
+        item.cena is number && item.cena >= 0 && item.cena <= 100000 &&
+        item.ilosc is string && item.ilosc.size() <= 64 &&
+        item.suma is number && item.suma >= 0 && item.suma <= 1000000;
+    }
+
     function isValidSavedProject(data, storeId) {
       return data.keys().hasAll([
           'storeId', 'orderNumber', 'type', 'style', 'storeName', 'status',
@@ -207,8 +221,12 @@ service cloud.firestore {
         data.storeName is string && data.storeName.size() <= 120 &&
         data.status in ['active', 'archived'] &&
         data.formData is map && data.formData.size() <= 40 &&
+        isOptionalString(data.formData, 'uwagiKrawcowej', 1000) &&
+        isOptionalString(data.formData, 'opisKlienta', 120) &&
+        isOptionalString(data.formData, 'pickupDate', 16) &&
         data.lineItems is list && data.lineItems.size() >= 1 && data.lineItems.size() <= 30 &&
-        data.lineItems[0] is map &&
+        isValidLineItem(data.lineItems[0]) &&
+        (data.lineItems.size() < 2 || isValidLineItem(data.lineItems[data.lineItems.size() - 1])) &&
         data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 1000000 &&
         data.createdBy is string && isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
@@ -379,17 +397,17 @@ service cloud.firestore {
         allow delete: if isSignedIn() && isValidId(storeId) && isValidId(formulaId) && isStoreEditor(storeId);
       }
 
-      // Saved sewing projects / orders (per-store kiosk read & create for active stores; archive/update/delete locked to authenticated store staff & admin)
+      // Saved sewing projects / orders (strictly authenticated store staff & admin; mutations require store editor role)
       match /projects/{projectId} {
-        allow get: if isValidId(storeId) && isValidId(projectId) && (isStoreMember(storeId) || isActiveStore(storeId));
-        allow list: if existing().storeId == storeId && (isStoreMember(storeId) || isActiveStore(storeId));
-        allow create: if isValidId(storeId) && isValidId(projectId) &&
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(projectId) && isStoreMember(storeId);
+        allow list: if isSignedIn() && existing().storeId == storeId && isStoreMember(storeId);
+        allow create: if isSignedIn() && isValidId(storeId) && isValidId(projectId) &&
           isValidSavedProject(incoming(), storeId) &&
+          isStoreEditor(storeId) &&
           incoming().status == 'active' &&
-          incoming().createdAt == request.time && incoming().updatedAt == request.time && (
-            (isSignedIn() && isStoreMember(storeId) && incoming().createdBy == request.auth.uid) ||
-            (!isSignedIn() && isActiveStore(storeId) && incoming().createdBy == 'kiosk')
-          );
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
         allow update: if isSignedIn() && isValidId(storeId) && isValidId(projectId) &&
           isValidSavedProject(incoming(), storeId) &&
           incoming().storeId == existing().storeId &&
@@ -397,37 +415,36 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time && (
             (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['orderNumber', 'status', 'formData', 'lineItems', 'totalAmount', 'updatedAt'])) ||
-            (isStoreMember(storeId) && existing().status != 'archived' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            (isStoreEditor(storeId) && existing().status != 'archived' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
           );
         allow delete: if isSignedIn() && isValidId(storeId) && isValidId(projectId) && (
           isAdmin() || (
-            isStoreMember(storeId) &&
+            isStoreEditor(storeId) &&
             existing().status != 'archived' &&
             (existing().createdBy == request.auth.uid || existing().createdBy == 'kiosk')
           )
         );
       }
 
-      // Persistent temporary admin diagnostic notes per form (active-store kiosk read/write with updatedBy='kiosk'; delete locked to store editor & admin)
+      // Persistent temporary admin diagnostic notes per form (strictly authenticated store members; delete locked to store editor & admin)
       match /adminNotes/{noteKey} {
-        allow get: if isValidId(storeId) && isValidId(noteKey) && (isStoreMember(storeId) || isActiveStore(storeId));
-        allow list: if existing().storeId == storeId && (isStoreMember(storeId) || isActiveStore(storeId));
-        allow create: if isValidId(storeId) && isValidId(noteKey) &&
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(noteKey) && isStoreMember(storeId);
+        allow list: if isSignedIn() && existing().storeId == storeId && isStoreMember(storeId);
+        allow create: if isSignedIn() && isValidId(storeId) && isValidId(noteKey) &&
           isValidAdminFormNote(incoming(), storeId, noteKey) &&
-          incoming().createdAt == request.time && incoming().updatedAt == request.time && (
-            (isSignedIn() && isStoreMember(storeId) && incoming().updatedBy == request.auth.uid) ||
-            (!isSignedIn() && isActiveStore(storeId) && incoming().updatedBy == 'kiosk')
-          );
-        allow update: if isValidId(storeId) && isValidId(noteKey) &&
+          isStoreMember(storeId) &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(storeId) && isValidId(noteKey) &&
           isValidAdminFormNote(incoming(), storeId, noteKey) &&
+          isStoreMember(storeId) &&
           incoming().storeId == existing().storeId &&
           incoming().noteKey == existing().noteKey &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedBy', 'updatedAt']) && (
-            (isSignedIn() && isStoreMember(storeId) && incoming().updatedBy == request.auth.uid) ||
-            (!isSignedIn() && isActiveStore(storeId) && incoming().updatedBy == 'kiosk')
-          );
+          incoming().updatedBy == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedBy', 'updatedAt']);
         allow delete: if isSignedIn() && isValidId(storeId) && isValidId(noteKey) && isStoreEditor(storeId);
       }
     }

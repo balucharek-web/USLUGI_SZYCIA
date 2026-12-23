@@ -73,7 +73,7 @@ export function PWAUpdatePrompt() {
     // Safety fallback in case browser/iOS doesn't auto-reload after SKIP_WAITING
     const fallbackTimer = window.setTimeout(() => {
       window.location.reload();
-    }, 2500);
+    }, 8_000);
 
     try {
       if (updateSWRef.current) {

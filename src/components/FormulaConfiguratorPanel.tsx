@@ -731,6 +731,7 @@ export function FormulaConfiguratorPanel({
     setSyncingLegacy(true);
     setFeedback(null);
     let updatedCount = 0;
+    const totalCount = legacyMigrations.length;
     try {
       for (const { formula, nextWzor } of legacyMigrations) {
         if (formula.scope === 'global') {
@@ -756,20 +757,31 @@ export function FormulaConfiguratorPanel({
         }
         updatedCount += 1;
       }
-      await onRefreshFormulas();
       setFeedback({
         kind: 'success',
         text: `Zaktualizowano ${updatedCount} wzorów w bazie do trybu „na płasko” i obsługi ołowianki.`,
       });
     } catch (err) {
+      const baseMsg =
+        err instanceof Error
+          ? err.message
+          : 'Nie udało się zaktualizować wzorów w bazie.';
+      const partialNote =
+        updatedCount > 0
+          ? ` (zaktualizowano ${updatedCount} z ${totalCount} przed wystąpieniem błędu)`
+          : '';
       setFeedback({
         kind: 'error',
-        text:
-          err instanceof Error
-            ? `Błąd aktualizacji wzorów: ${err.message}`
-            : 'Nie udało się zaktualizować wzorów w bazie.',
+        text: `Błąd aktualizacji wzorów${partialNote}: ${baseMsg}`,
       });
     } finally {
+      if (updatedCount > 0) {
+        try {
+          await onRefreshFormulas();
+        } catch {
+          // Non-fatal: feedback above already informs the user
+        }
+      }
       setSyncingLegacy(false);
     }
   };

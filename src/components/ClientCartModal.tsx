@@ -148,7 +148,14 @@ export function ClientCartModal({
     }
 
     const canModifyExisting = Boolean(canManageProjects && uid);
-    const effectiveUid = canModifyExisting && uid ? uid : 'kiosk';
+    if (!canModifyExisting || !uid) {
+      setFeedback({
+        kind: 'error',
+        text: 'Zapisywanie zleceń w bazie wymaga zalogowania na konto sklepu lub administratora.',
+      });
+      return;
+    }
+    const effectiveUid = uid;
 
     setSaving(true);
     setFeedback(null);
@@ -537,18 +544,20 @@ export function ClientCartModal({
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>Dodaj projekt</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDuplicateMatches(null);
-                  setOrderNumber(activeOrderNumber || '');
-                  setSaveModalOpen(true);
-                }}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
-              >
-                <Save className="w-3.5 h-3.5 shrink-0" />
-                <span>Zapisz jako 1 zlecenie</span>
-              </button>
+              {canManageProjects && uid && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDuplicateMatches(null);
+                    setOrderNumber(activeOrderNumber || '');
+                    setSaveModalOpen(true);
+                  }}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Save className="w-3.5 h-3.5 shrink-0" />
+                  <span>Zapisz jako 1 zlecenie</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={exportingPdf}

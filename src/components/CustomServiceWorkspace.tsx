@@ -533,6 +533,14 @@ export function CustomServiceWorkspace({
         totalAmount,
         sketchImageUrl,
       });
+    } catch (err) {
+      setSaveFeedback({
+        kind: 'error',
+        text:
+          err instanceof Error && err.message
+            ? `Nie udało się wygenerować PDF: ${err.message}`
+            : 'Nie udało się wygenerować pliku PDF. Spróbuj ponownie.',
+      });
     } finally {
       setExportingPdf(false);
     }
@@ -582,13 +590,13 @@ export function CustomServiceWorkspace({
 
   const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSaveProjects) {
+    if (!canSaveProjects || !uid) {
       setSaveModalOpen(false);
       onRequestLogin();
       return;
     }
     const canModifyExisting = Boolean(canManageProjects && uid);
-    const effectiveUid = canModifyExisting && uid ? uid : 'kiosk';
+    const effectiveUid = uid;
     const cleanNum = orderNumber.trim();
     if (!BLUEPRINT_LIMITS.ORDER_NUMBER_REGEX.test(cleanNum)) {
       setSaveFeedback({

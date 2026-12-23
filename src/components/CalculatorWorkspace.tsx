@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -295,6 +295,39 @@ export function CalculatorWorkspace({
   const quoteSectionRef = useRef<HTMLElement | null>(null);
   const szerokoscInputRef = useRef<HTMLInputElement | null>(null);
   const wysokoscInputRef = useRef<HTMLInputElement | null>(null);
+  const blurTimersRef = useRef<{
+    fabric: number | null;
+    readyMade: number | null;
+    tasma: number | null;
+  }>({ fabric: null, readyMade: null, tasma: null });
+
+  const cancelDropdownClose = useCallback((key: 'fabric' | 'readyMade' | 'tasma') => {
+    const id = blurTimersRef.current[key];
+    if (id !== null) {
+      window.clearTimeout(id);
+      blurTimersRef.current[key] = null;
+    }
+  }, []);
+
+  const scheduleDropdownClose = useCallback(
+    (key: 'fabric' | 'readyMade' | 'tasma', closeFn: () => void) => {
+      cancelDropdownClose(key);
+      blurTimersRef.current[key] = window.setTimeout(() => {
+        blurTimersRef.current[key] = null;
+        closeFn();
+      }, 180);
+    },
+    [cancelDropdownClose]
+  );
+
+  useEffect(() => {
+    const timers = blurTimersRef.current;
+    return () => {
+      if (timers.fabric !== null) window.clearTimeout(timers.fabric);
+      if (timers.readyMade !== null) window.clearTimeout(timers.readyMade);
+      if (timers.tasma !== null) window.clearTimeout(timers.tasma);
+    };
+  }, []);
 
   // Catalog buckets
   const fabrics = useMemo(
@@ -1255,6 +1288,14 @@ export function CalculatorWorkspace({
               ? `WIZUALIZACJA DLA KLIENTA — PO ZMARSZCZENIU (OK. ${snapGathered.minCm}–${snapGathered.maxCm} cm)`
               : undefined,
       });
+    } catch (err) {
+      setSaveFeedback({
+        kind: 'error',
+        text:
+          err instanceof Error && err.message
+            ? `Nie udało się wygenerować PDF: ${err.message}`
+            : 'Nie udało się wygenerować pliku PDF. Spróbuj ponownie.',
+      });
     } finally {
       setExportingPdf(false);
     }
@@ -1332,6 +1373,14 @@ export function CalculatorWorkspace({
 
       onAddToCart(newCartItem);
       setCartAddedBanner(`Dodano „${defaultLabel}” do koszyka klienta.`);
+    } catch (err) {
+      setSaveFeedback({
+        kind: 'error',
+        text:
+          err instanceof Error && err.message
+            ? `Nie udało się dodać projektu do koszyka: ${err.message}`
+            : 'Nie udało się dodać projektu do koszyka. Spróbuj ponownie.',
+      });
     } finally {
       setAddingToCart(false);
     }
@@ -1339,13 +1388,13 @@ export function CalculatorWorkspace({
 
   const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSaveProjects) {
+    if (!canSaveProjects || !uid) {
       setSaveModalOpen(false);
       onRequestLogin();
       return;
     }
     const canModifyExisting = Boolean(canManageProjects && uid);
-    const effectiveUid = canModifyExisting && uid ? uid : 'kiosk';
+    const effectiveUid = uid;
     const cleanNum = orderNumber.trim();
     if (!BLUEPRINT_LIMITS.ORDER_NUMBER_REGEX.test(cleanNum)) {
       setSaveFeedback({ kind: 'error', text: 'Numer zlecenia musi składać się dokładnie z 6 cyfr (np. 123456).' });
@@ -1750,11 +1799,12 @@ export function CalculatorWorkspace({
                     data-usb-direct="true"
                     value={fabricQuery}
                     onFocus={() => {
+                      cancelDropdownClose('fabric');
                       if (!form.selectedFabric && fabricQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH) {
                         setFabricOpen(true);
                       }
                     }}
-                    onBlur={() => setTimeout(() => setFabricOpen(false), 180)}
+                    onBlur={() => scheduleDropdownClose('fabric', () => setFabricOpen(false))}
                     onChange={(e) => {
                       const val = e.target.value;
                       setFabricQuery(val);
@@ -1903,11 +1953,14 @@ export function CalculatorWorkspace({
                       data-usb-direct="true"
                       value={readyMadeQuery}
                       onFocus={() => {
+                        cancelDropdownClose('readyMade');
                         if (!form.selectedReadyMade && readyMadeQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH) {
                           setReadyMadeOpen(true);
                         }
                       }}
-                      onBlur={() => setTimeout(() => setReadyMadeOpen(false), 180)}
+                      onBlur={() =>
+                        scheduleDropdownClose('readyMade', () => setReadyMadeOpen(false))
+                      }
                       onChange={(e) => {
                         const val = e.target.value;
                         setReadyMadeQuery(val);
@@ -2633,11 +2686,12 @@ export function CalculatorWorkspace({
                       data-usb-direct="true"
                       value={tasmaQuery}
                       onFocus={() => {
+                        cancelDropdownClose('tasma');
                         if (!form.selectedTasmaMarszczaca && tasmaQuery.trim().length >= MIN_SEARCH_QUERY_LENGTH) {
                           setTasmaOpen(true);
                         }
                       }}
-                      onBlur={() => setTimeout(() => setTasmaOpen(false), 180)}
+                      onBlur={() => scheduleDropdownClose('tasma', () => setTasmaOpen(false))}
                       onChange={(e) => {
                         const val = e.target.value;
                         setTasmaQuery(val);

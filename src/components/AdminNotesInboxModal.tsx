@@ -41,11 +41,14 @@ export function AdminNotesInboxModal({
   const [storeFilter, setStoreFilter] = useState<string>('all');
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [failedStores, setFailedStores] = useState<string[]>([]);
 
   const loadAllNotes = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
+    setFailedStores([]);
     try {
+      const failed: string[] = [];
       const results = await Promise.all(
         stores.map(async (store) => {
           try {
@@ -56,6 +59,7 @@ export function AdminNotesInboxModal({
               storeName: store.nazwa,
             }));
           } catch {
+            failed.push(`${store.numer} ${store.nazwa}`);
             return [] as EnrichedAdminNote[];
           }
         })
@@ -73,6 +77,7 @@ export function AdminNotesInboxModal({
         };
         return getMs(b.updatedAt) - getMs(a.updatedAt);
       });
+      setFailedStores(failed);
       setNotes(flat);
       onNotesCountChange?.(flat.length);
     } catch (err) {
@@ -209,6 +214,11 @@ export function AdminNotesInboxModal({
         {errorMsg && (
           <div className="mx-5 mt-3 px-3 py-2 text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg">
             {errorMsg}
+          </div>
+        )}
+        {failedStores.length > 0 && (
+          <div className="mx-5 mt-3 px-3 py-2 text-xs bg-amber-50 border border-amber-300 text-amber-900 rounded-lg">
+            Nie udało się wczytać uwag dla sklepów: {failedStores.join(', ')}. Kliknij ikonę odświeżania, aby spróbować ponownie.
           </div>
         )}
 

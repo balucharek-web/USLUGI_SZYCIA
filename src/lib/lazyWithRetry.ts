@@ -79,7 +79,8 @@ export function lazyWithRetry<T extends ComponentType<any>>(
       }
     }
 
-    if (isDynamicImportError(lastError) && canAttemptAutoReload()) {
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (isDynamicImportError(lastError) && isOnline && canAttemptAutoReload()) {
       markAutoReload();
       window.location.reload();
       // Keep Suspense fallback visible while browser reloads instead of flashing ErrorBoundary.

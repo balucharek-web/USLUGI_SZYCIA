@@ -133,6 +133,16 @@ export function SavedProjectsModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
+  useEffect(() => {
+    if (!pendingPdfJob) return;
+    const safetyTimer = window.setTimeout(() => {
+      setPendingPdfJob(null);
+      setExportingProjectId(null);
+      setErrorMsg('Przekroczono czas przygotowania rysunku do PDF. Spróbuj ponownie.');
+    }, 12_000);
+    return () => window.clearTimeout(safetyTimer);
+  }, [pendingPdfJob]);
+
   const olderThanSixMonthsProjects = useMemo(
     () => projects.filter((p) => isProjectOlderThanSixMonths(p)),
     [projects]
@@ -516,6 +526,11 @@ export function SavedProjectsModal({
           </div>
         </div>
 
+        {projects.length >= 1000 && (
+          <div className="mx-5 sm:mx-6 mt-3 px-3 py-2 text-xs bg-amber-50 border border-amber-300 text-amber-900 rounded-lg">
+            Wyświetlono maksymalny limit 1000 projektów z bazy. Zarchiwizuj starsze zlecenia (&gt; 6 mies.), aby przyspieszyć ładowanie listy.
+          </div>
+        )}
         {errorMsg && (
           <div className="mx-5 sm:mx-6 mt-3 px-3 py-2 text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg">
             {errorMsg}

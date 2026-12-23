@@ -12,6 +12,13 @@ import { formatCartProjectDisplayTitle, getCartGrandTotal, odmianaProjekt } from
 const FONT_NAME = 'LiberationSans';
 let cachedFonts: { regular: string; bold: string } | null = null;
 
+function sanitizeFileSegment(raw: string, fallback = 'plik'): string {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '');
+  return cleaned || fallback;
+}
+
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let binary = '';
@@ -22,14 +29,30 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
+async function fetchFontWithTimeout(url: string, timeoutMs = 10_000): Promise<Response> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : undefined;
+  try {
+    return await fetch(url, controller ? { signal: controller.signal } : undefined);
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
+
 async function loadPolishFonts(): Promise<{ regular: string; bold: string }> {
   if (cachedFonts) return cachedFonts;
 
   const base = import.meta.env.BASE_URL || './';
-  const [regRes, boldRes] = await Promise.all([
-    fetch(`${base}fonts/LiberationSans-Regular.ttf`),
-    fetch(`${base}fonts/LiberationSans-Bold.ttf`),
-  ]);
+  let regRes: Response;
+  let boldRes: Response;
+  try {
+    [regRes, boldRes] = await Promise.all([
+      fetchFontWithTimeout(`${base}fonts/LiberationSans-Regular.ttf`),
+      fetchFontWithTimeout(`${base}fonts/LiberationSans-Bold.ttf`),
+    ]);
+  } catch {
+    throw new Error('Nie udało się pobrać czcionki PDF (błąd sieci lub przekroczony czas oczekiwania).');
+  }
 
   if (!regRes.ok || !boldRes.ok) {
     throw new Error('Nie udało się załadować czcionki z polskimi znakami.');
@@ -691,11 +714,14 @@ export async function exportQuoteToPdf(params: {
         pageNumberLabel: 'Dla klienta · Strona 2 z 2',
       });
 
-      const safeOrder = params.orderNumber ? `_${params.orderNumber.replace(/[^a-zA-Z0-9_-]/g, '')}` : '';
-      const safeDate = today.replace(/\./g, '-');
-      const filePrefix =
-        params.customFilePrefix || (isShortening ? 'skracanie_gotowca' : 'wycena_szycia');
-      doc.save(`${filePrefix}_${params.storeNumer}${safeOrder}_${safeDate}.pdf`);
+      const safeOrder = params.orderNumber ? `_${sanitizeFileSegment(params.orderNumber, '0')}` : '';
+      const safeStore = sanitizeFileSegment(params.storeNumer, 'sklep');
+      const safeDate = today.replace(/\./g, '-').replace(/[^0-9-]/g, '');
+      const filePrefix = sanitizeFileSegment(
+        params.customFilePrefix || (isShortening ? 'skracanie_gotowca' : 'wycena_szycia'),
+        'wycena_szycia'
+      );
+      doc.save(`${filePrefix}_${safeStore}${safeOrder}_${safeDate}.pdf`);
       return;
     }
   }
@@ -739,11 +765,14 @@ export async function exportQuoteToPdf(params: {
     clientSignatureLabel: 'Podpis klienta (akceptacja wymiarów i kosztorysu)',
   });
 
-  const safeOrder = params.orderNumber ? `_${params.orderNumber.replace(/[^a-zA-Z0-9_-]/g, '')}` : '';
-  const safeDate = today.replace(/\./g, '-');
-  const filePrefix =
-    params.customFilePrefix || (isShortening ? 'skracanie_gotowca' : 'wycena_szycia');
-  doc.save(`${filePrefix}_${params.storeNumer}${safeOrder}_${safeDate}.pdf`);
+  const safeOrder = params.orderNumber ? `_${sanitizeFileSegment(params.orderNumber, '0')}` : '';
+  const safeStore = sanitizeFileSegment(params.storeNumer, 'sklep');
+  const safeDate = today.replace(/\./g, '-').replace(/[^0-9-]/g, '');
+  const filePrefix = sanitizeFileSegment(
+    params.customFilePrefix || (isShortening ? 'skracanie_gotowca' : 'wycena_szycia'),
+    'wycena_szycia'
+  );
+  doc.save(`${filePrefix}_${safeStore}${safeOrder}_${safeDate}.pdf`);
 }
 
 // ============================================================================
@@ -827,9 +856,10 @@ export async function exportCustomQuoteToPdf(params: {
     clientSignatureLabel: 'Podpis klienta (akceptacja zakresu i kosztorysu)',
   });
 
-  const safeOrder = params.orderNumber ? `_${params.orderNumber.replace(/[^a-zA-Z0-9_-]/g, '')}` : '';
-  const safeDate = today.replace(/\./g, '-');
-  doc.save(`usluga_niestandardowa_${params.storeNumer}${safeOrder}_${safeDate}.pdf`);
+  const safeOrder = params.orderNumber ? `_${sanitizeFileSegment(params.orderNumber, '0')}` : '';
+  const safeStore = sanitizeFileSegment(params.storeNumer, 'sklep');
+  const safeDate = today.replace(/\./g, '-').replace(/[^0-9-]/g, '');
+  doc.save(`usluga_niestandardowa_${safeStore}${safeOrder}_${safeDate}.pdf`);
 }
 
 // ============================================================================
@@ -1134,9 +1164,10 @@ export async function exportCartToPdf(params: {
     pageNumberLabel: `Strona ${finalPageCount} z ${finalPageCount}`,
   });
 
-  const safeOrder = params.orderNumber ? `_${params.orderNumber.replace(/[^a-zA-Z0-9_-]/g, '')}` : '';
-  const safeDate = today.replace(/\./g, '-');
-  doc.save(`wycena_zbiorcza_${params.storeNumer}${safeOrder}_${safeDate}.pdf`);
+  const safeOrder = params.orderNumber ? `_${sanitizeFileSegment(params.orderNumber, '0')}` : '';
+  const safeStore = sanitizeFileSegment(params.storeNumer, 'sklep');
+  const safeDate = today.replace(/\./g, '-').replace(/[^0-9-]/g, '');
+  doc.save(`wycena_zbiorcza_${safeStore}${safeOrder}_${safeDate}.pdf`);
 }
 
 // ============================================================================
@@ -1152,11 +1183,22 @@ export function printCartQuoteA4(): void {
   document.body.classList.add('printing-cart');
 
   let cleaned = false;
+  let fallbackTimer: number | undefined;
+  let focusTimer: number | undefined;
+
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
+    if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
+    if (focusTimer !== undefined) window.clearTimeout(focusTimer);
     document.body.classList.remove('printing-cart');
     window.removeEventListener('afterprint', cleanup);
+    window.removeEventListener('focus', handleFocusAfterPrint);
+  };
+
+  const handleFocusAfterPrint = () => {
+    if (focusTimer !== undefined) window.clearTimeout(focusTimer);
+    focusTimer = window.setTimeout(cleanup, 600);
   };
 
   window.addEventListener('afterprint', cleanup, { once: true });
@@ -1164,7 +1206,8 @@ export function printCartQuoteA4(): void {
   // Wait one frame so the browser applies body.printing-cart before snapshotting print layout
   requestAnimationFrame(() => {
     window.print();
-    // Safety cleanup for browsers that don't reliably fire afterprint
-    window.setTimeout(cleanup, 1500);
+    window.addEventListener('focus', handleFocusAfterPrint, { once: true });
+    // Longer safety cleanup for mobile browsers that don't reliably fire afterprint
+    fallbackTimer = window.setTimeout(cleanup, 12_000);
   });
 }

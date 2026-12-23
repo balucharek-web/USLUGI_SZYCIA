@@ -95,6 +95,7 @@ export function AdminNoteField({
 
   const loadNote = useCallback(
     async (isManualRefresh = false) => {
+      if (!uid) return;
       const requestKey = `${storeId}:${noteKey}`;
       if (isManualRefresh) {
         setRefreshing(true);
@@ -127,7 +128,7 @@ export function AdminNoteField({
         }
       }
     },
-    [defaultCollapsedWhenEmpty, storeId, noteKey]
+    [defaultCollapsedWhenEmpty, storeId, noteKey, uid]
   );
 
   // Immediately clear stale note when switching store/style, then load fresh note
@@ -142,6 +143,8 @@ export function AdminNoteField({
     setErrorMsg(null);
     isDirtyRef.current = false;
 
+    if (!uid) return;
+
     const timer = window.setTimeout(() => {
       if (!cancelled) {
         void loadNote(false);
@@ -152,7 +155,7 @@ export function AdminNoteField({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [defaultCollapsedWhenEmpty, loadNote, storeId, noteKey]);
+  }, [defaultCollapsedWhenEmpty, loadNote, storeId, noteKey, uid]);
 
   const savedText = savedNote?.text ?? '';
   const trimmedDraft = draft.trim();
@@ -169,7 +172,7 @@ export function AdminNoteField({
       }
       return;
     }
-    if (!isDirty) return;
+    if (!uid || !isDirty) return;
 
     saveLockRef.current = true;
     setSaving(true);
@@ -179,7 +182,7 @@ export function AdminNoteField({
         storeId,
         noteKey,
         text: trimmedDraft,
-        updatedBy: uid || 'kiosk',
+        updatedBy: uid,
       });
       if (activeKeyRef.current === targetKey) {
         setSavedNote(updatedRecord);
@@ -240,6 +243,10 @@ export function AdminNoteField({
       void handleSave();
     }
   };
+
+  if (!uid) {
+    return null;
+  }
 
   if (defaultCollapsedWhenEmpty && !expanded && !hasSavedNote && !draft.trim() && !errorMsg) {
     return (

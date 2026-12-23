@@ -7,9 +7,57 @@ interface CacheEntry<T> {
 
 const DEFAULT_TTL_MS = 2 * 60 * 1000; // 2 minutes (with manual force-refresh available anytime)
 const STORAGE_PREFIX = 'szycie_cache_v1_';
+const INVALIDATION_KEY = 'szycie_cache_invalidation_v1';
 
 const memoryProducts = new Map<string, CacheEntry<StoreProduct[]>>();
 const memoryFormulas = new Map<string, CacheEntry<CalculationFormula[]>>();
+
+let storageListenerInstalled = false;
+
+function ensureCrossTabInvalidationListener(): void {
+  if (storageListenerInstalled || typeof window === 'undefined' || !window.addEventListener) return;
+  storageListenerInstalled = true;
+  window.addEventListener('storage', (event: StorageEvent) => {
+    if (event.key !== INVALIDATION_KEY || !event.newValue) return;
+    try {
+      const payload = JSON.parse(event.newValue) as {
+        scope?: 'products' | 'formulas' | 'all';
+        storeId?: string;
+      };
+      if (payload.scope === 'all') {
+        if (payload.storeId) {
+          memoryProducts.delete(payload.storeId);
+          memoryFormulas.delete(payload.storeId);
+          removeSession(`products_${payload.storeId}`);
+          removeSession(`formulas_${payload.storeId}`);
+        } else {
+          memoryProducts.clear();
+          memoryFormulas.clear();
+        }
+      } else if (payload.scope === 'products' && payload.storeId) {
+        memoryProducts.delete(payload.storeId);
+        removeSession(`products_${payload.storeId}`);
+      } else if (payload.scope === 'formulas' && payload.storeId) {
+        memoryFormulas.delete(payload.storeId);
+        removeSession(`formulas_${payload.storeId}`);
+      }
+    } catch {
+      // Ignore malformed cross-tab messages
+    }
+  });
+}
+
+function broadcastInvalidation(scope: 'products' | 'formulas' | 'all', storeId?: string): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(
+      INVALIDATION_KEY,
+      JSON.stringify({ scope, storeId, ts: Date.now() })
+    );
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
 
 function readSession<T>(key: string): CacheEntry<T> | null {
   try {
@@ -46,6 +94,7 @@ function removeSession(key: string): void {
 }
 
 export function getCachedStoreProducts(storeId: string): StoreProduct[] | null {
+  ensureCrossTabInvalidationListener();
   const mem = memoryProducts.get(storeId);
   if (mem && mem.expiresAt > Date.now()) {
     return mem.data;
@@ -63,6 +112,7 @@ export function setCachedStoreProducts(
   products: StoreProduct[],
   ttlMs = DEFAULT_TTL_MS
 ): void {
+  ensureCrossTabInvalidationListener();
   const entry: CacheEntry<StoreProduct[]> = {
     data: products,
     expiresAt: Date.now() + ttlMs,
@@ -74,9 +124,11 @@ export function setCachedStoreProducts(
 export function invalidateStoreProductsCache(storeId: string): void {
   memoryProducts.delete(storeId);
   removeSession(`products_${storeId}`);
+  broadcastInvalidation('products', storeId);
 }
 
 export function getCachedStoreFormulas(storeId: string): CalculationFormula[] | null {
+  ensureCrossTabInvalidationListener();
   const mem = memoryFormulas.get(storeId);
   if (mem && mem.expiresAt > Date.now()) {
     return mem.data;
@@ -94,6 +146,7 @@ export function setCachedStoreFormulas(
   formulas: CalculationFormula[],
   ttlMs = DEFAULT_TTL_MS
 ): void {
+  ensureCrossTabInvalidationListener();
   const entry: CacheEntry<CalculationFormula[]> = {
     data: formulas,
     expiresAt: Date.now() + ttlMs,
@@ -105,12 +158,16 @@ export function setCachedStoreFormulas(
 export function invalidateStoreFormulasCache(storeId: string): void {
   memoryFormulas.delete(storeId);
   removeSession(`formulas_${storeId}`);
+  broadcastInvalidation('formulas', storeId);
 }
 
 export function invalidateAllStoreCaches(storeId?: string): void {
   if (storeId) {
-    invalidateStoreProductsCache(storeId);
-    invalidateStoreFormulasCache(storeId);
+    memoryProducts.delete(storeId);
+    memoryFormulas.delete(storeId);
+    removeSession(`products_${storeId}`);
+    removeSession(`formulas_${storeId}`);
+    broadcastInvalidation('all', storeId);
     return;
   }
   memoryProducts.clear();
@@ -131,4 +188,5 @@ export function invalidateAllStoreCaches(storeId?: string): void {
   } catch {
     // Ignore
   }
+  broadcastInvalidation('all');
 }

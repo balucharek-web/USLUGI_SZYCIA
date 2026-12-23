@@ -172,7 +172,7 @@ export async function ensureUserAccountRecords(params: {
   const userRef = doc(db, 'users', uid);
   let profile: UserProfile;
   try {
-    const userSnap = await getDoc(userRef);
+    const userSnap = await withTransientRetry(() => getDoc(userRef));
     if (!userSnap.exists()) {
       const payload: Record<string, unknown> = {
         uid,
@@ -213,7 +213,7 @@ export async function ensureUserAccountRecords(params: {
   // 3. Ensure /users/{uid}/private/info
   const privateRef = doc(db, 'users', uid, 'private', 'info');
   try {
-    const privSnap = await getDoc(privateRef);
+    const privSnap = await withTransientRetry(() => getDoc(privateRef));
     if (!privSnap.exists()) {
       await setDoc(privateRef, {
         uid,
@@ -320,6 +320,39 @@ export async function updateUserRoleAndStoreAdmin(params: {
   const prevStoreId = targetUser.assignedStoreId || null;
 
   try {
+    // Gather current state first so all dependent updates commit atomically in a single writeBatch
+    const adminRef = doc(db, 'admins', targetUid);
+    const adminSnap = await withTransientRetry(() => getDoc(adminRef));
+
+    let prevStoreExists = false;
+    let prevMemberExists = false;
+    if (prevStoreId && prevStoreId !== newAssignedStoreId) {
+      try {
+        const prevStoreSnap = await withTransientRetry(() =>
+          getDoc(doc(db, 'stores', prevStoreId))
+        );
+        prevStoreExists = prevStoreSnap.exists();
+        if (prevStoreExists) {
+          const oldMemberSnap = await withTransientRetry(() =>
+            getDoc(doc(db, 'stores', prevStoreId, 'members', targetUid))
+          );
+          prevMemberExists = oldMemberSnap.exists();
+        }
+      } catch {
+        // Store might have been deleted or become inaccessible
+      }
+    }
+
+    let newMemberExists = false;
+    if (newAssignedStoreId) {
+      const memberSnap = await withTransientRetry(() =>
+        getDoc(doc(db, 'stores', newAssignedStoreId, 'members', targetUid))
+      );
+      newMemberExists = memberSnap.exists();
+    }
+
+    const batch = writeBatch(db);
+
     // 1. Update /users/{uid}
     const userPayload: Record<string, unknown> = {
       role: newRole,
@@ -330,56 +363,47 @@ export async function updateUserRoleAndStoreAdmin(params: {
     } else {
       userPayload.assignedStoreId = deleteField();
     }
-    await updateDoc(doc(db, 'users', targetUid), userPayload);
+    batch.update(doc(db, 'users', targetUid), userPayload);
 
     // 2. Sync /admins/{uid}
-    const adminRef = doc(db, 'admins', targetUid);
-    const adminSnap = await getDoc(adminRef);
     if (newRole === 'admin') {
       if (!adminSnap.exists()) {
-        await setDoc(adminRef, {
+        batch.set(adminRef, {
           uid: targetUid,
           displayName: clampString(targetUser.displayName, BLUEPRINT_LIMITS.DISPLAY_NAME_MAX),
           createdAt: serverTimestamp(),
         });
       }
     } else if (adminSnap.exists() && targetUid !== adminUid) {
-      await deleteDoc(adminRef);
+      batch.delete(adminRef);
     }
 
-    // 3. Remove from previous store if store changed
-    if (prevStoreId && prevStoreId !== newAssignedStoreId) {
-      try {
-        await updateDoc(doc(db, 'stores', prevStoreId), {
-          memberUids: arrayRemove(targetUid),
-          updatedAt: serverTimestamp(),
-        });
-        const oldMemberRef = doc(db, 'stores', prevStoreId, 'members', targetUid);
-        const oldMemberSnap = await getDoc(oldMemberRef);
-        if (oldMemberSnap.exists()) {
-          await deleteDoc(oldMemberRef);
-        }
-      } catch {
-        // Store might have been deleted
+    // 3. Remove from previous store if store changed and still exists
+    if (prevStoreId && prevStoreId !== newAssignedStoreId && prevStoreExists) {
+      batch.update(doc(db, 'stores', prevStoreId), {
+        memberUids: arrayRemove(targetUid),
+        updatedAt: serverTimestamp(),
+      });
+      if (prevMemberExists) {
+        batch.delete(doc(db, 'stores', prevStoreId, 'members', targetUid));
       }
     }
 
     // 4. Add/update in new store if assigned
     if (newAssignedStoreId) {
-      await updateDoc(doc(db, 'stores', newAssignedStoreId), {
+      batch.update(doc(db, 'stores', newAssignedStoreId), {
         memberUids: arrayUnion(targetUid),
         updatedAt: serverTimestamp(),
       });
       const memberRef = doc(db, 'stores', newAssignedStoreId, 'members', targetUid);
       const memberRole: 'store' | 'viewer' = newRole === 'viewer' ? 'viewer' : 'store';
-      const memberSnap = await getDoc(memberRef);
-      if (memberSnap.exists()) {
-        await updateDoc(memberRef, {
+      if (newMemberExists) {
+        batch.update(memberRef, {
           role: memberRole,
           assignedBy: adminUid,
         });
       } else {
-        await setDoc(memberRef, {
+        batch.set(memberRef, {
           uid: targetUid,
           role: memberRole,
           assignedBy: adminUid,
@@ -387,6 +411,8 @@ export async function updateUserRoleAndStoreAdmin(params: {
         });
       }
     }
+
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);
   }
@@ -570,6 +596,11 @@ export async function listStoreProducts(
       limit(5000)
     );
     const snap = await withTransientRetry(() => getDocs(q));
+    if (snap.docs.length >= 5000) {
+      console.warn(
+        `[Firestore] listStoreProducts(${storeId}) osiągnęło limit 5000 produktów — część starszych pozycji może nie zostać wczytana.`
+      );
+    }
     const items = snap.docs.map((d) => {
       const data = d.data() as Omit<StoreProduct, 'id'>;
       const item: StoreProduct = {
@@ -1093,7 +1124,12 @@ export async function listStoreProjects(storeId: string): Promise<SavedProjectRe
       where('storeId', '==', storeId),
       limit(1000)
     );
-    const snap = await getDocs(q);
+    const snap = await withTransientRetry(() => getDocs(q));
+    if (snap.docs.length >= 1000) {
+      console.warn(
+        `[Firestore] listStoreProjects(${storeId}) osiągnęło limit 1000 zleceń — rozważ archiwizację starszych projektów.`
+      );
+    }
     return snap.docs
       .map((d) => ({
         id: d.id,
@@ -1113,8 +1149,30 @@ export async function findStoreProjectsByOrderNumber(
   storeId: string,
   orderNumber: string
 ): Promise<SavedProjectRecord[]> {
-  const all = await listStoreProjects(storeId);
-  return all.filter((p) => p.orderNumber === orderNumber);
+  try {
+    const q = query(
+      collection(db, 'stores', storeId, 'projects'),
+      where('storeId', '==', storeId),
+      where('orderNumber', '==', orderNumber),
+      limit(25)
+    );
+    const snap = await withTransientRetry(() => getDocs(q));
+    return snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<SavedProjectRecord, 'id'>),
+      }))
+      .sort((a, b) => extractTimestampMillis(b.createdAt) - extractTimestampMillis(a.createdAt));
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    // Safe fallback if a composite index for (storeId, orderNumber) is not deployed yet
+    if (code === 'failed-precondition' || msg.includes('requires an index')) {
+      const all = await listStoreProjects(storeId);
+      return all.filter((p) => p.orderNumber === orderNumber);
+    }
+    handleFirestoreError(err, OperationType.LIST, `stores/${storeId}/projects`);
+  }
 }
 
 export function extractTimestampMillis(ts: unknown): number {
@@ -1248,6 +1306,7 @@ export async function bulkArchiveStoreProjects(
   if (projectIds.length === 0) return 0;
   const CHUNK_SIZE = 400;
   let archived = 0;
+  let lastChunkErr: unknown = null;
   try {
     for (let i = 0; i < projectIds.length; i += CHUNK_SIZE) {
       const chunk = projectIds.slice(i, i + CHUNK_SIZE);
@@ -1257,9 +1316,38 @@ export async function bulkArchiveStoreProjects(
           status: 'archived',
           updatedAt: serverTimestamp(),
         });
-        archived++;
       }
-      await batch.commit();
+      try {
+        await batch.commit();
+        archived += chunk.length;
+      } catch (batchErr) {
+        const code = (batchErr as { code?: string })?.code || '';
+        // If a single doc was concurrently archived or deleted (violating firestore.rules:400),
+        // retry per document so eligible projects still get archived cleanly.
+        if (
+          code === 'permission-denied' ||
+          code === 'not-found' ||
+          code === 'failed-precondition'
+        ) {
+          lastChunkErr = batchErr;
+          for (const projectId of chunk) {
+            try {
+              await updateDoc(doc(db, 'stores', storeId, 'projects', projectId), {
+                status: 'archived',
+                updatedAt: serverTimestamp(),
+              });
+              archived += 1;
+            } catch {
+              // Skip docs that are already archived, deleted, or forbidden
+            }
+          }
+        } else {
+          throw batchErr;
+        }
+      }
+    }
+    if (archived === 0 && lastChunkErr) {
+      throw lastChunkErr;
     }
     return archived;
   } catch (err) {

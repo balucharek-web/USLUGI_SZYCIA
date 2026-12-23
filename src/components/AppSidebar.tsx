@@ -89,7 +89,7 @@ export function AppSidebar({
   ];
 
   const visibleManagementItems = managementItems.filter((item) => item.visible);
-  const showOrdersSection = Boolean(activeStore);
+  const showOrdersSection = Boolean(activeStore && canManageActiveStore);
 
   return (
     <div

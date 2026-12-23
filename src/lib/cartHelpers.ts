@@ -79,6 +79,9 @@ export function formatCartProjectDisplayTitle(
 }
 
 
+const MAX_CART_PROJECTS_FOR_FIRESTORE = 50;
+const MAX_CART_PAYLOAD_BYTES = 900_000; // Leave generous headroom below Firestore 1 MiB hard limit
+
 export function serializeCartForFirestore(items: CartProjectItem[]): {
   type: CurtainType;
   style: CurtainStyle;
@@ -86,6 +89,12 @@ export function serializeCartForFirestore(items: CartProjectItem[]): {
   lineItems: SavedProjectRecord['lineItems'];
   formData: Record<string, unknown>;
 } {
+  if (items.length > MAX_CART_PROJECTS_FOR_FIRESTORE) {
+    throw new Error(
+      `Koszyk zawiera za dużo pozycji (${items.length}). Maksymalnie można zapisać ${MAX_CART_PROJECTS_FOR_FIRESTORE} projektów w jednym zleceniu zbiorczym.`
+    );
+  }
+
   const first = items[0];
   const type: CurtainType = first?.type === 'Firany' ? 'Firany' : 'Zasłony';
   const validStyles: CurtainStyle[] = ['Kółka', 'Żabki', 'Szelki', 'Taśma', 'Tunel'];
@@ -161,6 +170,17 @@ export function serializeCartForFirestore(items: CartProjectItem[]): {
       })),
     })),
   };
+
+  const payloadJson = JSON.stringify({ formData, lineItems });
+  const byteSize =
+    typeof TextEncoder !== 'undefined'
+      ? new TextEncoder().encode(payloadJson).length
+      : payloadJson.length * 2;
+  if (byteSize > MAX_CART_PAYLOAD_BYTES) {
+    throw new Error(
+      'Zlecenie zbiorcze jest zbyt duże do zapisu w jednym dokumencie (przekroczony limit rozmiaru bazy). Podziel projekty na dwa osobne zlecenia.'
+    );
+  }
 
   return { type, style, totalAmount, lineItems, formData };
 }

@@ -164,6 +164,14 @@ export function StoresAndUsersPanel({
     if (!file) return;
     e.target.value = '';
     setFeedback(null);
+    if (file.size > 25 * 1024 * 1024) {
+      setSqlData(null);
+      setFeedback({
+        kind: 'error',
+        text: 'Plik SQL jest zbyt duży (maksymalnie 25 MB).',
+      });
+      return;
+    }
     try {
       const text = await file.text();
       const parsed = parseSewingSqlDump(text);
@@ -1030,17 +1038,17 @@ export function StoresAndUsersPanel({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Hasło sklepu (minimum 6 znaków)
+                Hasło sklepu (minimum 8 znaków)
               </label>
               <div className="relative">
                 <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type={showStorePassword ? 'text' : 'password'}
                   required
-                  minLength={6}
+                  minLength={8}
                   value={storePassword}
                   onChange={(e) => setStorePassword(e.target.value)}
-                  placeholder="Wpisz hasło dla tego sklepu"
+                  placeholder="Wpisz silne hasło dla tego sklepu"
                   className="w-full pl-9 pr-10 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                   autoFocus
                 />

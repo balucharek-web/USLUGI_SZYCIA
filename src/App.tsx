@@ -196,7 +196,7 @@ function AppShell() {
       }
     } catch {
       setDataError(
-        'Nie udało się pobrać listy sklepów z bazy Firebase. Jeśli dopiero zaktualizowano aplikację, opublikuj nowe reguły w Firebase Console (Firestore → Security → Publish).'
+        'Nie udało się pobrać listy sklepów z bazy danych. Jeśli dopiero zaktualizowano aplikację, administrator musi opublikować nowe reguły dostępu.'
       );
       setStores([]);
     } finally {
@@ -486,7 +486,7 @@ function AppShell() {
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
         <div className="text-center space-y-3">
           <img src="./ico-192.png" alt="Szycie+" className="w-12 h-12 mx-auto rounded-xl" />
-          <div className="text-sm font-medium text-slate-600">Łączenie z bazą Firebase...</div>
+          <div className="text-sm font-medium text-slate-600">Łączenie z bazą danych...</div>
         </div>
       </div>
     );
@@ -670,7 +670,7 @@ function AppShell() {
                 disabled={storeDataLoading}
                 onClick={() => void handleForceRefreshStoreData()}
                 className="hidden sm:inline-flex items-center justify-center w-8 h-8 text-slate-600 hover:text-emerald-800 hover:bg-emerald-50 disabled:opacity-50 border border-slate-200 rounded-lg transition-colors"
-                title="Odśwież cennik, katalog i wzory bezpośrednio z bazy Firebase"
+                title="Odśwież cennik, katalog i wzory bezpośrednio z bazy danych"
                 aria-label="Odśwież dane sklepu z bazy"
               >
                 <RefreshCw className={`w-4 h-4 ${storeDataLoading ? 'animate-spin text-emerald-700' : ''}`} />
@@ -794,11 +794,11 @@ function AppShell() {
             <div className="max-w-lg mx-auto mt-10 bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4">
               <Building2 className="w-10 h-10 text-emerald-700 mx-auto" />
               {dataLoading ? (
-                <p className="text-sm text-slate-600">Wczytywanie sklepów z bazy Firebase...</p>
+                <p className="text-sm text-slate-600">Wczytywanie sklepów z bazy danych...</p>
               ) : isAdmin ? (
                 <>
                   <h2 className="text-lg font-bold text-slate-900">
-                    Baza Firebase jest gotowa — zainicjalizuj sklepy
+                    Baza danych jest gotowa — zainicjalizuj sklepy
                   </h2>
                   <p className="text-sm text-slate-600 leading-relaxed">
                     Jednym kliknięciem załadujesz wszystkie 14 sklepów, komplet 36 wzorów globalnych, indywidualne cenniki usług każdego sklepu oraz nadpisania wzorów (a w zakładce „Sklepy i dostępy” wgrasz pełny plik `127_0_0_1.sql`).

@@ -106,7 +106,7 @@ export function StorePickerModal({
         <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {loading ? (
             <div className="py-12 text-center text-sm text-slate-500">
-              Wczytywanie listy sklepów z bazy Firebase...
+              Wczytywanie listy sklepów z bazy danych...
             </div>
           ) : filtered.length === 0 ? (
             <div className="py-10 text-center space-y-2">
@@ -118,7 +118,7 @@ export function StorePickerModal({
               </div>
               {stores.length === 0 && (
                 <p className="text-xs text-slate-500">
-                  Zaloguj się jako administrator, aby załadować sklepy do bazy Firebase.
+                  Zaloguj się jako administrator, aby załadować sklepy do bazy danych.
                 </p>
               )}
             </div>

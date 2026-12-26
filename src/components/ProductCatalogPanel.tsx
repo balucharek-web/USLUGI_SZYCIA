@@ -329,7 +329,7 @@ export function ProductCatalogPanel({
     setFeedback(null);
     try {
       await onRefreshProducts();
-      setFeedback({ kind: 'success', text: `Odświeżono katalog sklepu ${store.numer} z bazy Firebase.` });
+      setFeedback({ kind: 'success', text: `Odświeżono katalog sklepu ${store.numer} z bazy danych.` });
     } catch (err) {
       setFeedback({
         kind: 'error',
@@ -537,7 +537,7 @@ export function ProductCatalogPanel({
               disabled={refreshing}
               onClick={() => void handleManualRefresh()}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
-              title="Pobierz najnowsze ceny bezpośrednio z bazy Firebase"
+              title="Pobierz najnowsze ceny bezpośrednio z bazy danych"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${refreshing ? 'animate-spin' : ''}`} />
               <span>{refreshing ? 'Odświeżanie...' : 'Odśwież z bazy'}</span>

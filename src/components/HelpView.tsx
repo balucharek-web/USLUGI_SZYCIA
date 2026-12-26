@@ -399,7 +399,7 @@ export function HelpView() {
             <strong>Ostatnio używane tkaniny i szybkie wymiary:</strong> w kalkulatorze pojawiły się klikalne skróty 4 ostatnich tkanin sklepu oraz typowe wymiary (<em>140×250, 200×250, 300×250, 400×250</em> / docelowe wysokości skracania).
           </li>
           <li>
-            <strong>Synchronizacja starych wzorów:</strong> jeśli w bazie znajdują się jeszcze starsze wzory (np. sprzed trybu „na płasko”), w <em>Konfiguratorze wzorów</em> pojawi się żółty pasek z przyciskiem jednorazowej aktualizacji wpisów w Firestore.
+            <strong>Synchronizacja starych wzorów:</strong> jeśli w bazie znajdują się jeszcze starsze wzory (np. sprzed trybu „na płasko”), w <em>Konfiguratorze wzorów</em> pojawi się żółty pasek z przyciskiem jednorazowej aktualizacji wpisów w bazie danych.
           </li>
           <li>
             <strong>Skrót klawiaturowy:</strong> w głównym kalkulatorze kombinacja <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono-num text-[11px]">Ctrl+Enter</kbd> (<kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono-num text-[11px]">⌘+Enter</kbd> na Mac) szybko przelicza wycenę.

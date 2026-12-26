@@ -2992,20 +2992,18 @@ export function CalculatorWorkspace({
                 />
               </div>
 
-              {/* Persistent diagnostic admin note (auto-expanded when saved note exists) */}
-              <AdminNoteField
-                id="calc-uwagi-admin"
-                storeId={store.id}
-                noteKey={buildCalculatorAdminNoteKey(form.tryb, type, style)}
-                scopeLabel={
-                  type && style
-                    ? `${form.tryb === 'skracanie' ? 'Skracanie' : 'Szycie'} · ${type} · ${style}`
-                    : 'Ogólne'
-                }
-                uid={uid}
-                canClear={Boolean(isAdmin)}
-                textareaClassName="h-[52px]"
-              />
+              {/* Persistent diagnostic admin note (shown only after selecting a curtain type & style) */}
+              {type && style && (
+                <AdminNoteField
+                  id="calc-uwagi-admin"
+                  storeId={store.id}
+                  noteKey={buildCalculatorAdminNoteKey(form.tryb, type, style)}
+                  scopeLabel={`${form.tryb === 'skracanie' ? 'Skracanie' : 'Szycie'} · ${type} · ${style}`}
+                  uid={uid}
+                  canClear={Boolean(isAdmin)}
+                  textareaClassName="h-[52px]"
+                />
+              )}
             </div>
 
             {/* Pinned Calculate CTA at bottom of Form card — always visible on desktop */}

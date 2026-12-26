@@ -869,7 +869,7 @@ export function FormulaConfiguratorPanel({
                     : 'starszych wzorów'}{' '}
                 w bazie:
               </strong>{' '}
-              kalkulator już przelicza je automatycznie po nowemu (na płasko + ołowianka). Kliknij przycisk, aby zaktualizować same wpisy w Firestore i zachować pełną zgodność podglądu.
+              kalkulator już przelicza je automatycznie po nowemu (na płasko + ołowianka). Kliknij przycisk, aby zaktualizować same wpisy w bazie danych i zachować pełną zgodność podglądu.
             </div>
           </div>
           <button

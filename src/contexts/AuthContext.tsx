@@ -83,7 +83,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const rawMsg = err instanceof Error ? err.message : String(err);
       if (rawMsg.toLowerCase().includes('client is offline') || rawMsg.toLowerCase().includes('unavailable')) {
         setAuthError(
-          'Brak połączenia z bazą Firebase. Sprawdź połączenie z internetem i odśwież stronę.'
+          'Brak połączenia z bazą danych. Sprawdź połączenie z internetem i odśwież stronę.'
         );
       } else {
         setAuthError('Nie udało się załadować profilu użytkownika. Spróbuj ponownie.');
@@ -149,11 +149,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           code === 'auth/user-not-found'
         ) {
           setAuthError(
-            'Nieprawidłowy numer sklepu lub hasło (lub administrator nie ustawił jeszcze hasła dla tego sklepu w Firebase).'
+            'Nieprawidłowy numer sklepu lub hasło (lub administrator nie ustawił jeszcze hasła dla tego sklepu).'
           );
         } else if (code === 'auth/operation-not-allowed') {
           setAuthError(
-            'Logowanie sklepów (Email/Password) wymaga włączenia dostawcy Email/Password w konsoli Firebase projektu uslugi-szycia.'
+            'Logowanie sklepów jest chwilowo niedostępne — skontaktuj się z administratorem.'
           );
         } else if (code === 'auth/too-many-requests') {
           setAuthError('Zbyt wiele nieudanych prób logowania. Odczekaj chwilę i spróbuj ponownie.');

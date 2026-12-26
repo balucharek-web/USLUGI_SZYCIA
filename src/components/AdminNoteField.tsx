@@ -257,7 +257,7 @@ export function AdminNoteField({
           setFeedback('error');
           setErrorMsg(
             isPermissionDeniedError(err)
-              ? 'Brak uprawnień do wysyłki anonimowych uwag — admin musi opublikować zaktualizowane reguły Firestore.'
+              ? 'Brak uprawnień do wysyłki anonimowych uwag — administrator musi opublikować zaktualizowane reguły bazy danych.'
               : 'Nie udało się wysłać uwagi do admina.'
           );
         }

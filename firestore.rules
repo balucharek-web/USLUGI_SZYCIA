@@ -255,6 +255,17 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPublicAdminNote(data, storeId) {
+      return data.keys().hasAll(['storeId', 'noteKey', 'text', 'source', 'createdAt']) &&
+        data.keys().hasOnly(['storeId', 'noteKey', 'text', 'source', 'createdAt']) &&
+        data.storeId is string && data.storeId == storeId && isValidId(data.storeId) &&
+        data.noteKey is string &&
+        data.noteKey.matches('^(calculator|pillowcase|custom_service|(szycie|skracanie)_(firany|zaslony)_(kolka|zabki|szelki|tasma|tunel))$') &&
+        data.text is string && data.text.size() >= 3 && data.text.size() <= 500 &&
+        data.source == 'kiosk' &&
+        data.createdAt is timestamp;
+    }
+
     // =========================================================================
     // 5. COLLECTION RULES
     // =========================================================================
@@ -456,6 +467,17 @@ service cloud.firestore {
           incoming().updatedBy == request.auth.uid &&
           incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedBy', 'updatedAt']);
         allow delete: if isSignedIn() && isValidId(storeId) && isValidId(noteKey) && isStoreEditor(storeId);
+      }
+
+      // Write-only dropbox for unauthenticated kiosk bug reports (zero public read/update/delete)
+      match /publicAdminNotes/{reportId} {
+        allow get: if isSignedIn() && isValidId(storeId) && isValidId(reportId) && isStoreMember(storeId);
+        allow list: if isSignedIn() && existing().storeId == storeId && isStoreMember(storeId);
+        allow create: if isActiveStore(storeId) && isValidId(storeId) && isValidId(reportId) &&
+          isValidPublicAdminNote(incoming(), storeId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(storeId) && isValidId(reportId) && isStoreEditor(storeId);
       }
     }
   }

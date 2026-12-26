@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from 'react';
-import { Check, Loader2, MessageSquareWarning, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { Check, Loader2, Lock, MessageSquareWarning, RefreshCw, Save, Send, Trash2 } from 'lucide-react';
 import {
   deleteStoreAdminNote,
   getStoreAdminNote,
   saveStoreAdminNote,
+  submitPublicAdminNote,
 } from '../services/firestoreService';
 import {
   BLUEPRINT_LIMITS,
@@ -22,6 +23,32 @@ interface AdminNoteFieldProps {
   defaultCollapsedWhenEmpty?: boolean;
   className?: string;
   textareaClassName?: string;
+}
+
+const PUBLIC_NOTE_COOLDOWN_MS = 30_000;
+
+function getPublicCooldownStorageKey(storeId: string, noteKey: string): string {
+  return `szycie_pub_note_ts_${storeId}_${noteKey}`;
+}
+
+function readPublicCooldownRemainingSec(storeId: string, noteKey: string): number {
+  try {
+    const raw = window.localStorage.getItem(getPublicCooldownStorageKey(storeId, noteKey));
+    if (!raw) return 0;
+    const elapsed = Date.now() - Number(raw);
+    if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= PUBLIC_NOTE_COOLDOWN_MS) return 0;
+    return Math.ceil((PUBLIC_NOTE_COOLDOWN_MS - elapsed) / 1000);
+  } catch {
+    return 0;
+  }
+}
+
+function markPublicCooldownSent(storeId: string, noteKey: string): void {
+  try {
+    window.localStorage.setItem(getPublicCooldownStorageKey(storeId, noteKey), String(Date.now()));
+  } catch {
+    // Ignore storage quota/privacy failures
+  }
 }
 
 function formatNoteTimestamp(ts: unknown): string | null {
@@ -60,15 +87,22 @@ export function AdminNoteField({
   className = '',
   textareaClassName = 'h-[58px]',
 }: AdminNoteFieldProps) {
+  const isGuestMode = !uid;
+  const maxLen = isGuestMode
+    ? BLUEPRINT_LIMITS.PUBLIC_ADMIN_NOTE_MAX
+    : BLUEPRINT_LIMITS.ADMIN_NOTE_MAX;
+
   const [savedNote, setSavedNote] = useState<AdminFormNoteRecord | null>(null);
   const [draft, setDraft] = useState('');
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(isGuestMode);
   const [expanded, setExpanded] = useState(!defaultCollapsedWhenEmpty);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [feedback, setFeedback] = useState<'saved' | 'cleared' | 'error' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [piiConfirmed, setPiiConfirmed] = useState(false);
+  const [cooldownSec, setCooldownSec] = useState(0);
 
   const isDirtyRef = useRef(false);
   const feedbackTimerRef = useRef<number | null>(null);
@@ -85,7 +119,7 @@ export function AdminNoteField({
     feedbackTimerRef.current = window.setTimeout(() => {
       setFeedback(null);
       setErrorMsg(null);
-    }, 2800);
+    }, 3200);
   };
 
   useEffect(() => {
@@ -93,6 +127,18 @@ export function AdminNoteField({
       if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
     };
   }, []);
+
+  // Tick down client-side cooldown timer in guest write-only mode
+  useEffect(() => {
+    if (!isGuestMode) {
+      setCooldownSec(0);
+      return;
+    }
+    const updateRemaining = () => setCooldownSec(readPublicCooldownRemainingSec(storeId, noteKey));
+    updateRemaining();
+    const timer = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(timer);
+  }, [isGuestMode, storeId, noteKey]);
 
   const loadNote = useCallback(
     async (isManualRefresh = false) => {
@@ -132,16 +178,17 @@ export function AdminNoteField({
     [defaultCollapsedWhenEmpty, storeId, noteKey, uid]
   );
 
-  // Immediately clear stale note when switching store/style, then load fresh note
+  // Immediately clear stale note when switching store/style, then load fresh note (logged-in only)
   useEffect(() => {
     let cancelled = false;
     activeKeyRef.current = `${storeId}:${noteKey}`;
     setSavedNote(null);
     setDraft('');
-    setLoaded(false);
+    setLoaded(isGuestMode);
     setExpanded(!defaultCollapsedWhenEmpty);
     setFeedback(null);
     setErrorMsg(null);
+    setPiiConfirmed(false);
     isDirtyRef.current = false;
 
     if (!uid) return;
@@ -156,18 +203,71 @@ export function AdminNoteField({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [defaultCollapsedWhenEmpty, loadNote, storeId, noteKey, uid]);
+  }, [defaultCollapsedWhenEmpty, isGuestMode, loadNote, storeId, noteKey, uid]);
 
   const savedText = savedNote?.text ?? '';
   const trimmedDraft = draft.trim();
-  const hasSavedNote = savedText.trim().length > 0;
-  const isDirty = trimmedDraft !== savedText.trim();
+  const hasSavedNote = !isGuestMode && savedText.trim().length > 0;
+  const isDirty = isGuestMode ? trimmedDraft.length > 0 : trimmedDraft !== savedText.trim();
   const formattedTime = formatNoteTimestamp(savedNote?.updatedAt);
   const draftPiiWarning = formatPiiWarning(detectPossiblePii(draft));
+  const guestBlockedByPii = isGuestMode && Boolean(draftPiiWarning) && !piiConfirmed;
+  const guestTooShort = isGuestMode && trimmedDraft.length < BLUEPRINT_LIMITS.PUBLIC_ADMIN_NOTE_MIN;
 
   const handleSave = async () => {
     const targetKey = `${storeId}:${noteKey}`;
     if (saveLockRef.current || saving || clearing) return;
+
+    if (isGuestMode) {
+      if (guestTooShort) {
+        setErrorMsg(`Wpisz co najmniej ${BLUEPRINT_LIMITS.PUBLIC_ADMIN_NOTE_MIN} znaki.`);
+        return;
+      }
+      if (guestBlockedByPii) {
+        setErrorMsg('Potwierdź, że zgłoszenie nie zawiera danych osobowych klienta.');
+        return;
+      }
+      const remaining = readPublicCooldownRemainingSec(storeId, noteKey);
+      if (remaining > 0) {
+        setCooldownSec(remaining);
+        setErrorMsg(`Odczekaj ${remaining} s przed wysłaniem kolejnego zgłoszenia.`);
+        return;
+      }
+
+      saveLockRef.current = true;
+      setSaving(true);
+      setErrorMsg(null);
+      try {
+        await submitPublicAdminNote({
+          storeId,
+          noteKey,
+          text: trimmedDraft,
+        });
+        markPublicCooldownSent(storeId, noteKey);
+        if (activeKeyRef.current === targetKey) {
+          setCooldownSec(Math.ceil(PUBLIC_NOTE_COOLDOWN_MS / 1000));
+          setDraft('');
+          setPiiConfirmed(false);
+          isDirtyRef.current = false;
+          setFeedback('saved');
+          scheduleClearFeedback();
+        }
+      } catch (err) {
+        if (activeKeyRef.current === targetKey) {
+          setFeedback('error');
+          setErrorMsg(
+            isPermissionDeniedError(err)
+              ? 'Brak uprawnień do wysyłki anonimowych uwag — admin musi opublikować zaktualizowane reguły Firestore.'
+              : 'Nie udało się wysłać uwagi do admina.'
+          );
+        }
+      } finally {
+        setSaving(false);
+        saveLockRef.current = false;
+      }
+      return;
+    }
+
     if (!trimmedDraft) {
       if (hasSavedNote && canClear) {
         await handleClear();
@@ -210,7 +310,7 @@ export function AdminNoteField({
 
   const handleClear = async () => {
     const targetKey = `${storeId}:${noteKey}`;
-    if (!canClear || saving || clearing) return;
+    if (!canClear || saving || clearing || isGuestMode) return;
     if (!hasSavedNote) {
       setDraft('');
       isDirtyRef.current = false;
@@ -239,16 +339,14 @@ export function AdminNoteField({
   };
 
   const handleBlur = (e: FocusEvent<HTMLTextAreaElement>) => {
+    // Never auto-submit in unauthenticated write-only mode (explicit Send click only)
+    if (isGuestMode) return;
     const related = e.relatedTarget as Node | null;
     if (related && actionBtnContainerRef.current?.contains(related)) return;
     if (isDirty && trimmedDraft.length > 0) {
       void handleSave();
     }
   };
-
-  if (!uid) {
-    return null;
-  }
 
   if (defaultCollapsedWhenEmpty && !expanded && !hasSavedNote && !draft.trim() && !errorMsg) {
     return (
@@ -287,6 +385,15 @@ export function AdminNoteField({
               · {scopeLabel}
             </span>
           )}
+          {isGuestMode && (
+            <span
+              className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-900 bg-white/80 border border-amber-300 px-1.5 py-0.5 rounded shrink-0"
+              title="Wiadomość trafia wyłącznie do admina — nikt bez logowania nie może jej odczytać ani zmienić."
+            >
+              <Lock className="w-2.5 h-2.5" />
+              <span>Tylko wysyłka</span>
+            </span>
+          )}
           {hasSavedNote && !isDirty && (
             <span className="text-[10px] font-bold text-amber-900 bg-amber-200/90 border border-amber-400/80 px-1.5 py-0.5 rounded shrink-0">
               {formattedTime ? `Zapisano ${formattedTime}` : 'Zapisano na stałe'}
@@ -295,46 +402,67 @@ export function AdminNoteField({
         </div>
 
         <div ref={actionBtnContainerRef} className="flex items-center gap-1.5 shrink-0">
-          {feedback === 'saved' && !isDirty && (
+          {feedback === 'saved' && (!isDirty || isGuestMode) && (
             <span role="status" aria-live="polite" className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-800">
               <Check className="w-3 h-3" />
-              OK
+              {isGuestMode ? 'Wysłano' : 'OK'}
             </span>
           )}
           {feedback === 'cleared' && (
             <span className="text-[11px] font-semibold text-amber-900">Wyczyszczono</span>
           )}
-          {draft.length > 750 && (
+          {draft.length > Math.floor(maxLen * 0.75) && (
             <span className="text-[10px] font-mono-num text-amber-900/80">
-              {draft.length}/{BLUEPRINT_LIMITS.ADMIN_NOTE_MAX}
+              {draft.length}/{maxLen}
             </span>
           )}
-          <button
-            type="button"
-            onClick={() => void loadNote(true)}
-            disabled={refreshing || saving || clearing}
-            title="Odśwież zapisaną uwagę z bazy"
-            aria-label="Odśwież zapisaną uwagę z bazy"
-            className="inline-flex items-center justify-center p-1 text-amber-800 hover:text-amber-950 hover:bg-amber-200/70 disabled:opacity-50 rounded-md transition-colors"
-          >
-            <RefreshCw className={`w-3 h-3 ${refreshing ? 'animate-spin' : ''}`} />
-          </button>
-          {isDirty && trimmedDraft.length > 0 && (
+          {!isGuestMode && (
             <button
               type="button"
-              onClick={() => void handleSave()}
-              disabled={saving || clearing}
-              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-60 rounded-md shadow-xs transition-colors"
+              onClick={() => void loadNote(true)}
+              disabled={refreshing || saving || clearing}
+              title="Odśwież zapisaną uwagę z bazy"
+              aria-label="Odśwież zapisaną uwagę z bazy"
+              className="inline-flex items-center justify-center p-1 text-amber-800 hover:text-amber-950 hover:bg-amber-200/70 disabled:opacity-50 rounded-md transition-colors"
             >
-              {saving ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <Save className="w-3 h-3" />
-              )}
-              <span>Zapisz</span>
+              <RefreshCw className={`w-3 h-3 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
           )}
-          {canClear && hasSavedNote && (
+          {isGuestMode ? (
+            trimmedDraft.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleSave()}
+                disabled={saving || guestTooShort || guestBlockedByPii || cooldownSec > 0}
+                className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-60 rounded-md shadow-xs transition-colors"
+              >
+                {saving ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Send className="w-3 h-3" />
+                )}
+                <span>{cooldownSec > 0 ? `Wyślij (${cooldownSec}s)` : 'Wyślij'}</span>
+              </button>
+            )
+          ) : (
+            isDirty &&
+            trimmedDraft.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleSave()}
+                disabled={saving || clearing}
+                className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-60 rounded-md shadow-xs transition-colors"
+              >
+                {saving ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Save className="w-3 h-3" />
+                )}
+                <span>Zapisz</span>
+              </button>
+            )
+          )}
+          {!isGuestMode && canClear && hasSavedNote && (
             <button
               type="button"
               onClick={() => void handleClear()}
@@ -356,31 +484,51 @@ export function AdminNoteField({
       <textarea
         id={id}
         rows={2}
-        maxLength={BLUEPRINT_LIMITS.ADMIN_NOTE_MAX}
+        maxLength={maxLen}
         value={draft}
         onChange={(e) => {
           isDirtyRef.current = true;
-          setDraft(e.target.value.slice(0, BLUEPRINT_LIMITS.ADMIN_NOTE_MAX));
+          setDraft(e.target.value.slice(0, maxLen));
+          setPiiConfirmed(false);
           if (feedback === 'saved' || feedback === 'cleared') setFeedback(null);
+          if (errorMsg) setErrorMsg(null);
         }}
         onBlur={handleBlur}
         placeholder={
-          loaded
-            ? 'Coś nie działa w tej opcji? Wpisz wiadomość — zapisze się na stałe dla admina.'
-            : 'Ładowanie uwag dla tej opcji...'
+          isGuestMode
+            ? 'Coś nie działa w tej opcji? Opisz problem (bez danych klienta) i kliknij Wyślij.'
+            : loaded
+              ? 'Coś nie działa w tej opcji? Wpisz wiadomość — zapisze się na stałe dla admina.'
+              : 'Ładowanie uwag dla tej opcji...'
         }
         className={`w-full px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-amber-800/60 placeholder:font-normal border border-amber-400 rounded-lg bg-white/95 resize-none overflow-y-auto focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-600 ${textareaClassName}`}
       />
 
       {draftPiiWarning && (
-        <p role="alert" className="text-[11px] font-semibold text-amber-900 bg-amber-100 border border-amber-300 rounded px-2 py-1 leading-tight">
-          {draftPiiWarning}
-        </p>
+        <div role="alert" className="text-[11px] font-semibold text-amber-900 bg-amber-100 border border-amber-300 rounded px-2 py-1 leading-tight space-y-1">
+          <p>{draftPiiWarning}</p>
+          {isGuestMode && (
+            <label className="flex items-center gap-1.5 font-medium text-amber-950 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={piiConfirmed}
+                onChange={(e) => setPiiConfirmed(e.target.checked)}
+                className="rounded border-amber-500 text-amber-700 focus:ring-amber-500"
+              />
+              <span>Potwierdzam, że zgłoszenie nie zawiera danych klienta</span>
+            </label>
+          )}
+        </div>
       )}
       {errorMsg && (
         <p role="alert" className="text-[11px] font-semibold text-rose-700 leading-tight">{errorMsg}</p>
       )}
-      {!canClear && hasSavedNote && (
+      {isGuestMode && !draft.trim() && feedback !== 'saved' && (
+        <p className="text-[10px] text-amber-900/80 leading-tight">
+          Wiadomość trafi bezpiecznie wyłącznie do admina (bez podglądu i edycji z zewnątrz).
+        </p>
+      )}
+      {!isGuestMode && !canClear && hasSavedNote && (
         <p className="text-[11px] font-medium text-amber-900 leading-tight">
           Wiadomość jest zapisana na stałe w tej opcji dla admina (tylko admin może ją wyczyścić).
         </p>

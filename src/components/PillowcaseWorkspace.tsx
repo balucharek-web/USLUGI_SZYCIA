@@ -1310,7 +1310,6 @@ export function PillowcaseWorkspace({
                 scopeLabel="Poszewka na suwak"
                 uid={uid}
                 canClear={Boolean(isAdmin)}
-                defaultCollapsedWhenEmpty
                 textareaClassName="h-[52px]"
               />
             </div>

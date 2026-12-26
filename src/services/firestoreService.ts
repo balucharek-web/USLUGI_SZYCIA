@@ -506,7 +506,7 @@ export async function updateStoreAdmin(
 
 async function deleteStoreSubcollectionInBatches(
   storeId: string,
-  subcollection: 'products' | 'formulas' | 'projects' | 'members' | 'adminNotes'
+  subcollection: 'products' | 'formulas' | 'projects' | 'members' | 'adminNotes' | 'publicAdminNotes'
 ): Promise<void> {
   const BATCH_LIMIT = 400;
   const colRef = collection(db, 'stores', storeId, subcollection);
@@ -537,6 +537,7 @@ export async function deleteStoreAdmin(storeId: string): Promise<void> {
       deleteStoreSubcollectionInBatches(storeId, 'projects'),
       deleteStoreSubcollectionInBatches(storeId, 'members'),
       deleteStoreSubcollectionInBatches(storeId, 'adminNotes'),
+      deleteStoreSubcollectionInBatches(storeId, 'publicAdminNotes'),
     ]);
 
     // Clear orphaned assignedStoreId references on /users docs so deleted store accounts cannot point to a missing store
@@ -1599,6 +1600,79 @@ export async function deleteStoreAdminNote(
   const path = `stores/${storeId}/adminNotes/${noteKey}`;
   try {
     await deleteDoc(doc(db, 'stores', storeId, 'adminNotes', noteKey));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function submitPublicAdminNote(params: {
+  storeId: string;
+  noteKey: AdminFormNoteKey;
+  text: string;
+}): Promise<string> {
+  const { storeId, noteKey } = params;
+  const cleanText = clampString(params.text, BLUEPRINT_LIMITS.PUBLIC_ADMIN_NOTE_MAX);
+  if (cleanText.length < BLUEPRINT_LIMITS.PUBLIC_ADMIN_NOTE_MIN) {
+    throw new Error(
+      `Wiadomość musi mieć co najmniej ${BLUEPRINT_LIMITS.PUBLIC_ADMIN_NOTE_MIN} znaki.`
+    );
+  }
+  const randomPart =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '')
+      : `${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+  const reportId = `pub_${Date.now().toString(36)}_${randomPart}`.slice(0, 64);
+  const path = `stores/${storeId}/publicAdminNotes/${reportId}`;
+  try {
+    await setDoc(doc(db, 'stores', storeId, 'publicAdminNotes', reportId), {
+      storeId,
+      noteKey,
+      text: cleanText,
+      source: 'kiosk',
+      createdAt: serverTimestamp(),
+    });
+    return reportId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function listStorePublicAdminNotes(storeId: string): Promise<AdminFormNoteRecord[]> {
+  const path = `stores/${storeId}/publicAdminNotes`;
+  try {
+    const q = query(
+      collection(db, 'stores', storeId, 'publicAdminNotes'),
+      where('storeId', '==', storeId),
+      limit(50)
+    );
+    const snap = await withTransientRetry(() => getDocs(q), [400]);
+    return snap.docs
+      .map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          storeId,
+          noteKey: (typeof data.noteKey === 'string' ? data.noteKey : 'calculator') as AdminFormNoteKey,
+          text: typeof data.text === 'string' ? data.text : '',
+          updatedBy: 'kiosk',
+          createdAt: data.createdAt,
+          updatedAt: data.createdAt,
+          reportId: d.id,
+          isPublicReport: true,
+        };
+      })
+      .filter((n) => n.text.trim().length > 0);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function deleteStorePublicAdminNote(
+  storeId: string,
+  reportId: string
+): Promise<void> {
+  const path = `stores/${storeId}/publicAdminNotes/${reportId}`;
+  try {
+    await deleteDoc(doc(db, 'stores', storeId, 'publicAdminNotes', reportId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

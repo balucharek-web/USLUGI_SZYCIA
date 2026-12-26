@@ -424,6 +424,39 @@
         }
       },
       "required": ["storeId", "noteKey", "text", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PublicAdminNote": {
+      "title": "PublicAdminNote",
+      "description": "Write-only diagnostic report submitted from an active store kiosk form without login (zero public read/update/delete; readable and deletable only by authenticated store staff and admin).",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "noteKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(calculator|pillowcase|custom_service|(szycie|skracanie)_(firany|zaslony)_(kolka|zabki|szelki|tasma|tunel))$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 500
+        },
+        "source": {
+          "type": "string",
+          "enum": ["kiosk"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["storeId", "noteKey", "text", "source", "createdAt"]
     }
   },
   "firestore": {
@@ -461,11 +494,15 @@
     },
     "/stores/{storeId}/projects/{projectId}": {
       "schema": { "$ref": "#/entities/SavedProject" },
-      "description": "Saved sewing orders and quotes scoped strictly per store (active-store kiosk read/create with createdBy='kiosk'; archive/update/delete restricted to authenticated store staff and admin)."
+      "description": "Saved sewing orders and quotes scoped strictly per store (read/create/update/delete restricted to authenticated store staff and admin)."
     },
     "/stores/{storeId}/adminNotes/{noteKey}": {
       "schema": { "$ref": "#/entities/AdminFormNote" },
-      "description": "Persistent per-store form notes for admin bug reports (active-store kiosk read/create/update with updatedBy='kiosk'; delete restricted to store editor or admin)."
+      "description": "Persistent per-store form notes for authenticated store staff and admin."
+    },
+    "/stores/{storeId}/publicAdminNotes/{reportId}": {
+      "schema": { "$ref": "#/entities/PublicAdminNote" },
+      "description": "Write-only dropbox for unauthenticated kiosk bug reports (create-only for active stores; zero public read/update/delete)."
     }
   }
 }

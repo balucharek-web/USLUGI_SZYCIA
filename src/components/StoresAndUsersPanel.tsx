@@ -26,6 +26,7 @@ import {
   linkStoreLoginAccountAdmin,
   listAllUsersAdmin,
   listStoreAdminNotes,
+  listStorePublicAdminNotes,
   listStoreFormulas,
   listStoreProducts,
   listStoreProjects,
@@ -387,12 +388,14 @@ export function StoresAndUsersPanel({
 
       const rows: StoreKpiRow[] = await Promise.all(
         stores.map(async (store) => {
-          const [projects, products, storeFormulas, notes] = await Promise.all([
+          const [projects, products, storeFormulas, notes, publicNotes] = await Promise.all([
             listStoreProjects(store.id).catch(() => []),
             listStoreProducts(store.id).catch(() => []),
             listStoreFormulas(store.id).catch(() => []),
             listStoreAdminNotes(store.id).catch(() => []),
+            listStorePublicAdminNotes(store.id).catch(() => []),
           ]);
+          const combinedNotesCount = notes.length + publicNotes.length;
           let storeTotal = 0;
           let activeCount = 0;
           for (const p of projects) {
@@ -402,14 +405,14 @@ export function StoresAndUsersPanel({
           }
           totalOrders += projects.length;
           totalValue += storeTotal;
-          totalOpenNotes += notes.length;
+          totalOpenNotes += combinedNotesCount;
 
           return {
             store,
             ordersCount: projects.length,
             activeOrdersCount: activeCount,
             totalValue: storeTotal,
-            openNotesCount: notes.length,
+            openNotesCount: combinedNotesCount,
             readiness: evaluateStoreReadiness(products, globalFormulas, storeFormulas),
           };
         })

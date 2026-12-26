@@ -11,7 +11,12 @@ import {
   X,
 } from 'lucide-react';
 import type { AdminFormNoteRecord, StoreRecord } from '../types/domain';
-import { deleteStoreAdminNote, listStoreAdminNotes } from '../services/firestoreService';
+import {
+  deleteStoreAdminNote,
+  deleteStorePublicAdminNote,
+  listStoreAdminNotes,
+  listStorePublicAdminNotes,
+} from '../services/firestoreService';
 import { formatShortPolishDateTime, getAdminNoteMeta } from '../lib/adminNotesMeta';
 import type { TailoringServiceId } from '../data/serviceRegistry';
 
@@ -26,6 +31,12 @@ interface AdminNotesInboxModalProps {
 interface EnrichedAdminNote extends AdminFormNoteRecord {
   storeNumer: string;
   storeName: string;
+}
+
+function getNoteUniqueKey(note: Pick<AdminFormNoteRecord, 'storeId' | 'noteKey' | 'reportId' | 'isPublicReport'>): string {
+  return note.isPublicReport && note.reportId
+    ? `${note.storeId}:pub:${note.reportId}`
+    : `${note.storeId}:${note.noteKey}`;
 }
 
 export function AdminNotesInboxModal({
@@ -52,8 +63,11 @@ export function AdminNotesInboxModal({
       const results = await Promise.all(
         stores.map(async (store) => {
           try {
-            const list = await listStoreAdminNotes(store.id);
-            return list.map((n) => ({
+            const [staffList, publicList] = await Promise.all([
+              listStoreAdminNotes(store.id),
+              listStorePublicAdminNotes(store.id).catch(() => [] as AdminFormNoteRecord[]),
+            ]);
+            return [...staffList, ...publicList].map((n) => ({
               ...n,
               storeNumer: store.numer,
               storeName: store.nazwa,
@@ -115,13 +129,17 @@ export function AdminNotesInboxModal({
   }, [notes, search, storeFilter]);
 
   const handleResolveNote = async (note: EnrichedAdminNote) => {
-    const key = `${note.storeId}:${note.noteKey}`;
+    const key = getNoteUniqueKey(note);
     setDeletingKey(key);
     setErrorMsg(null);
     try {
-      await deleteStoreAdminNote(note.storeId, note.noteKey);
+      if (note.isPublicReport && note.reportId) {
+        await deleteStorePublicAdminNote(note.storeId, note.reportId);
+      } else {
+        await deleteStoreAdminNote(note.storeId, note.noteKey);
+      }
       setNotes((prev) => {
-        const next = prev.filter((x) => !(x.storeId === note.storeId && x.noteKey === note.noteKey));
+        const next = prev.filter((x) => getNoteUniqueKey(x) !== key);
         onNotesCountChange?.(next.length);
         return next;
       });
@@ -244,7 +262,7 @@ export function AdminNotesInboxModal({
           ) : (
             filtered.map((note) => {
               const meta = getAdminNoteMeta(note.noteKey);
-              const uniqueKey = `${note.storeId}:${note.noteKey}`;
+              const uniqueKey = getNoteUniqueKey(note);
               const isDeleting = deletingKey === uniqueKey;
               const isActiveStore = note.storeId === activeStoreId;
 
@@ -270,9 +288,14 @@ export function AdminNotesInboxModal({
                       <span className="px-2 py-0.5 text-xs font-semibold text-amber-950 bg-amber-100 border border-amber-300 rounded-md">
                         {meta.label}
                       </span>
+                      {note.isPublicReport && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-bold text-slate-700 bg-slate-100 border border-slate-300 rounded-md">
+                          Bez logowania
+                        </span>
+                      )}
                     </div>
                     <span className="text-[11px] font-mono-num text-slate-500 shrink-0">
-                      {formatShortPolishDateTime(note.updatedAt)} · {note.updatedBy === 'kiosk' ? 'kiosk' : 'zalogowany'}
+                      {formatShortPolishDateTime(note.updatedAt)} · {note.isPublicReport ? 'kiosk (tylko zapis)' : note.updatedBy === 'kiosk' ? 'kiosk' : 'zalogowany'}
                     </span>
                   </div>
 

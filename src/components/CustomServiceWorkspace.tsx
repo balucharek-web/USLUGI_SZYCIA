@@ -1267,7 +1267,6 @@ export function CustomServiceWorkspace({
               scopeLabel="Usługa niestandardowa"
               uid={uid}
               canClear={Boolean(isAdmin)}
-              defaultCollapsedWhenEmpty
               textareaClassName="h-[52px]"
             />
           </div>

@@ -3004,7 +3004,6 @@ export function CalculatorWorkspace({
                 }
                 uid={uid}
                 canClear={Boolean(isAdmin)}
-                defaultCollapsedWhenEmpty
                 textareaClassName="h-[52px]"
               />
             </div>

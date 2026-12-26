@@ -212,6 +212,17 @@ export interface AdminFormNoteRecord {
   updatedBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+  reportId?: string;
+  isPublicReport?: boolean;
+}
+
+export interface PublicAdminNoteRecord {
+  reportId: string;
+  storeId: string;
+  noteKey: AdminFormNoteKey;
+  text: string;
+  source: 'kiosk';
+  createdAt?: unknown;
 }
 
 // Blueprint validation constants — kept strictly synchronized with firebase-blueprint.json & firestore.rules
@@ -235,6 +246,8 @@ export const BLUEPRINT_LIMITS = {
   LINE_ITEMS_MAX: 30,
   UWAGI_MAX: 500,
   ADMIN_NOTE_MAX: 1000,
+  PUBLIC_ADMIN_NOTE_MIN: 3,
+  PUBLIC_ADMIN_NOTE_MAX: 500,
   MAX_PRICE: 100000,
 } as const;
 

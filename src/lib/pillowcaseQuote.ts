@@ -1,4 +1,4 @@
-import { DEFAULT_PILLOWCASE_SERVICE_SEED } from '../data/seedData';
+import { DEFAULT_PILLOWCASE_SERVICE_SEED } from './pillowcaseSeed';
 import type { QuoteLineItem, SelectedThreadItem, StoreProduct } from '../types/domain';
 import { roundCurrency } from './quoteEngine';
 import { extractBoltSizeCm } from './tailorChecks';

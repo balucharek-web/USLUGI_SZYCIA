@@ -11,6 +11,17 @@ import { formatLineItemQuantity } from './quoteEngine';
 import { restoreSavedLineItem } from './savedProjectRestore';
 
 const CART_STORAGE_PREFIX = 'szycieplus_client_cart_v1_';
+const CART_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours so abandoned client carts + sketches expire on shared store devices
+
+interface StoredCartEnvelope {
+  savedAt: number;
+  items: CartProjectItem[];
+}
+
+export function isSafeRasterImageDataUrl(url: string | null | undefined): boolean {
+  if (!url || typeof url !== 'string') return false;
+  return /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(url);
+}
 
 export function isSavedCartProject(p: SavedProjectRecord | null | undefined): boolean {
   if (!p || !p.formData) return false;
@@ -274,13 +285,50 @@ export function duplicateCartProjectItem(item: CartProjectItem): CartProjectItem
   };
 }
 
+function parseStoredCartPayload(raw: string): CartProjectItem[] {
+  const parsed: unknown = JSON.parse(raw);
+  if (Array.isArray(parsed)) {
+    // Legacy format without TTL — return once and re-saved with TTL on next write
+    return parsed as CartProjectItem[];
+  }
+  if (
+    parsed &&
+    typeof parsed === 'object' &&
+    'items' in parsed &&
+    Array.isArray((parsed as StoredCartEnvelope).items) &&
+    typeof (parsed as StoredCartEnvelope).savedAt === 'number'
+  ) {
+    const env = parsed as StoredCartEnvelope;
+    if (Date.now() - env.savedAt > CART_TTL_MS) {
+      return [];
+    }
+    return env.items;
+  }
+  return [];
+}
+
+function sanitizeCartItemPreviews(items: CartProjectItem[]): CartProjectItem[] {
+  return items.map((item) => ({
+    ...item,
+    previewImageDataUrl: isSafeRasterImageDataUrl(item.previewImageDataUrl)
+      ? item.previewImageDataUrl
+      : null,
+    clientPreviewImageDataUrl: isSafeRasterImageDataUrl(item.clientPreviewImageDataUrl)
+      ? item.clientPreviewImageDataUrl
+      : null,
+  }));
+}
+
 export function loadStoreCartFromStorage(storeId: string): CartProjectItem[] {
   const key = `${CART_STORAGE_PREFIX}${storeId}`;
   try {
     const rawLocal = window.localStorage.getItem(key);
     if (rawLocal) {
-      const parsed = JSON.parse(rawLocal);
-      if (Array.isArray(parsed)) return parsed as CartProjectItem[];
+      const items = parseStoredCartPayload(rawLocal);
+      if (items.length === 0) {
+        window.localStorage.removeItem(key);
+      }
+      return sanitizeCartItemPreviews(items);
     }
   } catch {
     // Fall through to legacy sessionStorage
@@ -289,14 +337,11 @@ export function loadStoreCartFromStorage(storeId: string): CartProjectItem[] {
   try {
     const rawSession = window.sessionStorage.getItem(key);
     if (!rawSession) return [];
-    const parsed = JSON.parse(rawSession);
-    if (!Array.isArray(parsed)) return [];
-    const items = parsed as CartProjectItem[];
-    // One-time seamless migration into localStorage
+    const items = sanitizeCartItemPreviews(parseStoredCartPayload(rawSession));
     if (items.length > 0) {
       saveStoreCartToStorage(storeId, items);
-      window.sessionStorage.removeItem(key);
     }
+    window.sessionStorage.removeItem(key);
     return items;
   } catch {
     return [];
@@ -311,7 +356,12 @@ export function saveStoreCartToStorage(storeId: string, items: CartProjectItem[]
       window.sessionStorage.removeItem(key);
       return;
     }
-    window.localStorage.setItem(key, JSON.stringify(items));
+    const cleanItems = sanitizeCartItemPreviews(items);
+    const envelope: StoredCartEnvelope = {
+      savedAt: Date.now(),
+      items: cleanItems,
+    };
+    window.localStorage.setItem(key, JSON.stringify(envelope));
     window.sessionStorage.removeItem(key);
   } catch {
     // Fallback without heavy preview images if localStorage quota is tight
@@ -321,10 +371,34 @@ export function saveStoreCartToStorage(storeId: string, items: CartProjectItem[]
         previewImageDataUrl: null,
         clientPreviewImageDataUrl: null,
       }));
-      window.localStorage.setItem(key, JSON.stringify(slim));
+      const envelope: StoredCartEnvelope = {
+        savedAt: Date.now(),
+        items: slim,
+      };
+      window.localStorage.setItem(key, JSON.stringify(envelope));
       window.sessionStorage.removeItem(key);
     } catch {
       // Ignore storage failures in private browsing
+    }
+  }
+}
+
+export function clearAllStoreCartsFromStorage(): void {
+  if (typeof window === 'undefined') return;
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      const toRemove: string[] = [];
+      for (let i = 0; i < storage.length; i++) {
+        const k = storage.key(i);
+        if (k && k.startsWith(CART_STORAGE_PREFIX)) {
+          toRemove.push(k);
+        }
+      }
+      for (const k of toRemove) {
+        storage.removeItem(k);
+      }
+    } catch {
+      // Ignore storage errors
     }
   }
 }

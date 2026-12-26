@@ -1,4 +1,5 @@
 import type { FormulaStyle, FormulaType, ProductCategory } from '../types/domain';
+import { DEFAULT_PILLOWCASE_SERVICE_SEED } from '../lib/pillowcaseSeed';
 
 export interface SeedStore {
   id: string;
@@ -46,13 +47,7 @@ export const SEED_STORES: SeedStore[] = [
   { id: 'store_077', numer: '077', nazwa: 'ŁÓDŹ BAŁUTY' },
 ];
 
-export const DEFAULT_PILLOWCASE_SERVICE_SEED: SeedProduct = {
-  id: 'opt_poszewka_suwak',
-  category: 'opcjeceny',
-  referencja: '49321335',
-  nazwa: 'Poszewka na suwak',
-  cena: 30.0,
-};
+export { DEFAULT_PILLOWCASE_SERVICE_SEED };
 
 // Authentic per-store service price lists (opcjeceny) from 127_0_0_1.sql + store catalog
 const DEFAULT_SERVICE_PRICES: SeedProduct[] = [

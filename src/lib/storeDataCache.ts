@@ -5,7 +5,7 @@ interface CacheEntry<T> {
   expiresAt: number;
 }
 
-const DEFAULT_TTL_MS = 2 * 60 * 1000; // 2 minutes (with manual force-refresh available anytime)
+const DEFAULT_TTL_MS = 15 * 60 * 1000; // 15 minutes (manual force-refresh & write/cross-tab invalidation remain instant)
 const STORAGE_PREFIX = 'szycie_cache_v1_';
 const INVALIDATION_KEY = 'szycie_cache_invalidation_v1';
 

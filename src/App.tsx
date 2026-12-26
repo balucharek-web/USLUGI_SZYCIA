@@ -68,13 +68,16 @@ import type {
   StoreRecord,
 } from './types/domain';
 import {
+  clearAllStoreCartsFromStorage,
   duplicateCartProjectItem,
   isSavedCartProject,
   loadStoreCartFromStorage,
   restoreCartFromSavedProject,
   saveStoreCartToStorage,
 } from './lib/cartHelpers';
-import { waitForDocumentVisible } from './lib/firebase';
+import { clearAllRecentSelectionsFromStorage } from './lib/recentSelections';
+import { invalidateAllStoreCaches } from './lib/storeDataCache';
+import { clearFirestoreOfflineCacheOnLogout, waitForDocumentVisible } from './lib/firebase';
 
 const SELECTED_STORE_STORAGE_KEY = 'szycie_selected_store_id';
 
@@ -333,8 +336,25 @@ function AppShell() {
 
   const handleLogout = async () => {
     await logout();
+    clearAllStoreCartsFromStorage();
+    clearAllRecentSelectionsFromStorage();
+    invalidateAllStoreCaches();
+    setCartItems([]);
+    setCartOrderNumber(undefined);
+    setEditingCartItemId(null);
+    setLoadedProject(null);
+    setProjectsModalOpen(false);
+    setAdminInboxOpen(false);
+    setOpenAdminNotesCount(null);
+    setProducts([]);
+    setStoreFormulas([]);
+    setCanEditActiveStore(false);
     setActiveTab('home');
     setDrawerOpen(false);
+    const clearedDb = await clearFirestoreOfflineCacheOnLogout();
+    if (clearedDb && typeof window !== 'undefined') {
+      window.location.reload();
+    }
   };
 
   // Sync client cart per active store so switching stores keeps orders strictly isolated

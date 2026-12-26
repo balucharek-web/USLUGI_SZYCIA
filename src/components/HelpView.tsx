@@ -368,13 +368,10 @@ export function HelpView() {
             </div>
           </div>
         </div>
-        <a
-          href="mailto:baluch.arek@gmail.com"
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors whitespace-nowrap shrink-0"
-        >
+        <div className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-emerald-700/90 text-white rounded-lg whitespace-nowrap shrink-0">
           <Mail className="w-3.5 h-3.5" />
-          <span>baluch.arek@gmail.com</span>
-        </a>
+          <span>Użyj „Uwagi dla admina” w kalkulatorze</span>
+        </div>
       </section>
 
       {/* Nowości i przydatne skróty */}

@@ -13,6 +13,7 @@ export function buildSingleQuoteShareText(params: {
   totalAmount: number;
   pickupDate?: string;
   notes?: string;
+  includeNotes?: boolean;
 }): string {
   const lines: string[] = [];
   lines.push(`Wycena szycia — Sklep ${params.storeNumer} ${params.storeName}`);
@@ -37,7 +38,7 @@ export function buildSingleQuoteShareText(params: {
   }
   lines.push('');
   lines.push(`RAZEM: ${formatPln(params.totalAmount)}`);
-  if (params.notes?.trim()) {
+  if (params.includeNotes && params.notes?.trim()) {
     lines.push(`Uwagi: ${params.notes.trim()}`);
   }
   return lines.join('\n');
@@ -95,6 +96,7 @@ export function buildSavedProjectShareText(project: SavedProjectRecord): string 
     totalAmount: project.totalAmount,
     pickupDate,
     notes: typeof project.formData?.uwagiKrawcowej === 'string' ? project.formData.uwagiKrawcowej : undefined,
+    includeNotes: false,
   });
 }
 

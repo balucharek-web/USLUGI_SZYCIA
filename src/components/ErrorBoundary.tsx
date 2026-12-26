@@ -40,13 +40,19 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, State> {
       };
       if (parsed && parsed.error) {
         if (parsed.error.toLowerCase().includes('permission')) {
-          friendly = `Brak uprawnień do operacji (${parsed.operationType || 'zapis'}) na zasobie ${parsed.path || ''}. Skontaktuj się z administratorem sklepu.`;
+          friendly =
+            'Brak uprawnień do wykonania tej operacji. Zaloguj się na właściwe konto sklepu lub skontaktuj z administratorem.';
         } else {
-          friendly = `Błąd bazy danych (${parsed.operationType || 'operacja'}): ${parsed.error}`;
+          friendly =
+            'Wystąpił błąd połączenia z bazą danych. Sprawdź internet i spróbuj ponownie za chwilę.';
         }
       }
     } catch {
-      // Plain error string
+      // Plain error string — hide overly technical stack/path details
+      if (/stores\/|firestore|firebase|permission-denied/i.test(friendly)) {
+        friendly =
+          'Wystąpił błąd podczas komunikacji z usługą danych. Odśwież stronę lub spróbuj ponownie.';
+      }
     }
     return { hasError: true, errorMessage: friendly };
   }
@@ -62,7 +68,9 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, State> {
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
-    console.error('App ErrorBoundary:', error, info);
+    if (import.meta.env.DEV) {
+      console.error('App ErrorBoundary:', error, info);
+    }
   }
 
   private handleReset = (): void => {

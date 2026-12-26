@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { AlertTriangle, Check, Sparkles, X } from 'lucide-react';
 import { generateSuggestedOrderNumber } from '../lib/orderWorkflow';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
+import { detectPossiblePii, formatPiiWarning } from '../lib/piiGuard';
 
 interface DuplicateOrderInfo {
   orderNumber: string;
@@ -52,6 +53,7 @@ export function SaveProjectModal({
   const isConfirmingReplace = Boolean(
     duplicateInfo && duplicateInfo.orderNumber === orderNumber
   );
+  const labelPiiWarning = formatPiiWarning(detectPossiblePii(customerLabel));
 
   return (
     <div
@@ -144,6 +146,11 @@ export function SaveProjectModal({
                   className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
                 />
                 <p className="text-[11px] text-slate-500 mt-0.5">Nie wpisuj numeru telefonu ani danych wrażliwych.</p>
+                {labelPiiWarning && (
+                  <p role="alert" className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-1 leading-snug">
+                    {labelPiiWarning}
+                  </p>
+                )}
               </div>
             )}
             {onPickupDateChange && (

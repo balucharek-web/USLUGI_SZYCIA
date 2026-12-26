@@ -1049,6 +1049,7 @@ export function StoresAndUsersPanel({
                   value={storePassword}
                   onChange={(e) => setStorePassword(e.target.value)}
                   placeholder="Wpisz silne hasło dla tego sklepu"
+                  autoComplete="new-password"
                   className="w-full pl-9 pr-10 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                   autoFocus
                 />
@@ -1075,7 +1076,7 @@ export function StoresAndUsersPanel({
               </button>
               <button
                 type="submit"
-                disabled={provisioningLogin || storePassword.length < 6}
+                disabled={provisioningLogin || storePassword.length < 8}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg"
               >
                 <Check className="w-4 h-4" />

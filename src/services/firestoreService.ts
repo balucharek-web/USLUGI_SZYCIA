@@ -40,15 +40,7 @@ import {
   type UserProfile,
   type UserRole,
 } from '../types/domain';
-import {
-  DEFAULT_PILLOWCASE_SERVICE_SEED,
-  getStoreServicePricesSeed,
-  SEED_GLOBAL_FORMULAS,
-  SEED_STORE_FORMULA_OVERRIDES,
-  SEED_STORE_PRODUCTS,
-  SEED_STORES,
-} from '../data/seedData';
-import { SEED_READY_MADE_PRODUCTS } from '../data/readyMadeSeed';
+import { DEFAULT_PILLOWCASE_SERVICE_SEED } from '../lib/pillowcaseSeed';
 import { normalizeFormulaExpression } from '../lib/safeMathParser';
 import { normalizeShorteningServiceName } from '../lib/tailorChecks';
 import {
@@ -284,25 +276,31 @@ export async function linkStoreLoginAccountAdmin(params: {
 export async function listAllUsersAdmin(): Promise<UserProfile[]> {
   try {
     const snap = await getDocs(query(collection(db, 'users'), limit(150)));
-    const profiles = await Promise.all(
-      snap.docs.map(async (d): Promise<UserProfile> => {
-        const data = d.data() as UserProfile;
-        let email: string | undefined;
-        try {
-          const privSnap = await getDoc(doc(db, 'users', d.id, 'private', 'info'));
-          if (privSnap.exists()) {
-            email = String(privSnap.data().email ?? '');
+    const profiles: UserProfile[] = [];
+    const CHUNK_SIZE = 10;
+    for (let i = 0; i < snap.docs.length; i += CHUNK_SIZE) {
+      const chunk = snap.docs.slice(i, i + CHUNK_SIZE);
+      const batchProfiles = await Promise.all(
+        chunk.map(async (d): Promise<UserProfile> => {
+          const data = d.data() as UserProfile;
+          let email: string | undefined;
+          try {
+            const privSnap = await getDoc(doc(db, 'users', d.id, 'private', 'info'));
+            if (privSnap.exists()) {
+              email = String(privSnap.data().email ?? '');
+            }
+          } catch {
+            // Ignore missing private info doc
           }
-        } catch {
-          // Ignore missing private info doc
-        }
-        return {
-          ...data,
-          uid: d.id,
-          email,
-        };
-      })
-    );
+          return {
+            ...data,
+            uid: d.id,
+            email,
+          };
+        })
+      );
+      profiles.push(...batchProfiles);
+    }
     return profiles.sort((a, b) => a.displayName.localeCompare(b.displayName, 'pl'));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'users');
@@ -1230,12 +1228,33 @@ export async function saveProjectToStore(params: {
     suma: clampNumber(item.suma, 0, 1000000),
   }));
 
-  // Strip undefined values from formData and cap keys to 40
+  // Strip undefined values from formData and ALWAYS preserve critical keys before capping to 40
+  const PRIORITY_FORM_KEYS = [
+    'tryb',
+    'isMultiProjectOrder',
+    'projectCount',
+    'uwagiKrawcowej',
+    'opisKlienta',
+    'pickupDate',
+    'workflowStatus',
+    'customTitle',
+    'customDimensions',
+    'iloscZamowienia',
+    'kierunekSkracania',
+    'sketchImageDataUrl',
+    'cartProjects',
+  ];
   const cleanFormData: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(formData).slice(0, 40)) {
-    if (v !== undefined) {
+  const addKey = (k: string, v: unknown) => {
+    if (v !== undefined && Object.keys(cleanFormData).length < 40) {
       cleanFormData[k] = v;
     }
+  };
+  for (const k of PRIORITY_FORM_KEYS) {
+    if (k in formData) addKey(k, formData[k]);
+  }
+  for (const [k, v] of Object.entries(formData)) {
+    if (!(k in cleanFormData)) addKey(k, v);
   }
 
   const payload = {
@@ -1253,14 +1272,44 @@ export async function saveProjectToStore(params: {
     updatedAt: serverTimestamp(),
   };
 
-  try {
-    // 1. Write the new version FIRST so data is never lost if network drops mid-save
-    await setDoc(doc(db, 'stores', storeId, 'projects', projectId), payload);
+  const newDocRef = doc(db, 'stores', storeId, 'projects', projectId);
+  const previousToReplace =
+    canModifyExisting && uid !== 'kiosk'
+      ? replaceExistingProjects.filter((prev) => prev.id !== projectId)
+      : [];
 
-    // 2. Clean up replaced previous versions only for authenticated store staff / admin
-    if (canModifyExisting && uid !== 'kiosk') {
-      for (const prev of replaceExistingProjects) {
-        if (prev.id === projectId) continue;
+  try {
+    // 1. Prefer an atomic writeBatch so replacing an order never leaves duplicate active versions
+    if (previousToReplace.length > 0 && previousToReplace.length <= 20) {
+      const batch = writeBatch(db);
+      batch.set(newDocRef, payload);
+      for (const prev of previousToReplace) {
+        const prevRef = doc(db, 'stores', storeId, 'projects', prev.id);
+        const canDeletePrev =
+          isAdmin ||
+          ((prev.createdBy === uid || prev.createdBy === 'kiosk') && prev.status !== 'archived');
+        if (canDeletePrev) {
+          batch.delete(prevRef);
+        } else if (prev.status !== 'archived') {
+          batch.update(prevRef, {
+            status: 'archived',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      try {
+        await batch.commit();
+        return { id: projectId, ...payload };
+      } catch {
+        // Fallback: save new version safely first if a legacy doc blocked the combined batch
+      }
+    }
+
+    await setDoc(newDocRef, payload);
+
+    // 2. Best-effort cleanup of replaced previous versions if batch fallback was taken
+    if (previousToReplace.length > 0) {
+      for (const prev of previousToReplace) {
         try {
           const canDeletePrev =
             isAdmin ||
@@ -1458,7 +1507,21 @@ export async function saveStoreAdminNote(params: {
   const safeUpdatedBy = BLUEPRINT_LIMITS.ID_REGEX.test(updatedBy) ? updatedBy : 'kiosk';
 
   try {
-    const snap = await getDoc(ref);
+    let snap;
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
+      try {
+        snap = await withTransientRetry(() => getDocFromServer(ref), [400]);
+      } catch (serverErr) {
+        if (isTransientOfflineError(serverErr)) {
+          snap = await getDoc(ref);
+        } else {
+          throw serverErr;
+        }
+      }
+    } else {
+      snap = await getDoc(ref);
+    }
+
     if (snap.exists()) {
       await updateDoc(ref, {
         text: cleanText,
@@ -1466,14 +1529,29 @@ export async function saveStoreAdminNote(params: {
         updatedAt: serverTimestamp(),
       });
     } else {
-      await setDoc(ref, {
-        storeId,
-        noteKey,
-        text: cleanText,
-        updatedBy: safeUpdatedBy,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      try {
+        await setDoc(ref, {
+          storeId,
+          noteKey,
+          text: cleanText,
+          updatedBy: safeUpdatedBy,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (createErr) {
+        const code = (createErr as { code?: string })?.code || '';
+        const msg = createErr instanceof Error ? createErr.message : String(createErr);
+        // If local state was stale and the doc already exists on the server, retry as an update
+        if (code === 'permission-denied' || msg.toLowerCase().includes('insufficient permissions')) {
+          await updateDoc(ref, {
+            text: cleanText,
+            updatedBy: safeUpdatedBy,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          throw createErr;
+        }
+      }
     }
     return {
       storeId,
@@ -1592,6 +1670,14 @@ export async function seedInitialDatabaseAdmin(adminUid: string): Promise<{
   let productsCreated = 0;
 
   try {
+    const {
+      getStoreServicePricesSeed,
+      SEED_GLOBAL_FORMULAS,
+      SEED_STORE_FORMULA_OVERRIDES,
+      SEED_STORE_PRODUCTS,
+      SEED_STORES,
+    } = await import('../data/seedData');
+
     // 1. Seed 36 global formulas
     const existingGlobals = await listGlobalFormulas(true);
     const existingGlobalIds = new Set(existingGlobals.map((g) => g.id));
@@ -1697,6 +1783,8 @@ export async function seedInitialDatabaseAdmin(adminUid: string): Promise<{
 
 export async function seedStoreCatalogAdmin(storeId: string, uid: string): Promise<number> {
   try {
+    const [{ getStoreServicePricesSeed, SEED_STORE_PRODUCTS }, { SEED_READY_MADE_PRODUCTS }] =
+      await Promise.all([import('../data/seedData'), import('../data/readyMadeSeed')]);
     const existing = await listStoreProducts(storeId, true);
     const existingIds = new Set(existing.map((p) => p.id));
     const servicePrices = getStoreServicePricesSeed(storeId);
@@ -1732,6 +1820,7 @@ export async function seedReadyMadeProductsForStore(params: {
   category?: 'zaslonygotowe' | 'firanygotowe';
 }): Promise<{ inserted: number; skippedExisting: number }> {
   const { storeId, uid, existingProducts, category } = params;
+  const { SEED_READY_MADE_PRODUCTS } = await import('../data/readyMadeSeed');
   const sourceItems = category
     ? SEED_READY_MADE_PRODUCTS.filter((p) => p.category === category)
     : SEED_READY_MADE_PRODUCTS;

@@ -6,6 +6,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import {
+  clearIndexedDbPersistence,
   doc,
   enableNetwork,
   getDocFromServer,
@@ -14,6 +15,7 @@ import {
   memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
+  terminate,
   type Firestore,
 } from 'firebase/firestore';
 
@@ -200,8 +202,28 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  if (import.meta.env.DEV) {
+    console.error('Firestore Error: ', JSON.stringify(errInfo));
+  } else {
+    console.error(`Firestore Error (${operationType})`);
+  }
   throw new Error(JSON.stringify(errInfo));
+}
+
+/**
+ * Clears local IndexedDB Firestore cache on logout for shared store devices.
+ * Returns true if IndexedDB persistence was cleared and the caller should reload the app
+ * (since a terminated Firestore instance cannot be reused).
+ */
+export async function clearFirestoreOfflineCacheOnLogout(): Promise<boolean> {
+  if (isEmbeddedIframe()) return false;
+  try {
+    await terminate(db);
+    await clearIndexedDbPersistence(db);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isTransientOfflineError(error: unknown): boolean {

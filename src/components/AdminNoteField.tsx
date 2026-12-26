@@ -10,6 +10,7 @@ import {
   type AdminFormNoteKey,
   type AdminFormNoteRecord,
 } from '../types/domain';
+import { detectPossiblePii, formatPiiWarning } from '../lib/piiGuard';
 
 interface AdminNoteFieldProps {
   id: string;
@@ -162,6 +163,7 @@ export function AdminNoteField({
   const hasSavedNote = savedText.trim().length > 0;
   const isDirty = trimmedDraft !== savedText.trim();
   const formattedTime = formatNoteTimestamp(savedNote?.updatedAt);
+  const draftPiiWarning = formatPiiWarning(detectPossiblePii(draft));
 
   const handleSave = async () => {
     const targetKey = `${storeId}:${noteKey}`;
@@ -370,6 +372,11 @@ export function AdminNoteField({
         className={`w-full px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-amber-800/60 placeholder:font-normal border border-amber-400 rounded-lg bg-white/95 resize-none overflow-y-auto focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-600 ${textareaClassName}`}
       />
 
+      {draftPiiWarning && (
+        <p role="alert" className="text-[11px] font-semibold text-amber-900 bg-amber-100 border border-amber-300 rounded px-2 py-1 leading-tight">
+          {draftPiiWarning}
+        </p>
+      )}
       {errorMsg && (
         <p role="alert" className="text-[11px] font-semibold text-rose-700 leading-tight">{errorMsg}</p>
       )}

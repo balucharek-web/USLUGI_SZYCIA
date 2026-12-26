@@ -70,8 +70,8 @@ service cloud.firestore {
       return isAdmin() || (
         isSignedIn() &&
         exists(/databases/$(database)/documents/stores/$(storeId)) && (
-          getStore(storeId).data.ownerId == request.auth.uid ||
-          request.auth.uid in getStore(storeId).data.memberUids ||
+          ('ownerId' in getStore(storeId).data && getStore(storeId).data.ownerId == request.auth.uid) ||
+          ('memberUids' in getStore(storeId).data && getStore(storeId).data.memberUids is list && request.auth.uid in getStore(storeId).data.memberUids) ||
           exists(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid))
         )
       );
@@ -81,7 +81,7 @@ service cloud.firestore {
       return isAdmin() || (
         isSignedIn() &&
         exists(/databases/$(database)/documents/stores/$(storeId)) && (
-          getStore(storeId).data.ownerId == request.auth.uid ||
+          ('ownerId' in getStore(storeId).data && getStore(storeId).data.ownerId == request.auth.uid) ||
           (
             exists(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid)) &&
             get(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid)).data.role == 'store'
@@ -224,6 +224,16 @@ service cloud.firestore {
         isOptionalString(data.formData, 'uwagiKrawcowej', 1000) &&
         isOptionalString(data.formData, 'opisKlienta', 120) &&
         isOptionalString(data.formData, 'pickupDate', 16) &&
+        (!('tryb' in data.formData) || data.formData.tryb in ['szycie', 'skracanie', 'poszewka', 'niestandardowa', 'koszyk']) &&
+        (!('workflowStatus' in data.formData) || data.formData.workflowStatus in ['nowe', 'w_szyciu', 'gotowe', 'odebrane']) &&
+        isOptionalString(data.formData, 'customTitle', 160) &&
+        isOptionalString(data.formData, 'customDimensions', 160) &&
+        isOptionalNumber(data.formData, 'iloscZamowienia', 1, 1000) &&
+        (!('sketchImageDataUrl' in data.formData) || (
+          data.formData.sketchImageDataUrl is string &&
+          data.formData.sketchImageDataUrl.size() <= 300000 &&
+          data.formData.sketchImageDataUrl.matches('^data:image/(png|jpeg|jpg|webp);base64,.*$')
+        )) &&
         data.lineItems is list && data.lineItems.size() >= 1 && data.lineItems.size() <= 30 &&
         isValidLineItem(data.lineItems[0]) &&
         (data.lineItems.size() < 2 || isValidLineItem(data.lineItems[data.lineItems.size() - 1])) &&

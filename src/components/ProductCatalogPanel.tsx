@@ -29,7 +29,7 @@ import {
   seedStoreCatalogAdmin,
   updateStoreProduct,
 } from '../services/firestoreService';
-import { SEED_READY_MADE_PRODUCTS } from '../data/readyMadeSeed';
+import type { SeedProduct } from '../data/seedData';
 import { parseStoreReportCsv } from '../lib/csvParser';
 import { filterAndRankProducts } from '../lib/productSearch';
 import { findProductByBarcode, playScanBeep } from '../lib/barcodeLookup';
@@ -257,17 +257,42 @@ export function ProductCatalogPanel({
     return counts;
   }, [products]);
 
+  const [readyMadeSeed, setReadyMadeSeed] = useState<SeedProduct[] | null>(null);
+
+  useEffect(() => {
+    if (
+      (activeCategory !== 'zaslonygotowe' && activeCategory !== 'firanygotowe') ||
+      readyMadeSeed !== null
+    ) {
+      return;
+    }
+    let cancelled = false;
+    void import('../data/readyMadeSeed').then(({ SEED_READY_MADE_PRODUCTS }) => {
+      if (!cancelled) {
+        setReadyMadeSeed(SEED_READY_MADE_PRODUCTS);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCategory, readyMadeSeed]);
+
   const missingReadyMadeCount = useMemo(() => {
-    if (activeCategory !== 'zaslonygotowe' && activeCategory !== 'firanygotowe') return 0;
+    if (
+      (activeCategory !== 'zaslonygotowe' && activeCategory !== 'firanygotowe') ||
+      !readyMadeSeed
+    ) {
+      return 0;
+    }
     const existingRefs = new Set(
       products
         .filter((p) => p.category === activeCategory)
         .map((p) => p.referencja.trim().toLowerCase())
     );
-    return SEED_READY_MADE_PRODUCTS.filter(
+    return readyMadeSeed.filter(
       (item) => item.category === activeCategory && !existingRefs.has(item.referencja.trim().toLowerCase())
     ).length;
-  }, [products, activeCategory]);
+  }, [products, activeCategory, readyMadeSeed]);
 
   const filteredProducts = useMemo(() => {
     const categoryItems = products.filter((p) => p.category === activeCategory);

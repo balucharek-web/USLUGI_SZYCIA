@@ -53,6 +53,7 @@ function clearAutoReloadMark(): void {
  * triggers at most one guarded `window.location.reload()` (15s cooldown) so the
  * browser clears any cached rejected module graph and loads fresh assets.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- required for React.lazy component prop contravariance
 export function lazyWithRetry<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
   options: { retries?: number; retryDelayMs?: number } = {}

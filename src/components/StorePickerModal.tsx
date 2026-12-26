@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, Check, LogIn, Search, X } from 'lucide-react';
+import { Building2, Check, LogIn, Search, ShieldCheck, X } from 'lucide-react';
 import type { StoreRecord } from '../types/domain';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 
@@ -8,6 +8,8 @@ interface StorePickerModalProps {
   selectedStoreId: string;
   loading: boolean;
   canClose: boolean;
+  isAuthenticated?: boolean;
+  userLabel?: string | null;
   onSelectStore: (store: StoreRecord) => void;
   onClose: () => void;
   onOpenLogin: () => void;
@@ -18,6 +20,8 @@ export function StorePickerModal({
   selectedStoreId,
   loading,
   canClose,
+  isAuthenticated = false,
+  userLabel,
   onSelectStore,
   onClose,
   onOpenLogin,
@@ -166,14 +170,21 @@ export function StorePickerModal({
           <span className="text-xs text-slate-500">
             Wybrany sklep możesz zmienić w każdej chwili.
           </span>
-          <button
-            type="button"
-            onClick={onOpenLogin}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 hover:text-emerald-900 whitespace-nowrap"
-          >
-            <LogIn className="w-3.5 h-3.5" />
-            <span>Zaloguj się</span>
-          </button>
+          {isAuthenticated ? (
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 whitespace-nowrap">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{userLabel ? `Zalogowano: ${userLabel}` : 'Zalogowano'}</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenLogin}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 hover:text-emerald-900 whitespace-nowrap"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Zaloguj się</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

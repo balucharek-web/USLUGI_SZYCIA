@@ -38,12 +38,12 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'prompt',
-      includeAssets: ['ico.png', 'logo.png', 'ico-192.png', 'ico-512.png', 'apple-touch-icon.png'],
+      includeAssets: ['logo.png', 'ico-192.png', 'ico-512.png', 'apple-touch-icon.png'],
       manifest: {
         id: '/',
         name: 'Aplikacja Krawiecka — Szycie+',
         short_name: 'Szycie+',
-        description: 'Nowoczesny kalkulator usług szycia firan i zasłon z bazą Firebase, wizualizacją SVG i eksportem PDF.',
+        description: 'Nowoczesny kalkulator usług szycia firan i zasłon z bazą danych, wizualizacją SVG i eksportem PDF.',
         theme_color: '#15803d',
         background_color: '#ffffff',
         display: 'standalone',
@@ -79,9 +79,9 @@ export default defineConfig({
       },
       workbox: {
         cleanupOutdatedCaches: true,
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,ttf}'],
-        globIgnores: ['assets/aistudio/**'],
+        globIgnores: ['assets/aistudio/**', 'ico.png', 'help/**'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -105,6 +105,20 @@ export default defineConfig({
               expiration: {
                 maxEntries: 10,
                 maxAgeSeconds: 60 * 60 * 24 * 365,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern: /\/help\/.*\.(?:png|jpg|jpeg|webp|svg)$/i,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'help-images-cache',
+              expiration: {
+                maxEntries: 25,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
               },
               cacheableResponse: {
                 statuses: [0, 200],

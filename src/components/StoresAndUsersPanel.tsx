@@ -25,19 +25,14 @@ import {
   importParsedSqlDataAdmin,
   linkStoreLoginAccountAdmin,
   listAllUsersAdmin,
-  listStoreAdminNotes,
-  listStorePublicAdminNotes,
-  listStoreFormulas,
-  listStoreProducts,
-  listStoreProjects,
   seedInitialDatabaseAdmin,
   updateStoreAdmin,
   updateUserRoleAndStoreAdmin,
   type SqlImportProgress,
 } from '../services/firestoreService';
+import { fetchStoreKpiSummary, type KpiServiceBucket } from '../services/firestoreKpiService';
 import { formatPln } from '../lib/quoteEngine';
-import { getProjectServiceBucket } from '../lib/orderWorkflow';
-import { evaluateStoreReadiness, type StoreReadinessReport } from '../lib/storeReadiness';
+import type { StoreReadinessReport } from '../lib/storeReadiness';
 import {
   buildStoreLoginEmail,
   FIREBASE_PROJECT_ID,
@@ -386,37 +381,26 @@ export function StoresAndUsersPanel({
       let totalValue = 0;
       let totalOpenNotes = 0;
 
-      const rows: StoreKpiRow[] = await Promise.all(
-        stores.map(async (store) => {
-          const [projects, products, storeFormulas, notes, publicNotes] = await Promise.all([
-            listStoreProjects(store.id).catch(() => []),
-            listStoreProducts(store.id).catch(() => []),
-            listStoreFormulas(store.id).catch(() => []),
-            listStoreAdminNotes(store.id).catch(() => []),
-            listStorePublicAdminNotes(store.id).catch(() => []),
-          ]);
-          const combinedNotesCount = notes.length + publicNotes.length;
-          let storeTotal = 0;
-          let activeCount = 0;
-          for (const p of projects) {
-            storeTotal += Number(p.totalAmount) || 0;
-            if (p.status !== 'archived') activeCount++;
-            serviceCounts[getProjectServiceBucket(p)] += 1;
-          }
-          totalOrders += projects.length;
-          totalValue += storeTotal;
-          totalOpenNotes += combinedNotesCount;
-
-          return {
-            store,
-            ordersCount: projects.length,
-            activeOrdersCount: activeCount,
-            totalValue: storeTotal,
-            openNotesCount: combinedNotesCount,
-            readiness: evaluateStoreReadiness(products, globalFormulas, storeFormulas),
-          };
-        })
+      const summaries = await Promise.all(
+        stores.map((store) => fetchStoreKpiSummary(store, globalFormulas))
       );
+
+      const rows: StoreKpiRow[] = summaries.map((summary) => {
+        totalOrders += summary.ordersCount;
+        totalValue += summary.totalValue;
+        totalOpenNotes += summary.openNotesCount;
+        (Object.keys(serviceCounts) as KpiServiceBucket[]).forEach((bucket) => {
+          serviceCounts[bucket] += summary.serviceCounts[bucket];
+        });
+        return {
+          store: summary.store,
+          ordersCount: summary.ordersCount,
+          activeOrdersCount: summary.activeOrdersCount,
+          totalValue: summary.totalValue,
+          openNotesCount: summary.openNotesCount,
+          readiness: summary.readiness,
+        };
+      });
 
       rows.sort((a, b) => b.totalValue - a.totalValue || b.ordersCount - a.ordersCount);
 

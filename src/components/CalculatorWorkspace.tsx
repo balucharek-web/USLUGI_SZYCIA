@@ -59,7 +59,7 @@ import {
   resolveShorteningTier,
   usesBottomHemField,
 } from '../lib/tailorChecks';
-import { SEED_READY_MADE_PRODUCTS } from '../data/readyMadeSeed';
+import type { SeedProduct } from '../data/seedData';
 import {
   getTailoringService,
   serviceIdFromMode,
@@ -344,31 +344,59 @@ export function CalculatorWorkspace({
     [products, type]
   );
 
-  // Ready-made catalog: prefer store's Firestore entries, fall back to bundled CSV catalog if store hasn't loaded a category yet
+  // Ready-made catalog: prefer store's Firestore entries, lazy-load bundled CSV seed only if a category is empty
+  const [readyMadeSeed, setReadyMadeSeed] = useState<SeedProduct[] | null>(null);
+  const needsZaslonySeed = useMemo(
+    () => !products.some((p) => p.category === 'zaslonygotowe'),
+    [products]
+  );
+  const needsFiranySeed = useMemo(
+    () => !products.some((p) => p.category === 'firanygotowe'),
+    [products]
+  );
+
+  useEffect(() => {
+    if ((!needsZaslonySeed && !needsFiranySeed) || readyMadeSeed !== null) return;
+    let cancelled = false;
+    void import('../data/readyMadeSeed').then(({ SEED_READY_MADE_PRODUCTS }) => {
+      if (!cancelled) {
+        setReadyMadeSeed(SEED_READY_MADE_PRODUCTS);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsZaslonySeed, needsFiranySeed, readyMadeSeed]);
+
   const readyMadeAll = useMemo<StoreProduct[]>(() => {
     const storeZaslony = products.filter((p) => p.category === 'zaslonygotowe');
     const storeFirany = products.filter((p) => p.category === 'firanygotowe');
+    const seed = readyMadeSeed ?? [];
 
     const fallbackZaslony: StoreProduct[] =
       storeZaslony.length > 0
         ? storeZaslony
-        : SEED_READY_MADE_PRODUCTS.filter((p) => p.category === 'zaslonygotowe').map((p) => ({
-            ...p,
-            storeId: store.id,
-            updatedBy: 'seed',
-          }));
+        : seed
+            .filter((p) => p.category === 'zaslonygotowe')
+            .map((p) => ({
+              ...p,
+              storeId: store.id,
+              updatedBy: 'seed',
+            }));
 
     const fallbackFirany: StoreProduct[] =
       storeFirany.length > 0
         ? storeFirany
-        : SEED_READY_MADE_PRODUCTS.filter((p) => p.category === 'firanygotowe').map((p) => ({
-            ...p,
-            storeId: store.id,
-            updatedBy: 'seed',
-          }));
+        : seed
+            .filter((p) => p.category === 'firanygotowe')
+            .map((p) => ({
+              ...p,
+              storeId: store.id,
+              updatedBy: 'seed',
+            }));
 
     return [...fallbackZaslony, ...fallbackFirany];
-  }, [products, store.id]);
+  }, [products, store.id, readyMadeSeed]);
 
   const readyMadeList = useMemo(
     () =>

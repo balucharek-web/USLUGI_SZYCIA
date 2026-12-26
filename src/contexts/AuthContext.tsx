@@ -40,58 +40,78 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState<boolean>(true);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const loadAccount = useCallback(async (user: User): Promise<boolean> => {
-    try {
-      setAuthError(null);
-      const email = user.email || '';
-      const result = await ensureUserAccountRecords({
-        uid: user.uid,
-        email,
-        displayName: user.displayName || email.split('@')[0] || 'Użytkownik',
-      });
+  const inFlightLoadRef = React.useRef<{ uid: string; promise: Promise<boolean> } | null>(null);
 
-      if (isStoreLoginEmail(email)) {
-        if (!result.profile || result.profile.role !== 'store' || !result.profile.assignedStoreId) {
+  const loadAccount = useCallback(async (user: User): Promise<boolean> => {
+    if (inFlightLoadRef.current && inFlightLoadRef.current.uid === user.uid) {
+      return inFlightLoadRef.current.promise;
+    }
+
+    const promise = (async () => {
+      try {
+        setAuthError(null);
+        const email = user.email || '';
+        const result = await ensureUserAccountRecords({
+          uid: user.uid,
+          email,
+          displayName: user.displayName || email.split('@')[0] || 'Użytkownik',
+        });
+
+        if (isStoreLoginEmail(email)) {
+          if (!result.profile || result.profile.role !== 'store' || !result.profile.assignedStoreId) {
+            await signOut(auth);
+            setFirebaseUser(null);
+            setProfile(null);
+            setIsAdmin(false);
+            setAuthError(
+              'Konto tego sklepu nie jest poprawnie przypisane w bazie. Skontaktuj się z administratorem.'
+            );
+            return false;
+          }
+          setProfile(result.profile);
+          setIsAdmin(false);
+          setFirebaseUser(user);
+          return true;
+        }
+
+        // Google accounts are strictly for administrators
+        if (!result.isAdmin || !result.profile) {
           await signOut(auth);
+          setFirebaseUser(null);
           setProfile(null);
           setIsAdmin(false);
           setAuthError(
-            'Konto tego sklepu nie jest poprawnie przypisane w bazie. Skontaktuj się z administratorem.'
+            'Logowanie kontem Google jest dostępne wyłącznie dla administratora. Sklepy logują się numerem sklepu i hasłem.'
           );
           return false;
         }
-        setProfile(result.profile);
-        setIsAdmin(false);
-        return true;
-      }
 
-      // Google accounts are strictly for administrators
-      if (!result.isAdmin || !result.profile) {
-        await signOut(auth);
+        setProfile(result.profile);
+        setIsAdmin(true);
+        setFirebaseUser(user);
+        return true;
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        if (rawMsg.toLowerCase().includes('client is offline') || rawMsg.toLowerCase().includes('unavailable')) {
+          setAuthError(
+            'Brak połączenia z bazą danych. Sprawdź połączenie z internetem i odśwież stronę.'
+          );
+        } else {
+          setAuthError('Nie udało się załadować profilu użytkownika. Spróbuj ponownie.');
+        }
+        setFirebaseUser(null);
         setProfile(null);
         setIsAdmin(false);
-        setAuthError(
-          'Logowanie kontem Google jest dostępne wyłącznie dla administratora. Sklepy logują się numerem sklepu i hasłem.'
-        );
         return false;
+      } finally {
+        if (inFlightLoadRef.current?.uid === user.uid) {
+          inFlightLoadRef.current = null;
+        }
       }
+    })();
 
-      setProfile(result.profile);
-      setIsAdmin(true);
-      return true;
-    } catch (err) {
-      const rawMsg = err instanceof Error ? err.message : String(err);
-      if (rawMsg.toLowerCase().includes('client is offline') || rawMsg.toLowerCase().includes('unavailable')) {
-        setAuthError(
-          'Brak połączenia z bazą danych. Sprawdź połączenie z internetem i odśwież stronę.'
-        );
-      } else {
-        setAuthError('Nie udało się załadować profilu użytkownika. Spróbuj ponownie.');
-      }
-      setProfile(null);
-      setIsAdmin(false);
-      return false;
-    }
+    inFlightLoadRef.current = { uid: user.uid, promise };
+    return promise;
   }, []);
 
   useEffect(() => {
@@ -124,7 +144,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
-      return await loadAccount(cred.user);
+      const ok = await loadAccount(cred.user);
+      if (ok) {
+        setFirebaseUser(cred.user);
+      }
+      return ok;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Logowanie Google nie powiodło się.';
       if (!msg.includes('popup-closed-by-user')) {
@@ -140,7 +164,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const email = buildStoreLoginEmail(storeNumer);
         const cred = await signInWithEmailAndPassword(auth, email, password);
-        return await loadAccount(cred.user);
+        const ok = await loadAccount(cred.user);
+        if (ok) {
+          setFirebaseUser(cred.user);
+        }
+        return ok;
       } catch (err) {
         const code = (err as { code?: string })?.code || '';
         if (
@@ -169,6 +197,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     setAuthError(null);
     await signOut(auth);
+    setFirebaseUser(null);
+    setProfile(null);
+    setIsAdmin(false);
   }, []);
 
   const refreshProfile = useCallback(async () => {

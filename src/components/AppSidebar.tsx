@@ -4,9 +4,11 @@ import {
   FolderOpen,
   HelpCircle,
   LayoutGrid,
+  LogOut,
   MessageSquareWarning,
   Package,
   RefreshCw,
+  ShieldCheck,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
@@ -37,6 +39,9 @@ interface AppSidebarProps {
   onRefreshStoreData?: () => void;
   refreshingStoreData?: boolean;
   onOpenHelp?: () => void;
+  isAuthenticated?: boolean;
+  userLabel?: string | null;
+  onLogout?: () => void;
 }
 
 /**
@@ -59,6 +64,9 @@ export function AppSidebar({
   onRefreshStoreData,
   refreshingStoreData = false,
   onOpenHelp,
+  isAuthenticated = false,
+  userLabel,
+  onLogout,
 }: AppSidebarProps) {
   const drawerRef = useRef<HTMLElement | null>(null);
   useModalFocusTrap(drawerRef, open);
@@ -318,12 +326,43 @@ export function AppSidebar({
           )}
         </nav>
 
-        {activeStore && (
-          <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/70 text-xs text-slate-500 shrink-0">
-            Aktywny sklep:{' '}
-            <span className="font-semibold text-slate-800">
-              {activeStore.numer} {activeStore.nazwa}
-            </span>
+        {(activeStore || isAuthenticated) && (
+          <div className="px-3.5 py-3 border-t border-slate-100 bg-slate-50/80 text-xs text-slate-600 shrink-0 space-y-2">
+            {activeStore && (
+              <div className="truncate">
+                Aktywny sklep:{' '}
+                <span className="font-semibold text-slate-900">
+                  {activeStore.numer} {activeStore.nazwa}
+                </span>
+              </div>
+            )}
+            {isAuthenticated && (
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <ShieldCheck
+                    className={`w-4 h-4 shrink-0 ${isAdmin ? 'text-emerald-700' : 'text-slate-500'}`}
+                  />
+                  <span className="font-semibold text-slate-800 truncate">
+                    {isAdmin
+                      ? `Admin${userLabel ? ` · ${userLabel}` : ''}`
+                      : userLabel || 'Zalogowano'}
+                  </span>
+                </div>
+                {onLogout && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onLogout();
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:text-rose-700 hover:bg-rose-50 border border-slate-200 rounded-md transition-colors shrink-0"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    <span>Wyloguj</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </aside>

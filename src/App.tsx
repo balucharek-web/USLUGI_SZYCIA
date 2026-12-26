@@ -21,14 +21,21 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { PWAUpdatePrompt } from './components/PWAUpdatePrompt';
 import { AppSidebar, type AppSectionTab } from './components/AppSidebar';
 import { ServiceHubView } from './components/ServiceHubView';
-import { CalculatorWorkspace } from './components/CalculatorWorkspace';
-import { CustomServiceWorkspace } from './components/CustomServiceWorkspace';
-import { PillowcaseWorkspace } from './components/PillowcaseWorkspace';
 import { StorePickerModal } from './components/StorePickerModal';
 import { LoginModal } from './components/LoginModal';
 import { PrintableCartSheet } from './components/PrintableCartSheet';
 import { lazyWithRetry } from './lib/lazyWithRetry';
 import type { TailoringServiceId } from './data/serviceRegistry';
+
+const CalculatorWorkspace = lazyWithRetry(() =>
+  import('./components/CalculatorWorkspace').then((m) => ({ default: m.CalculatorWorkspace }))
+);
+const CustomServiceWorkspace = lazyWithRetry(() =>
+  import('./components/CustomServiceWorkspace').then((m) => ({ default: m.CustomServiceWorkspace }))
+);
+const PillowcaseWorkspace = lazyWithRetry(() =>
+  import('./components/PillowcaseWorkspace').then((m) => ({ default: m.PillowcaseWorkspace }))
+);
 
 const ProductCatalogPanel = lazyWithRetry(() =>
   import('./components/ProductCatalogPanel').then((m) => ({ default: m.ProductCatalogPanel }))
@@ -492,6 +499,10 @@ function AppShell() {
     );
   }
 
+  const isAuthenticated = Boolean(firebaseUser || isAdmin || isStoreAccount);
+  const loggedInLabel = isAdmin
+    ? profile?.displayName || firebaseUser?.email || 'Administrator'
+    : profile?.displayName || (activeStore ? `Sklep ${activeStore.numer}` : firebaseUser?.email || 'Zalogowano');
   const canManageActiveStore = Boolean(firebaseUser && (isAdmin || canEditActiveStore));
   const isCalculatorWideLayout = activeTab === 'calculator' && Boolean(activeStore);
 
@@ -686,24 +697,34 @@ function AppShell() {
           >
             <HelpCircle className="w-4 h-4" />
           </button>
-          {firebaseUser ? (
+          {isAuthenticated ? (
             <>
-              <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-600">
-                {isAdmin && <ShieldCheck className="w-4 h-4 text-emerald-700" />}
-                <span className="font-medium max-w-[160px] truncate">
-                  {profile?.displayName || firebaseUser.email}
-                </span>
+              <div
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] sm:text-xs font-semibold shrink-0 ${
+                  isAdmin
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+                title={`Zalogowano jako: ${loggedInLabel}`}
+              >
+                <ShieldCheck
+                  className={`w-3.5 h-3.5 shrink-0 ${isAdmin ? 'text-emerald-700' : 'text-slate-500'}`}
+                />
+                <span className="md:hidden">{isAdmin ? 'Admin' : activeStore?.numer || 'Konto'}</span>
+                <span className="hidden md:inline max-w-[160px] truncate">{loggedInLabel}</span>
               </div>
               <button
                 type="button"
                 onClick={() => void handleLogout()}
-                className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:text-rose-700 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 rounded-lg whitespace-nowrap transition-colors"
+                title="Wyloguj się"
+                aria-label="Wyloguj się"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Wyloguj</span>
               </button>
             </>
-          ) : (
+          ) : authLoading ? null : (
             <button
               type="button"
               onClick={() => {
@@ -737,6 +758,9 @@ function AppShell() {
           onRefreshStoreData={() => void handleForceRefreshStoreData()}
           refreshingStoreData={storeDataLoading}
           onOpenHelp={() => setHelpModalOpen(true)}
+          isAuthenticated={isAuthenticated}
+          userLabel={loggedInLabel}
+          onLogout={() => void handleLogout()}
         />
 
         {/* Main Content Canvas */}
@@ -750,7 +774,7 @@ function AppShell() {
           {dataError && (
             <div className="mb-6 bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-amber-950">
               <span>{dataError}</span>
-              {!firebaseUser && (
+              {!isAuthenticated && (
                 <button
                   type="button"
                   onClick={() => {
@@ -841,69 +865,93 @@ function AppShell() {
               onOpenProjects={() => setProjectsModalOpen(true)}
             />
           ) : activeTab === 'calculator' && activeService === 'poszewka_na_suwak' ? (
-            <PillowcaseWorkspace
-              key={`pillow_${activeStore.id}`}
-              store={activeStore}
-              products={products}
-              catalogLoading={storeDataLoading}
-              uid={firebaseUser?.uid || null}
-              isAdmin={isAdmin}
-              canSaveProjects={canManageActiveStore}
-              canManageProjects={canManageActiveStore}
-              onBackToMenu={() => setActiveTab('home')}
-              onRequestLogin={() => {
-                clearAuthError();
-                setLoginModalOpen(true);
-              }}
-              loadedProject={loadedProject}
-              onClearLoadedProject={() => setLoadedProject(null)}
-              onAddToCart={handleAddProjectToCart}
-              onOpenCart={() => setCartModalOpen(true)}
-            />
+            <Suspense
+              fallback={
+                <div className="p-8 text-center text-sm text-slate-500">
+                  Ładowanie kalkulatora poszewki...
+                </div>
+              }
+            >
+              <PillowcaseWorkspace
+                key={`pillow_${activeStore.id}`}
+                store={activeStore}
+                products={products}
+                catalogLoading={storeDataLoading}
+                uid={firebaseUser?.uid || null}
+                isAdmin={isAdmin}
+                canSaveProjects={canManageActiveStore}
+                canManageProjects={canManageActiveStore}
+                onBackToMenu={() => setActiveTab('home')}
+                onRequestLogin={() => {
+                  clearAuthError();
+                  setLoginModalOpen(true);
+                }}
+                loadedProject={loadedProject}
+                onClearLoadedProject={() => setLoadedProject(null)}
+                onAddToCart={handleAddProjectToCart}
+                onOpenCart={() => setCartModalOpen(true)}
+              />
+            </Suspense>
           ) : activeTab === 'calculator' && activeService === 'usluga_niestandardowa' ? (
-            <CustomServiceWorkspace
-              key={`custom_${activeStore.id}`}
-              store={activeStore}
-              products={products}
-              catalogLoading={storeDataLoading}
-              uid={firebaseUser?.uid || null}
-              isAdmin={isAdmin}
-              canSaveProjects={canManageActiveStore}
-              canManageProjects={canManageActiveStore}
-              onBackToMenu={() => setActiveTab('home')}
-              onRequestLogin={() => {
-                clearAuthError();
-                setLoginModalOpen(true);
-              }}
-              loadedProject={loadedProject}
-              onClearLoadedProject={() => setLoadedProject(null)}
-              onAddToCart={handleAddProjectToCart}
-              onOpenCart={() => setCartModalOpen(true)}
-            />
+            <Suspense
+              fallback={
+                <div className="p-8 text-center text-sm text-slate-500">
+                  Ładowanie usługi niestandardowej...
+                </div>
+              }
+            >
+              <CustomServiceWorkspace
+                key={`custom_${activeStore.id}`}
+                store={activeStore}
+                products={products}
+                catalogLoading={storeDataLoading}
+                uid={firebaseUser?.uid || null}
+                isAdmin={isAdmin}
+                canSaveProjects={canManageActiveStore}
+                canManageProjects={canManageActiveStore}
+                onBackToMenu={() => setActiveTab('home')}
+                onRequestLogin={() => {
+                  clearAuthError();
+                  setLoginModalOpen(true);
+                }}
+                loadedProject={loadedProject}
+                onClearLoadedProject={() => setLoadedProject(null)}
+                onAddToCart={handleAddProjectToCart}
+                onOpenCart={() => setCartModalOpen(true)}
+              />
+            </Suspense>
           ) : activeTab === 'calculator' ? (
-            <CalculatorWorkspace
-              key={activeStore.id}
-              store={activeStore}
-              products={products}
-              globalFormulas={globalFormulas}
-              storeFormulas={storeFormulas}
-              catalogLoading={storeDataLoading}
-              uid={firebaseUser?.uid || null}
-              isAdmin={isAdmin}
-              canSaveProjects={canManageActiveStore}
-              canManageProjects={canManageActiveStore}
-              activeService={activeService}
-              onSelectService={handleSelectService}
-              onBackToMenu={() => setActiveTab('home')}
-              onRequestLogin={() => {
-                clearAuthError();
-                setLoginModalOpen(true);
-              }}
-              loadedProject={loadedProject}
-              onClearLoadedProject={() => setLoadedProject(null)}
-              onAddToCart={handleAddProjectToCart}
-              onOpenCart={() => setCartModalOpen(true)}
-            />
+            <Suspense
+              fallback={
+                <div className="p-8 text-center text-sm text-slate-500">
+                  Ładowanie kalkulatora szycia...
+                </div>
+              }
+            >
+              <CalculatorWorkspace
+                key={activeStore.id}
+                store={activeStore}
+                products={products}
+                globalFormulas={globalFormulas}
+                storeFormulas={storeFormulas}
+                catalogLoading={storeDataLoading}
+                uid={firebaseUser?.uid || null}
+                isAdmin={isAdmin}
+                canSaveProjects={canManageActiveStore}
+                canManageProjects={canManageActiveStore}
+                activeService={activeService}
+                onSelectService={handleSelectService}
+                onBackToMenu={() => setActiveTab('home')}
+                onRequestLogin={() => {
+                  clearAuthError();
+                  setLoginModalOpen(true);
+                }}
+                loadedProject={loadedProject}
+                onClearLoadedProject={() => setLoadedProject(null)}
+                onAddToCart={handleAddProjectToCart}
+                onOpenCart={() => setCartModalOpen(true)}
+              />
+            </Suspense>
           ) : activeTab === 'products' && canManageActiveStore && firebaseUser ? (
             <Suspense
               fallback={
@@ -968,6 +1016,8 @@ function AppShell() {
           selectedStoreId={activeStoreId}
           loading={dataLoading}
           canClose={Boolean(activeStore)}
+          isAuthenticated={isAuthenticated}
+          userLabel={loggedInLabel}
           onSelectStore={handleSelectStoreFromModal}
           onClose={() => setStorePickerOpen(false)}
           onOpenLogin={() => {

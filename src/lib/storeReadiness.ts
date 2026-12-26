@@ -27,24 +27,29 @@ const CORE_CATEGORIES: Array<{ category: ProductCategory; label: string }> = [
   { category: 'opcjeceny', label: 'Cennik usług' },
 ];
 
-export function evaluateStoreReadiness(
-  products: StoreProduct[],
-  globalFormulas: CalculationFormula[],
-  storeFormulas: CalculationFormula[]
-): StoreReadinessReport {
-  const counts = new Map<ProductCategory, number>();
-  let zeroPriceServicesCount = 0;
+export interface StoreReadinessCountsInput {
+  totalProducts: number;
+  servicePricesCount: number;
+  zeroPriceServicesCount: number;
+  categoryCounts: Partial<Record<ProductCategory, number>>;
+  globalFormulas: CalculationFormula[];
+  storeFormulasCount: number;
+}
 
-  for (const p of products) {
-    counts.set(p.category, (counts.get(p.category) ?? 0) + 1);
-    if (p.category === 'opcjeceny' && (Number(p.cena) || 0) <= 0) {
-      zeroPriceServicesCount += 1;
-    }
-  }
+export function evaluateStoreReadinessFromCounts(
+  input: StoreReadinessCountsInput
+): StoreReadinessReport {
+  const {
+    totalProducts,
+    servicePricesCount,
+    zeroPriceServicesCount,
+    categoryCounts,
+    globalFormulas,
+    storeFormulasCount,
+  } = input;
 
   const missingCategories: ProductCategory[] = [];
   const issues: ReadinessIssue[] = [];
-  const servicePricesCount = counts.get('opcjeceny') ?? 0;
 
   if (servicePricesCount === 0) {
     issues.push({
@@ -65,7 +70,7 @@ export function evaluateStoreReadiness(
   }
 
   for (const core of CORE_CATEGORIES) {
-    if ((counts.get(core.category) ?? 0) === 0) {
+    if ((categoryCounts[core.category] ?? 0) === 0) {
       missingCategories.push(core.category);
       if (core.category !== 'opcjeceny') {
         issues.push({
@@ -80,7 +85,7 @@ export function evaluateStoreReadiness(
   }
 
   const activeGlobals = globalFormulas.filter((g) => g.active !== false).length;
-  if (activeGlobals === 0 && storeFormulas.length === 0) {
+  if (activeGlobals === 0 && storeFormulasCount === 0) {
     issues.push({
       id: 'missing_formulas',
       severity: 'critical',
@@ -98,11 +103,36 @@ export function evaluateStoreReadiness(
 
   return {
     status,
-    totalProducts: products.length,
+    totalProducts,
     servicePricesCount,
     zeroPriceServicesCount,
     missingCategories,
-    storeFormulasCount: storeFormulas.length,
+    storeFormulasCount,
     issues,
   };
+}
+
+export function evaluateStoreReadiness(
+  products: StoreProduct[],
+  globalFormulas: CalculationFormula[],
+  storeFormulas: CalculationFormula[]
+): StoreReadinessReport {
+  const categoryCounts: Partial<Record<ProductCategory, number>> = {};
+  let zeroPriceServicesCount = 0;
+
+  for (const p of products) {
+    categoryCounts[p.category] = (categoryCounts[p.category] ?? 0) + 1;
+    if (p.category === 'opcjeceny' && (Number(p.cena) || 0) <= 0) {
+      zeroPriceServicesCount += 1;
+    }
+  }
+
+  return evaluateStoreReadinessFromCounts({
+    totalProducts: products.length,
+    servicePricesCount: categoryCounts.opcjeceny ?? 0,
+    zeroPriceServicesCount,
+    categoryCounts,
+    globalFormulas,
+    storeFormulasCount: storeFormulas.length,
+  });
 }
